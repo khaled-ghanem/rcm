@@ -1,0 +1,22 @@
+# Rules read only pre-submission columns. A rule with action "hard" must carry measured precision >= 0.98
+# on the validation split and support >= 200 lines; otherwise it must be "soft".
+rules:
+  - id: AD-DUP-SERVICE-IN-REQUEST
+    title: Same service listed more than once in one request
+    family: AD
+    action: soft
+    message: This service appears more than once in the request. Check that the repetition is intended.
+    when:
+      all:
+        - {field: dup_service_in_request, op: is_true}
+  - id: SE-NO-CLINICAL-DOCUMENTATION
+    title: Screening lab without any documented diagnosis or complaint
+    family: SE
+    action: soft
+    message: No diagnosis or complaint is documented for this lab test. Document the clinical indication.
+    when:
+      all:
+        - {field: has_icd, op: is_false}
+        - {field: has_text, op: is_false}
+        - {field: clinical_defect, op: is_false}
+        - {field: service_category, op: eq, value: Investigations}

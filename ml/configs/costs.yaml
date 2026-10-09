@@ -1,0 +1,4 @@
+alert_cost_sar: 5.0
+recovery_rate: 0.5
+min_precision_yellow: 0.5
+amount_floor_sar: 0.0

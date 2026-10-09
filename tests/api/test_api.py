@@ -1,0 +1,112 @@
+import logging
+
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+
+from rcm.api.app import create_app
+from rcm.db.models import ALLOWED_COLUMNS, ScoredLine
+
+
+def body(tenant="demo", n=2, complaint=None):
+    return {"tenant_id": tenant, "lines": [
+        {"line_id": f"L{i}", "request_id": "R1", "request_datetime": "2025-05-03T10:00:00", "payer": "BUPA ARABIA - NCCI",
+         "service_category": "Investigations", "service_code": "FMLAB-2023", "quantity": 1, "amount": 67.25,
+         "chief_complaint": complaint} for i in range(n)]}
+
+
+def test_health_and_ready(client):
+    assert client.get("/healthz").json() == {"status": "ok"}
+    assert client.get("/readyz").status_code == 200
+
+
+def test_ready_503_without_model(settings):
+    settings.registry_dir = settings.registry_dir / "missing"
+    c = TestClient(create_app(settings), raise_server_exceptions=False)
+    assert c.get("/readyz").status_code == 503
+    assert c.get("/healthz").status_code == 200
+    assert c.post("/v1/dev/token").status_code in (404, 405)
+
+
+def test_score_happy_path_and_storage(client, token):
+    r = client.post("/v1/score", json=body(), headers=token())
+    assert r.status_code == 200
+    data = r.json()
+    assert [ln["line_id"] for ln in data["lines"]] == ["L0", "L1"] and data["model"]["version"]
+    with client.app.state.sessions() as db:
+        rows = db.scalars(select(ScoredLine)).all()
+    assert len(rows) == 2 and all(len(r.line_hash) == 64 and r.line_hash != "L0" for r in rows)
+
+
+def test_auth_errors(client, token):
+    assert client.post("/v1/score", json=body()).status_code == 401
+    assert client.post("/v1/score", json=body(), headers=token(exp=-5)).status_code == 401
+    assert client.post("/v1/score", json=body(), headers=token("viewer")).status_code == 403
+    assert client.post("/v1/score", json=body(tenant="other"), headers=token()).status_code == 403
+    assert client.post("/v1/admin/reload", headers=token("operator")).status_code == 403
+    assert client.get("/v1/me", headers={"Authorization": "Bearer junk"}).status_code == 401
+
+
+def test_validation_error_does_not_echo_values(client, token):
+    payload = body(complaint="SECRET_COMPLAINT")
+    payload["lines"][0]["amount"] = -5
+    r = client.post("/v1/score", json=payload, headers=token())
+    assert r.status_code == 422 and "SECRET_COMPLAINT" not in r.text
+    assert r.json()["error"]["code"] == "validation_error"
+
+
+def test_oversized_body_413(client, token):
+    r = client.post("/v1/score", content=b"x" * 1_100_000, headers={**token(), "content-type": "application/json"})
+    assert r.status_code == 413
+
+
+def test_rate_limit(client, token):
+    client.app.state.score_limiter.limit = 2
+    codes = [client.post("/v1/score", json=body(n=1), headers=token()).status_code for _ in range(3)]
+    assert codes == [200, 200, 429]
+
+
+def test_models_me_and_reload(client, token):
+    assert client.get("/v1/models", headers=token("viewer")).json()["rules"]
+    assert client.get("/v1/me", headers=token("viewer")).json()["tenant_id"] == "demo"
+    assert client.post("/v1/admin/reload", headers=token("admin")).status_code == 200
+
+
+def test_failed_reload_keeps_old_model(client, token):
+    version = client.app.state.service.model_info.version
+    client.app.state.service.alias = "bad"
+    assert client.post("/v1/admin/reload", headers=token("admin")).status_code == 500
+    client.app.state.service.alias = "latest"
+    assert client.app.state.service.model_info.version == version
+
+
+def test_logs_never_contain_bodies(client, token, caplog):
+    with caplog.at_level(logging.DEBUG):
+        client.post("/v1/score", json=body(complaint="SECRET_COMPLAINT"), headers=token())
+    assert "SECRET_COMPLAINT" not in caplog.text
+
+
+def test_request_id_and_headers(client):
+    r = client.get("/healthz", headers={"X-Request-ID": "abc"})
+    assert r.headers["X-Request-ID"] == "abc" and r.headers["X-Content-Type-Options"] == "nosniff"
+
+
+def test_scored_lines_columns_are_allow_listed():
+    assert {c.name for c in ScoredLine.__table__.columns} == ALLOWED_COLUMNS["scored_lines"]
+
+
+def test_audit_failure_does_not_break_scoring(client, token, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("db down")
+
+    monkeypatch.setattr("rcm.api.app._store", boom)
+    assert client.post("/v1/score", json=body(n=1), headers=token()).status_code == 200
+
+
+def test_unknown_route(client):
+    assert client.get("/nope").status_code == 404
+
+
+def test_json_safe():
+    from rcm.api.app import json_safe
+
+    assert json_safe({"a": [float("nan"), 1.0, float("inf")]}) == {"a": [None, 1.0, None]}
