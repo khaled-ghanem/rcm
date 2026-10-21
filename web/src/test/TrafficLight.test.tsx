@@ -1,14 +1,26 @@
 import { render, screen } from "@testing-library/react";
-import { LIGHT_LABEL, TrafficLight } from "../components/TrafficLight";
+import { TrafficLight } from "../components/TrafficLight";
+import { LanguageProvider, DICTS } from "../i18n";
 import type { Light } from "../api/client";
 
+const LIGHTS: Light[] = ["green", "yellow", "red", "grey"];
+
 describe("TrafficLight", () => {
-  it.each(["green", "yellow", "red", "grey"] as Light[])("shows a text label for %s", (light) => {
+  it.each(LIGHTS)("shows a text label for %s", (light) => {
     render(<TrafficLight light={light} />);
-    expect(screen.getByText(LIGHT_LABEL[light])).toBeInTheDocument();
+    expect(screen.getByText(DICTS.en[`light.${light}`])).toBeInTheDocument();
   });
 
-  it("uses distinct labels", () => {
-    expect(new Set(Object.values(LIGHT_LABEL)).size).toBe(4);
+  it("uses distinct labels in each language", () => {
+    for (const lang of ["en", "ar"] as const) {
+      expect(new Set(LIGHTS.map((l) => DICTS[lang][`light.${l}`])).size).toBe(4);
+    }
+  });
+
+  it("renders Arabic labels under the Arabic provider", () => {
+    window.localStorage.setItem("rcm.lang", "ar");
+    render(<LanguageProvider><TrafficLight light="red" /></LanguageProvider>);
+    expect(screen.getByText(DICTS.ar["light.red"])).toBeInTheDocument();
+    window.localStorage.clear();
   });
 });

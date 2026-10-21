@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { ApiError, devToken, errorMessage, getMe, type Me } from "./api/client";
+import { useT } from "./i18n";
 
 export interface AuthState {
   token: string | null;
@@ -17,23 +18,29 @@ export const AuthContext = createContext<AuthState>({
   setToken: () => {},
 });
 
+/** Operators (and admins) may save and delete name mappings; other roles only look. */
+export const canMapNames = (role?: string | null) => role === "operator" || role === "admin";
+
 export const useAuth = () => useContext(AuthContext);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setTokenState] = useState<string | null>(null);
   const [me, setMe] = useState<Me | null>(null);
   const [status, setStatus] = useState<AuthState["status"]>("loading");
-  const [error, setError] = useState<string | null>(null);
+  const [rawError, setRawError] = useState<unknown>(null);
+  const t = useT();
+  // Keep the raw error so the message follows the current language.
+  const error = useMemo(() => (rawError == null ? null : errorMessage(rawError, t)), [rawError, t]);
 
   const applyToken = useCallback(async (t: string) => {
     try {
       const m = await getMe(t);
       setTokenState(t);
       setMe(m);
-      setError(null);
+      setRawError(null);
       setStatus("ready");
     } catch (e) {
-      setError(errorMessage(e));
+      setRawError(e);
       setStatus("needs_token");
     }
   }, []);
@@ -44,7 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then((r) => { if (alive) void applyToken(r.access_token); })
       .catch((e) => {
         if (!alive) return;
-        if (!(e instanceof ApiError && e.status === 404)) setError(errorMessage(e));
+        if (!(e instanceof ApiError && e.status === 404)) setRawError(e);
         setStatus("needs_token");
       });
     return () => {

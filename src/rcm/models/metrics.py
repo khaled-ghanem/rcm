@@ -78,6 +78,17 @@ def recall_at_precision(y: object, p: object, target: float) -> float:
     return float(recall[ok].max()) if ok.any() else 0.0
 
 
+def threshold_at_precision(y: object, p: object, target: float) -> float:
+    """Lowest score whose top-set still has precision >= target (predict positive when p >= threshold); NaN if none."""
+    y_, p_ = _as_arrays(y, p)
+    if len(y_) == 0 or y_.sum() == 0:
+        return float("nan")
+    order = np.argsort(-p_, kind="stable")
+    precision = np.cumsum(y_[order]) / np.arange(1, len(y_) + 1)
+    ok = np.flatnonzero(precision >= target)
+    return float(p_[order][ok.max()]) if len(ok) else float("nan")
+
+
 def lift_at_top(y: object, p: object, fraction: float = 0.1) -> float:
     y_, p_ = _as_arrays(y, p)
     if len(y_) == 0 or y_.mean() == 0:
@@ -106,6 +117,30 @@ def grouped_bootstrap_ci(
     if np.isnan(arr).all():
         return float("nan"), float("nan")
     return float(np.nanpercentile(arr, 100 * alpha / 2)), float(np.nanpercentile(arr, 100 * (1 - alpha / 2)))
+
+
+def paired_bootstrap_delta(
+    y: object, p_new: object, p_base: object, groups: object, metric: Metric, n_boot: int = 200, seed: int = 42,
+    alpha: float = 0.05,
+) -> tuple[float, float, float]:
+    """(delta, low, high) of metric(new) - metric(base), resampling whole groups so both models see the same rows."""
+    y_, new_ = _as_arrays(y, p_new)
+    _, base_ = _as_arrays(y, p_base)
+    if len(y_) == 0:
+        return float("nan"), float("nan"), float("nan")
+    codes, _ = pd.factorize(pd.Series(np.asarray(groups)))
+    rows_by_group = [np.flatnonzero(codes == g) for g in range(codes.max() + 1)]
+    rng = np.random.default_rng(seed)
+    deltas = []
+    for _ in range(n_boot):
+        pick = rng.integers(0, len(rows_by_group), len(rows_by_group))
+        idx = np.concatenate([rows_by_group[i] for i in pick])
+        deltas.append(metric(y_[idx], new_[idx]) - metric(y_[idx], base_[idx]))
+    arr = np.array(deltas, dtype=float)
+    point = metric(y_, new_) - metric(y_, base_)
+    if np.isnan(arr).all():
+        return float(point), float("nan"), float("nan")
+    return float(point), float(np.nanpercentile(arr, 100 * alpha / 2)), float(np.nanpercentile(arr, 100 * (1 - alpha / 2)))
 
 
 def evaluate_binary(y: object, p: object) -> dict[str, float]:

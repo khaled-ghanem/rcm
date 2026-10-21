@@ -1,0 +1,278 @@
+{
+  "proposed (company, grade, age, department)": {
+    "key": {
+      "key_coverage": 0.6644240677612906,
+      "n_keys": 164542,
+      "requests_per_key_median": 1.0,
+      "requests_per_key_p95": 6.0,
+      "share_of_keys_with_one_request": 0.6232633613302379
+    },
+    "coverage_by_month": [
+      {
+        "event_month": "2025-01",
+        "key_coverage": 0.7679591469302912,
+        "lines": 122194
+      },
+      {
+        "event_month": "2025-02",
+        "key_coverage": 0.7624434766648313,
+        "lines": 119862
+      },
+      {
+        "event_month": "2025-03",
+        "key_coverage": 0.7394082764231124,
+        "lines": 93422
+      },
+      {
+        "event_month": "2025-04",
+        "key_coverage": 0.7661842691013034,
+        "lines": 128041
+      },
+      {
+        "event_month": "2025-05",
+        "key_coverage": 0.7736207038778525,
+        "lines": 133347
+      },
+      {
+        "event_month": "2025-06",
+        "key_coverage": 0.7843009172314308,
+        "lines": 110223
+      },
+      {
+        "event_month": "2025-07",
+        "key_coverage": 0.7689932412492533,
+        "lines": 138931
+      },
+      {
+        "event_month": "2025-08",
+        "key_coverage": 0.7684565592522897,
+        "lines": 128071
+      },
+      {
+        "event_month": "2025-09",
+        "key_coverage": 0.7442847266919355,
+        "lines": 125847
+      },
+      {
+        "event_month": "2025-10",
+        "key_coverage": 0.7502553545893113,
+        "lines": 127274
+      },
+      {
+        "event_month": "2025-11",
+        "key_coverage": 0.7383313627552703,
+        "lines": 124329
+      },
+      {
+        "event_month": "2025-12",
+        "key_coverage": 0.7333276951701444,
+        "lines": 130066
+      },
+      {
+        "event_month": "2026-01",
+        "key_coverage": 0.7369370354175776,
+        "lines": 128072
+      },
+      {
+        "event_month": "2026-02",
+        "key_coverage": 0.0,
+        "lines": 119929
+      },
+      {
+        "event_month": "2026-03",
+        "key_coverage": 0.0,
+        "lines": 102965
+      },
+      {
+        "event_month": "2026-04",
+        "key_coverage": 0.0,
+        "lines": 559
+      },
+      {
+        "event_month": "2026-05",
+        "key_coverage": 0.1111111111111111,
+        "lines": 9
+      }
+    ],
+    "gain": {
+      "n_valid": 319483,
+      "extra_columns": [
+        "pm_prior_requests_14d",
+        "pm_prior_lines_14d",
+        "pm_days_since_last",
+        "pm_key_known"
+      ],
+      "pr_auc": {
+        "base": 0.6855358091244598,
+        "with_feature": 0.6867893932370819,
+        "delta": 0.0012535841126221081,
+        "ci95": [
+          0.0005483858949487442,
+          0.0018718854650802892
+        ]
+      },
+      "recall_at_p70": {
+        "base": 0.5026925346709944,
+        "with_feature": 0.5039342972361562,
+        "delta": 0.0012417625651618414,
+        "ci95": [
+          -0.0025332818905853425,
+          0.004027996807727462
+        ]
+      },
+      "valid_rows_with_feature": 0.4655959785027685,
+      "subsets": {
+        "key_available": {
+          "n": 31093,
+          "recall_base": 0.4649921204129547,
+          "recall_with_feature": 0.47438330170777987,
+          "delta": 0.00939118129482519
+        },
+        "history_dependent": {
+          "n": 11782,
+          "recall_base": 0.2814462739772534,
+          "recall_with_feature": 0.2859446613478187,
+          "delta": 0.004498387370565293
+        }
+      }
+    }
+  },
+  "plus policy id": {
+    "key": {
+      "key_coverage": 0.4759306567252601,
+      "n_keys": 124365,
+      "requests_per_key_median": 1.0,
+      "requests_per_key_p95": 6.0,
+      "share_of_keys_with_one_request": 0.6320186547662123
+    },
+    "coverage_by_month": [
+      {
+        "event_month": "2025-01",
+        "key_coverage": 0.5480465489303894,
+        "lines": 122194
+      },
+      {
+        "event_month": "2025-02",
+        "key_coverage": 0.5570405966861891,
+        "lines": 119862
+      },
+      {
+        "event_month": "2025-03",
+        "key_coverage": 0.5311061634304554,
+        "lines": 93422
+      },
+      {
+        "event_month": "2025-04",
+        "key_coverage": 0.5563920931576605,
+        "lines": 128041
+      },
+      {
+        "event_month": "2025-05",
+        "key_coverage": 0.5531058066548179,
+        "lines": 133347
+      },
+      {
+        "event_month": "2025-06",
+        "key_coverage": 0.5667147510047812,
+        "lines": 110223
+      },
+      {
+        "event_month": "2025-07",
+        "key_coverage": 0.5696280887634869,
+        "lines": 138931
+      },
+      {
+        "event_month": "2025-08",
+        "key_coverage": 0.5664748459838683,
+        "lines": 128071
+      },
+      {
+        "event_month": "2025-09",
+        "key_coverage": 0.5515824771349337,
+        "lines": 125847
+      },
+      {
+        "event_month": "2025-10",
+        "key_coverage": 0.5271618712384305,
+        "lines": 127274
+      },
+      {
+        "event_month": "2025-11",
+        "key_coverage": 0.507492218227445,
+        "lines": 124329
+      },
+      {
+        "event_month": "2025-12",
+        "key_coverage": 0.503490535574247,
+        "lines": 130066
+      },
+      {
+        "event_month": "2026-01",
+        "key_coverage": 0.5063870322943345,
+        "lines": 128072
+      },
+      {
+        "event_month": "2026-02",
+        "key_coverage": 0.0,
+        "lines": 119929
+      },
+      {
+        "event_month": "2026-03",
+        "key_coverage": 0.0,
+        "lines": 102965
+      },
+      {
+        "event_month": "2026-04",
+        "key_coverage": 0.0,
+        "lines": 559
+      },
+      {
+        "event_month": "2026-05",
+        "key_coverage": 0.0,
+        "lines": 9
+      }
+    ],
+    "gain": {
+      "n_valid": 319483,
+      "extra_columns": [
+        "pm_prior_requests_14d",
+        "pm_prior_lines_14d",
+        "pm_days_since_last",
+        "pm_key_known"
+      ],
+      "pr_auc": {
+        "base": 0.6855358091244598,
+        "with_feature": 0.6860548955357448,
+        "delta": 0.0005190864112850635,
+        "ci95": [
+          -0.00011834017202714263,
+          0.0010775386351339902
+        ]
+      },
+      "recall_at_p70": {
+        "base": 0.5026925346709944,
+        "with_feature": 0.5033441526507327,
+        "delta": 0.0006516179797383392,
+        "ci95": [
+          -0.0020816033599203544,
+          0.004434151617481122
+        ]
+      },
+      "valid_rows_with_feature": 0.30627920734436576,
+      "subsets": {
+        "key_available": {
+          "n": 21250,
+          "recall_base": 0.4683764705882353,
+          "recall_with_feature": 0.4793411764705882,
+          "delta": 0.010964705882352932
+        },
+        "history_dependent": {
+          "n": 11782,
+          "recall_base": 0.2814462739772534,
+          "recall_with_feature": 0.2839925309794602,
+          "delta": 0.0025462570022067865
+        }
+      }
+    }
+  }
+}

@@ -4,7 +4,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from rcm.models.calibrate import Calibrators
+from rcm.models.calibrate import Calibrators, cross_fit_scores
 from rcm.models.metrics import expected_calibration_error
 from rcm.models.thresholds import (
     CostConfig,
@@ -76,14 +76,14 @@ def test_amount_floor():
 
 
 def test_threshold_precision_floor_hand_example():
-    cfg = CostConfig(min_precision_yellow=0.75)
+    cfg = CostConfig(min_precision_yellow=0.75, max_alert_share=1.0)
     y = np.array([1, 1, 1, 0, 0])
     p = np.array([0.9, 0.8, 0.7, 0.6, 0.5])
     assert choose_p_cut_min(y, p, cfg) == 0.6
 
 
 def test_threshold_ties_are_not_split():
-    cfg = CostConfig(min_precision_yellow=0.9)
+    cfg = CostConfig(min_precision_yellow=0.9, max_alert_share=1.0)
     y = np.array([1, 0, 1, 1])
     p = np.array([0.9, 0.9, 0.5, 0.5])
     assert choose_p_cut_min(y, p, cfg) == 1.01
@@ -93,13 +93,13 @@ def test_threshold_extremes():
     cfg = CostConfig()
     assert choose_p_cut_min(np.array([]), np.array([]), cfg) == 1.01
     assert choose_p_cut_min(np.zeros(5), np.linspace(0, 1, 5), cfg) == 1.01
-    assert choose_p_cut_min(np.ones(5), np.linspace(0, 1, 5), cfg) == 0.0
+    assert choose_p_cut_min(np.ones(5), np.linspace(0, 1, 5), CostConfig(max_alert_share=1.0)) == 0.0
 
 
 def test_choose_thresholds_signature_takes_calibration_arrays_only():
     import inspect
 
-    assert list(inspect.signature(choose_thresholds).parameters) == ["y_calib", "p_calib", "cfg"]
+    assert list(inspect.signature(choose_thresholds).parameters) == ["y_calib", "p_calib", "cfg", "payers"]  # calibration data only
 
 
 def test_evaluate_policy_numbers():
@@ -124,3 +124,106 @@ def test_cost_config_yaml_roundtrip(tmp_path):
     path = tmp_path / "c.yaml"
     path.write_text("alert_cost_sar: 7\nrecovery_rate: 0.3\nmin_precision_yellow: 0.6\namount_floor_sar: 1\n")
     assert CostConfig.from_yaml(path).alert_cost_sar == 7
+
+
+def test_alert_share_cap_limits_threshold():
+    y = np.ones(100)
+    p = np.linspace(0, 1, 100)
+    t = choose_p_cut_min(y, p, CostConfig(min_precision_yellow=0.5, max_alert_share=0.2))
+    assert np.mean(p >= t) <= 0.2 and np.mean(p >= t) > 0.15
+
+
+def test_cap_with_all_equal_scores_never_alerts():
+    p = np.full(50, 0.5)
+    assert choose_p_cut_min(np.ones(50), p, CostConfig(max_alert_share=0.25)) == 1.01
+
+
+def test_default_policy_values():
+    cfg = CostConfig()
+    assert cfg.min_precision_yellow == 0.6 and cfg.max_alert_share == 0.25
+
+
+def test_cross_fit_scores_are_out_of_fold():
+    rng = np.random.default_rng(3)
+    n = 400
+    groups = np.repeat(np.arange(n // 2), 2)
+    raw = rng.random(n)
+    y = (rng.random(n) < 0.1).astype(int)
+    scores = cross_fit_scores(raw, y, raw, y, groups)
+    assert len(scores) == n and scores["p_cut"].between(0, 1).all()
+    # an isotonic fit on its own noisy labels would reach ECE well below the cross-fitted one
+    in_sample = Calibrators().fit(raw, y, raw, y).apply(raw, raw)["p_cut"]
+    assert expected_calibration_error(y, in_sample) <= expected_calibration_error(y, scores["p_cut"]) + 1e-9
+
+
+def test_cross_fit_falls_back_when_one_group():
+    raw = np.array([0.1, 0.9, 0.5, 0.2])
+    y = np.array([0, 1, 1, 0])
+    out = cross_fit_scores(raw, y, raw, y, np.zeros(4))
+    assert len(out) == 4
+
+
+# ---- per-payer thresholds ---------------------------------------------------------------------------------------
+
+from rcm.models.thresholds import (  # noqa: E402
+    NEVER_ALERT,
+    choose_payer_p_cut_min,
+    per_line_p_cut_min,
+)
+
+
+def _two_payers(n=4000, seed=0):
+    rng = np.random.default_rng(seed)
+    n_bad = n * 5 // 8
+    p = rng.uniform(0, 1, n + n_bad)
+    good = (rng.uniform(size=n) < p[:n]).astype(float)  # calibrated payer
+    bad = (rng.uniform(size=n_bad) < 0.3 * p[n:]).astype(float)  # the model over-predicts this payer
+    return pd.Series(["GOOD"] * n + ["BAD"] * n_bad), np.concatenate([good, bad]), p
+
+
+CFG_P = CostConfig(min_precision_yellow=0.7, max_alert_share=1.0)
+
+
+def test_payer_threshold_is_stricter_only_for_the_payer_that_misses_the_floor():
+    payers, y, p = _two_payers()
+    glob = choose_thresholds(y, p, CFG_P)["p_cut_min"]
+    out = choose_payer_p_cut_min(payers, y, p, glob, CFG_P)
+    assert "GOOD" not in out or out["GOOD"] >= glob
+    assert out["BAD"] > glob
+
+
+def test_payer_threshold_is_never_looser_than_global():
+    payers, y, p = _two_payers()
+    glob = 0.9
+    assert all(v >= glob for v in choose_payer_p_cut_min(payers, y, p, glob, CFG_P).values())
+
+
+def test_unreachable_payer_is_never_alerted():
+    payers, y, p = _two_payers()
+    y = np.where(payers == "BAD", 0.0, y)
+    assert choose_payer_p_cut_min(payers, y, p, 0.5, CFG_P)["BAD"] == NEVER_ALERT
+
+
+def test_small_payers_keep_the_global_threshold():
+    payers, y, p = _two_payers(n=1500)
+    assert choose_payer_p_cut_min(payers, y, p, 0.5, CFG_P) == {}
+
+
+def test_per_line_threshold_falls_back_for_unknown_payer_and_missing_map():
+    payers = pd.Series(["A", "B", "NEW"])
+    assert list(per_line_p_cut_min(payers, 0.5, {"A": 0.8})) == [0.8, 0.5, 0.5]
+    assert per_line_p_cut_min(payers, 0.5, {}) == 0.5
+    assert per_line_p_cut_min(None, 0.5, {"A": 0.8}) == 0.5
+
+
+def test_evaluate_policy_uses_payer_thresholds():
+    payers = pd.Series(["A", "B"] * 50)
+    y, p, amt = np.ones(100), np.full(100, 0.7), np.full(100, 1000.0)
+    base = evaluate_policy(y, p, amt, CFG_P, {"p_cut_min": 0.5}, payers=payers)
+    strict = evaluate_policy(y, p, amt, CFG_P, {"p_cut_min": 0.5, "payer_p_cut_min": {"B": 0.9}}, payers=payers)
+    assert base["alerts_per_1000"] == 1000.0 and strict["alerts_per_1000"] == 500.0
+
+
+def test_old_thresholds_without_payer_map_still_work():
+    out = evaluate_policy(np.ones(10), np.full(10, 0.7), np.full(10, 1000.0), CFG_P, {"p_cut_min": 0.5})
+    assert out["alerts_per_1000"] == 1000.0

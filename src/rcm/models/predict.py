@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from rcm.features.chunking import DEFAULT_CHUNK_ROWS, iter_request_chunks
@@ -63,15 +64,30 @@ class Predictor:
             MODEL_NO_CLINICAL: float(self.no_clinical.thresholds["p_cut_min"]),
         }
 
+    def line_p_cut_min(self, df: pd.DataFrame, predictions: pd.DataFrame) -> pd.Series:
+        """The alert threshold that applies to each line: its payer's own if it has one, else its model's."""
+        from rcm.models.thresholds import per_line_p_cut_min
+
+        out = pd.Series(np.nan, index=df.index, dtype=float)
+        for label, loaded in ((MODEL_FULL, self.full), (MODEL_NO_CLINICAL, self.no_clinical)):
+            mask = (predictions["model_used"] == label).to_numpy()
+            if mask.any():
+                payers = df.loc[mask, "payer"] if "payer" in df else None
+                out[mask] = per_line_p_cut_min(
+                    payers, float(loaded.thresholds["p_cut_min"]), loaded.thresholds.get("payer_p_cut_min")
+                )
+        return out
+
     def alert_flags(self, df: pd.DataFrame, predictions: pd.DataFrame) -> pd.Series:
         from rcm.models.thresholds import should_alert
 
         flags = pd.Series(False, index=df.index)
+        line_min = self.line_p_cut_min(df, predictions)
         for label, loaded in ((MODEL_FULL, self.full), (MODEL_NO_CLINICAL, self.no_clinical)):
             mask = (predictions["model_used"] == label).to_numpy()
             if mask.any():
                 flags[mask] = should_alert(
                     predictions.loc[mask, "p_cut"].to_numpy(), df.loc[mask, "request_amount"].to_numpy(),
-                    float(loaded.thresholds["p_cut_min"]), loaded.cost,
+                    line_min[mask].to_numpy(), loaded.cost,
                 )
         return flags

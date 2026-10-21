@@ -1,48 +1,70 @@
-"""Per-line top contributing factors from LightGBM contributions, mapped to human labels."""
+"""Per-line top contributing factors from LightGBM contributions, mapped to readable labels and values."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
+import numpy as np
 import pandas as pd
 
+from rcm.explain.lang import DEFAULT_LANGUAGE, strings
+from rcm.explain.strings_en import FEATURE_LABELS
 from rcm.features.spec import feature_names
 from rcm.models.train import TrainedModel
 
-FEATURE_LABELS: dict[str, str] = {
-    "payer": "Insurance company", "payer_type": "Type of payer", "department": "Department",
-    "service_category": "Service category", "service_key": "The requested service",
-    "grade_class": "Policy class", "grade_key": "Policy class and co-pay terms", "request_suffix": "Request type",
-    "request_qty": "Requested quantity", "request_amount": "Requested amount", "unit_price": "Price per unit",
-    "copay_pct": "Co-payment percentage", "cap_sar": "Policy cap", "request_hour": "Hour of request",
-    "request_weekday": "Day of the week", "visit_to_request_hours": "Time from visit to request",
-    "is_pharmacy": "Pharmacy item", "is_staff_policy": "Staff policy", "copay_known": "Co-payment known",
-    "cap_known": "Policy cap known", "icd_category": "Diagnosis group", "icd_block": "Diagnosis chapter",
-    "age": "Patient age", "n_icd": "Number of diagnoses documented", "chief_len": "Length of documented complaint",
-    "icd_present": "Diagnosis documented", "text_present": "Complaint documented", "age_present": "Age documented",
-    "n_lines_in_request": "Number of lines in the request",
-    "n_distinct_services_in_request": "Number of distinct services in the request",
-    "request_total_amount": "Total amount of the request", "share_of_request_amount": "Share of the request amount",
-    "line_position": "Position of the line in the request", "dup_position": "Repeated service in the request",
-    "dup_service_in_request": "Service appears more than once in the request",
-    "price_ratio_service": "Price compared with the usual price",
-    "price_ratio_payer_service": "Price compared with the usual price for this payer",
-    "te_service": "Historical cut rate for this service",
-    "te_payer_service": "Historical cut rate for this service with this payer",
-    "te_icd_service": "Historical cut rate for this service with this diagnosis",
-    "te_payer": "Historical cut rate for this payer", "n_service": "How often this service was seen",
-    "n_payer_service": "How often this service was seen with this payer",
-    "n_icd_service": "How often this service was seen with this diagnosis",
+UNLABELLED = "Other factor"
+DEFAULT_TOP_FACTORS = 3
+
+# Features a clerk can act on or understand. Structural features (position in the request, request total,
+# hour of day...) still drive the model but are not shown because they give no useful direction.
+DISPLAY_FEATURES = (
+    "service_key", "payer", "department", "icd_category", "icd_present", "text_present", "age", "copay_pct",
+    "request_amount", "unit_price", "dup_service_in_request", "dup_position",
+    "price_ratio_service", "price_ratio_payer_service", "te_service", "te_payer_service", "te_icd_service", "te_icd_any_min", "te_payer",
+)
+
+_Detail = Callable[[pd.Series, pd.Series, object], str | None]
+
+
+def _percent(feature: str) -> _Detail:
+    return lambda feats, ctx, S: None if pd.isna(feats[feature]) else f"{feats[feature] * 100:.0f}%"
+
+
+def _ratio(feature: str) -> _Detail:
+    return lambda feats, ctx, S: None if pd.isna(feats[feature]) else f"x{feats[feature]:.1f}"
+
+
+def _number(feature: str, template: str) -> _Detail:
+    return lambda feats, ctx, S: None if pd.isna(feats[feature]) else template.format(feats[feature])
+
+
+def _context(column: str) -> _Detail:
+    return lambda feats, ctx, S: None if column not in ctx or pd.isna(ctx[column]) else str(ctx[column])
+
+
+def _present(feature: str) -> _Detail:
+    return lambda feats, ctx, S: S.PRESENT if feats[feature] == 1 else S.MISSING
+
+
+DETAIL_BUILDERS: dict[str, _Detail] = {
+    "service_key": _context("service_name_canonical"), "payer": _context("payer"),
+    "department": _context("department"), "icd_category": _context("icd_category"),
+    "icd_present": _present("icd_present"), "text_present": _present("text_present"),
+    "age": _number("age", "{:.0f}"), "copay_pct": _number("copay_pct", "{:.0f}%"),
+    "request_amount": _number("request_amount", "{:,.0f} SAR"), "unit_price": _number("unit_price", "{:,.0f} SAR"),
+    "price_ratio_service": _ratio("price_ratio_service"), "price_ratio_payer_service": _ratio("price_ratio_payer_service"),
+    "te_service": _percent("te_service"), "te_payer_service": _percent("te_payer_service"),
+    "te_icd_service": _percent("te_icd_service"), "te_icd_any_min": _percent("te_icd_any_min"),
+    "te_payer": _percent("te_payer"),
 }
 
-# Raw category values are never shown, so factors for these features carry no direction detail beyond up/down.
-UNLABELLED = "Other factor"
+
+def label_for(feature: str, lang: str = DEFAULT_LANGUAGE) -> str:
+    return strings(lang).FEATURE_LABELS.get(feature, UNLABELLED)
 
 
-def label_for(feature: str) -> str:
-    return FEATURE_LABELS.get(feature, UNLABELLED)
-
-
-def missing_labels() -> list[str]:
-    return [n for n in feature_names() if n not in FEATURE_LABELS]
+def missing_labels(lang: str = DEFAULT_LANGUAGE) -> list[str]:
+    return [n for n in feature_names() if n not in strings(lang).FEATURE_LABELS]
 
 
 def contributions(model: TrainedModel, features: pd.DataFrame) -> pd.DataFrame:
@@ -52,15 +74,37 @@ def contributions(model: TrainedModel, features: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(values[:, :-1], index=features.index, columns=list(features.columns))
 
 
-def top_factors(model: TrainedModel, features: pd.DataFrame, k: int = 5) -> list[list[dict[str, str | float]]]:
+def top_factors(
+    model: TrainedModel,
+    features: pd.DataFrame,
+    k: int = DEFAULT_TOP_FACTORS,
+    lang: str = DEFAULT_LANGUAGE,
+    context: pd.DataFrame | None = None,
+) -> list[list[dict[str, str | float | None]]]:
+    """Largest displayable contributions per row, with the value that drove each one when it is safe to show."""
     if len(features) == 0:
         return []
+    S = strings(lang)
     contrib = contributions(model, features)
+    shown = [c for c in contrib.columns if c in DISPLAY_FEATURES]
     result = []
-    for _, row in contrib.iterrows():
-        ranked = row.reindex(row.abs().sort_values(ascending=False).index).head(k)
-        result.append([
-            {"feature": name, "label": label_for(name), "direction": "up" if value > 0 else "down", "value": float(value)}
-            for name, value in ranked.items() if value != 0
-        ])
+    for idx, row in contrib[shown].iterrows():
+        ranked = row.reindex(row.abs().sort_values(ascending=False).index).head(k * 2)
+        items = []
+        for name, value in ranked.items():
+            if value == 0 or not np.isfinite(value):
+                continue
+            ctx_row = context.loc[idx] if context is not None and idx in context.index else pd.Series(dtype=object)
+            builder = DETAIL_BUILDERS.get(name)
+            detail = builder(features.loc[idx], ctx_row, S) if builder else None
+            items.append({
+                "feature": name, "label": S.FEATURE_LABELS.get(name, UNLABELLED), "detail": detail,
+                "direction": "up" if value > 0 else "down", "value": float(value),
+            })
+            if len(items) == k:
+                break
+        result.append(items)
     return result
+
+
+__all__ = ["FEATURE_LABELS", "DISPLAY_FEATURES", "label_for", "missing_labels", "contributions", "top_factors"]

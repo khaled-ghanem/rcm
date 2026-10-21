@@ -37,7 +37,9 @@ dependencies = [
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.1"]
 text = ["sentence-transformers>=2.7"]
+tune = ["optuna>=3.6"]
 dev = [
+    "optuna>=3.6",
     "pytest>=8",
     "pytest-cov>=5",
     "hypothesis>=6.100",
@@ -52,6 +54,9 @@ rcm-clean = "rcm.data.clean_cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"rcm.explain" = ["data/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

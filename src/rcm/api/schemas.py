@@ -18,7 +18,16 @@ class RuleFired(BaseModel):
 
 class Factor(BaseModel):
     label: str
+    detail: str | None = None
     direction: Literal["up", "down"]
+
+
+class DataNoteOut(BaseModel):
+    code: str
+    field: str
+    message: str
+    value: str | None = None
+    suggestions: list[str] = Field(default_factory=list)
 
 
 class ExplanationOut(BaseModel):
@@ -32,6 +41,9 @@ class ExplanationOut(BaseModel):
 class LineResult(BaseModel):
     line_id: str
     light: Light
+    # "not_assessed": unseen payer or service, so no probabilities are given (light is grey and `error` is empty).
+    assessment: Literal["scored", "not_assessed"] = "scored"
+    borderline: bool = False  # close to the review threshold: a small change could flip the light
     p_approved: float | None = None
     p_partial: float | None = None
     p_reject: float | None = None
@@ -40,10 +52,12 @@ class LineResult(BaseModel):
     model_used: Literal["full", "no_clinical"] | None = None
     clinical_quality: Literal["ok", "missing_fields", "defect_month"] | None = None
     reason_family: str | None = None
+    reason_code: str | None = None  # CHI sub-code such as MN-1-1, when the code itself is clear enough
     reason_p: float | None = None
     rules_fired: list[RuleFired] = Field(default_factory=list)
     actions: list[str] = Field(default_factory=list)
     top_factors: list[Factor] = Field(default_factory=list)
+    data_notes: list[DataNoteOut] = Field(default_factory=list)
     explanation: ExplanationOut | None = None
     error: str | None = None
 
@@ -57,6 +71,7 @@ class ModelInfo(BaseModel):
 
 class ScoreResponse(BaseModel):
     tenant_id: str
+    lang: Literal["en", "ar"] = "en"
     model: ModelInfo
     batch_warning: str | None = None
     latency_ms: float

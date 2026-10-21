@@ -33,6 +33,11 @@ class Settings(BaseSettings):
     hash_secret: str = "change-me"
     cors_origins: list[str] = Field(default_factory=list)
 
+    batch_mode: Literal["inline", "queue"] = "inline"  # inline: API process runs uploads; queue: `make worker` does
+    worker_poll_seconds: float = Field(default=2.0, gt=0)
+    worker_stale_minutes: int = Field(default=30, ge=1)
+    outlier_cut_boost: float = Field(default=0.25, ge=0.0, le=1.0)
+
     llm_enabled: bool = False
     llm_base_url: str | None = None
     advise_timeout_ms: int = 1500

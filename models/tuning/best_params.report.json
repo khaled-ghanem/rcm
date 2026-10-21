@@ -1,0 +1,8 @@
+{
+  "trials": 19,
+  "baseline_pr_auc": 0.6861315088036668,
+  "best_pr_auc": 0.6968141333147249,
+  "improvement": 0.010682624511058059,
+  "worth_using": true,
+  "min_improvement": 0.002
+}

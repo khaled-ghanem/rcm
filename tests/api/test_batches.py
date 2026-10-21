@@ -34,3 +34,63 @@ def test_bad_upload_marks_failed(client, token, tmp_path):
 
 def test_result_before_done_and_unknown(client, token):
     assert client.get("/v1/batches/nope", headers=token("viewer")).status_code == 404
+
+
+def upload(client, token, synthetic_csv, tmp_path, lang="en", n=60):
+    client.app.state.settings.data_dir = tmp_path
+    files = {"file": ("claims.xlsx", make_xlsx(synthetic_csv, n), "application/octet-stream")}
+    return client.post(f"/v1/batches?lang={lang}", files=files, headers=token())
+
+
+def test_queue_mode_leaves_the_batch_for_the_worker(client, token, synthetic_csv, tmp_path):
+    client.app.state.settings.batch_mode = "queue"
+    r = upload(client, token, synthetic_csv, tmp_path, lang="ar")
+    assert r.status_code == 202 and r.json()["status"] == "queued"
+    assert client.get(f"/v1/batches/{r.json()['batch_id']}", headers=token("viewer")).json()["status"] == "queued"
+
+
+def test_worker_processes_queued_batch_with_stored_language(client, token, synthetic_csv, tmp_path, service):
+    from rcm.worker.run import process_one
+
+    client.app.state.settings.batch_mode = "queue"
+    batch_id = upload(client, token, synthetic_csv, tmp_path, lang="ar").json()["batch_id"]
+    sessions = client.app.state.sessions
+    assert process_one(sessions, service, tmp_path / "batches") is True
+    status = client.get(f"/v1/batches/{batch_id}", headers=token("viewer")).json()
+    assert status["status"] == "done" and status["rows_total"] == 60
+    assert process_one(sessions, service, tmp_path / "batches") is False  # queue is empty now
+
+
+def test_result_workbook_has_reason_and_notes_columns(client, token, synthetic_csv, tmp_path):
+    batch_id = upload(client, token, synthetic_csv, tmp_path).json()["batch_id"]
+    res = client.get(f"/v1/batches/{batch_id}/result", headers=token("viewer"))
+    frame = pd.read_excel(io.BytesIO(res.content), sheet_name="RCM results")
+    assert {"RCM_Reason_Family", "RCM_Data_Notes"} <= set(frame.columns)
+
+
+def test_claim_is_taken_once(client, token, synthetic_csv, tmp_path):
+    from rcm.worker.run import claim
+
+    client.app.state.settings.batch_mode = "queue"
+    batch_id = upload(client, token, synthetic_csv, tmp_path).json()["batch_id"]
+    sessions = client.app.state.sessions
+    assert claim(sessions, batch_id) is True and claim(sessions, batch_id) is False
+
+
+def test_stale_running_batches_are_requeued_but_fresh_ones_are_not(client, token, synthetic_csv, tmp_path):
+    from datetime import UTC, datetime, timedelta
+
+    from rcm.batch.jobs import requeue_stale
+    from rcm.db.models import Batch
+
+    client.app.state.settings.batch_mode = "queue"
+    ids = [upload(client, token, synthetic_csv, tmp_path).json()["batch_id"] for _ in range(2)]
+    sessions = client.app.state.sessions
+    with sessions() as db:
+        old, fresh = db.get(Batch, ids[0]), db.get(Batch, ids[1])
+        old.status, old.started_at = "running", datetime.now(UTC) - timedelta(hours=2)
+        fresh.status, fresh.started_at = "running", datetime.now(UTC)
+        db.commit()
+    assert requeue_stale(sessions, timedelta(minutes=30)) == 1
+    with sessions() as db:
+        assert db.get(Batch, ids[0]).status == "queued" and db.get(Batch, ids[1]).status == "running"

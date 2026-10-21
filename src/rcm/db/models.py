@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy import JSON, Boolean, DateTime, Float, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -42,6 +42,7 @@ class Batch(Base):
     rules_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
     error_message: Mapped[str | None] = mapped_column(String(500), nullable=True)
     result_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    lang: Mapped[str] = mapped_column(String(2), default="en", server_default="en")
 
 
 class ScoredLine(Base):
@@ -61,6 +62,44 @@ class ScoredLine(Base):
     has_icd: Mapped[bool] = mapped_column(Boolean, default=False)
     has_text: Mapped[bool] = mapped_column(Boolean, default=False)
     has_age: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class UnseenName(Base):
+    """Payer, department or service names the model did not know. Reference data, not patient data.
+
+    This is the review queue: an operator decides whether each name is a typo, a new name to add to
+    the aliases, or a genuinely new service. Counts are lines, so the most frequent come first.
+    """
+
+    __tablename__ = "unseen_names"
+    __table_args__ = (UniqueConstraint("tenant_id", "field", "name", name="uq_unseen_name"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    field: Mapped[str] = mapped_column(String(16))
+    name: Mapped[str] = mapped_column(String(200))
+    lines: Mapped[int] = mapped_column(Integer, default=0)
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class NameAlias(Base):
+    """An operator's decision: this name, as the tenant writes it, means that known name.
+
+    `source_key` is the normalized form of the name (see rcm.data.name_mapping.normalize_key), so one
+    alias covers every spelling that differs only in case, spacing, punctuation or Arabic letter variant.
+    Reference data, not patient data.
+    """
+
+    __tablename__ = "name_aliases"
+    __table_args__ = (UniqueConstraint("tenant_id", "field", "source_key", name="uq_name_alias"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    field: Mapped[str] = mapped_column(String(16))
+    source_key: Mapped[str] = mapped_column(String(200))
+    source_name: Mapped[str] = mapped_column(String(200))  # as first entered, shown back to the operator
+    target: Mapped[str] = mapped_column(String(200))
+    created_by: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 

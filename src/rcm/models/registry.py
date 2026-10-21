@@ -14,6 +14,7 @@ import joblib
 
 from rcm.features.pipeline import FeaturePipeline
 from rcm.models.calibrate import Calibrators
+from rcm.models.reference import ReferenceProfile
 from rcm.models.thresholds import CostConfig
 from rcm.models.train import TrainedModel
 
@@ -22,6 +23,7 @@ REQUIRED_METADATA_KEYS = (
     "normalizer_version", "defect_months", "p_cut_histogram", "best_rounds", "pipeline_signature",
 )
 ALIASES_FILE = "aliases.json"
+REFERENCE_FILE = "reference_profile.json"
 
 
 class RegistryError(RuntimeError):
@@ -39,6 +41,7 @@ class LoadedModel:
     metrics: dict[str, Any]
     metadata: dict[str, Any]
     service_code_map: dict[str, str]
+    reference: ReferenceProfile | None = None  # absent in versions saved before the profile existed
 
 
 def _git_sha() -> str:
@@ -70,6 +73,18 @@ class Registry:
         return {
             d.name: sorted(v.name for v in d.iterdir() if v.is_dir()) for d in sorted(self.root.iterdir()) if d.is_dir()
         }
+
+    def create_version_dir(self, name: str, version: str | None = None) -> tuple[str, Path]:
+        """Create models/registry/<name>/<version>/ for artefacts of any model kind (used by the reason model)."""
+        version = version or new_version()
+        target = self._model_dir(name) / version
+        if target.exists():
+            raise RegistryError(f"{name}/{version} already exists")
+        target.mkdir(parents=True)
+        return version, target
+
+    def version_dir(self, name: str, version_or_alias: str = "latest") -> Path:
+        return self._model_dir(name) / self.resolve(name, version_or_alias)
 
     def _read_aliases(self, name: str) -> dict[str, str]:
         path = self._model_dir(name) / ALIASES_FILE
@@ -105,16 +120,15 @@ class Registry:
         service_code_map: dict[str, str],
         extra_metadata: dict[str, Any],
         version: str | None = None,
+        reference: ReferenceProfile | None = None,
     ) -> str:
-        version = version or new_version()
-        target = self._model_dir(model.name) / version
-        if target.exists():
-            raise RegistryError(f"{model.name}/{version} already exists")
-        target.mkdir(parents=True)
+        version, target = self.create_version_dir(model.name, version)
         joblib.dump(model.boosters, target / "boosters.joblib")
         joblib.dump(calibrators, target / "calibrators.joblib")
         model.pipeline.save(target / "feature_pipeline")
         (target / "service_code_map.json").write_text(json.dumps(service_code_map, indent=2, sort_keys=True), "utf-8")
+        if reference is not None:
+            (target / REFERENCE_FILE).write_text(reference.dumps(), "utf-8")
         (target / "thresholds.json").write_text(json.dumps(thresholds, indent=2), "utf-8")
         (target / "costs.json").write_text(json.dumps(cost.to_dict(), indent=2), "utf-8")
         (target / "metrics.json").write_text(json.dumps(metrics, indent=2, default=float), "utf-8")
@@ -149,4 +163,5 @@ class Registry:
             cost=CostConfig(**json.loads((folder / "costs.json").read_text("utf-8"))),
             metrics=json.loads((folder / "metrics.json").read_text("utf-8")), metadata=metadata,
             service_code_map=json.loads((folder / "service_code_map.json").read_text("utf-8")),
+            reference=ReferenceProfile.loads((folder / REFERENCE_FILE).read_text("utf-8")) if (folder / REFERENCE_FILE).exists() else None,
         )

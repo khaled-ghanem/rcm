@@ -8,6 +8,9 @@ from typing import Literal
 
 Kind = Literal["cat", "num", "bool"]
 
+TEXT_COMPONENTS = 20  # SVD components of the complaint text, see TextBlock
+TOP_ICD_SLOTS = 30  # multi-hot columns for the most frequent diagnosis categories, see ClinicalBlock
+
 GROUP_CORE = "core"
 GROUP_CLINICAL = "clinical"
 GROUP_REQUEST = "request"
@@ -53,10 +56,14 @@ FEATURES: tuple[FeatureSpec, ...] = tuple(
     + _specs(GROUP_CLINICAL, "num", {
         "age": ("age",), "n_icd": ("n_icd", "clinical_defect"), "chief_len": ("chief_len",),
     })
+    + [FeatureSpec(f"icd_top_{i:02d}", "bool", GROUP_CLINICAL, ("icd_categories", "clinical_defect"))
+       for i in range(1, TOP_ICD_SLOTS + 1)]
     + _specs(GROUP_CLINICAL, "bool", {
         "icd_present": ("has_icd", "clinical_defect"), "text_present": ("has_text", "clinical_defect"),
         "age_present": ("has_age", "clinical_defect"),
     })
+    + [FeatureSpec(f"text_svd_{i:02d}", "num", GROUP_TEXT, ("chief_complains", "clinical_defect"))
+       for i in range(1, TEXT_COMPONENTS + 1)]
     + _specs(GROUP_REQUEST, "num", {
         "n_lines_in_request": ("request_key",),
         "n_distinct_services_in_request": ("request_key", "service_key"),
@@ -73,6 +80,7 @@ FEATURES: tuple[FeatureSpec, ...] = tuple(
     + _specs(GROUP_TARGET_ENC, "num", {
         "te_service": ("service_key",), "te_payer_service": ("payer", "service_key"),
         "te_icd_service": ("icd_category", "service_key"), "te_payer": ("payer",),
+        "te_icd_any_min": ("icd_categories", "service_key"), "te_icd_any_mean": ("icd_categories", "service_key"),
         "n_service": ("service_key",), "n_payer_service": ("payer", "service_key"),
         "n_icd_service": ("icd_category", "service_key"),
     })

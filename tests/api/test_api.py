@@ -110,3 +110,44 @@ def test_json_safe():
     from rcm.api.app import json_safe
 
     assert json_safe({"a": [float("nan"), 1.0, float("inf")]}) == {"a": [None, 1.0, None]}
+
+
+def test_arabic_response(client, token):
+    r = client.post("/v1/score?lang=ar", json=body(n=1), headers=token())
+    data = r.json()
+    assert r.status_code == 200 and data["lang"] == "ar"
+    assert data["lines"][0]["explanation"]["footer"].startswith("للاسترشاد")
+    assert client.post("/v1/score?lang=fr", json=body(n=1), headers=token()).status_code == 422
+
+
+def novel_body(payer="BRAND NEW PAYER", tenant="demo"):
+    return {"tenant_id": tenant, "lines": [{
+        "line_id": "L1", "request_id": "R1", "request_datetime": "2025-05-03T10:00:00", "payer": payer,
+        "service_category": "Investigations", "service_code": "FMLAB-2023", "service_name": "CREATININE ( SERUM )",
+        "quantity": 1, "amount": 67.25,
+    }]}
+
+
+def test_response_carries_data_notes_with_suggestions_field(client, token):
+    r = client.post("/v1/score", json=novel_body(), headers=token())
+    note = r.json()["lines"][0]["data_notes"][0]
+    assert note["code"] == "unseen_payer" and note["field"] == "payer" and note["value"] == "BRAND NEW PAYER"
+    assert isinstance(note["suggestions"], list)
+
+
+def test_review_queue_collects_unseen_names_per_tenant(client, token, service, settings):
+    from rcm.db.review import record_unseen
+
+    service.novelty_sink = lambda tenant, counts: record_unseen(client.app.state.sessions, tenant, counts)
+    for _ in range(2):
+        client.post("/v1/score", json=novel_body(), headers=token())
+    client.post("/v1/score", json=novel_body(payer="ANOTHER NEW", tenant="other"), headers=token(tenant="other"))
+    names = client.get("/v1/review/names", headers=token()).json()["names"]
+    assert [(n["field"], n["name"], n["lines"]) for n in names] == [("payer", "BRAND NEW PAYER", 2)]
+    assert client.get("/v1/review/names", headers=token("viewer")).status_code == 403
+    assert client.get("/v1/review/names").status_code in (401, 403)
+
+
+def test_review_queue_limit_is_bounded(client, token):
+    assert client.get("/v1/review/names?limit=0", headers=token()).status_code == 200
+    assert client.get("/v1/review/names?limit=100000", headers=token()).status_code == 200

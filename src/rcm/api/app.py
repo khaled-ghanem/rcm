@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import math
 import time
 import uuid
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
@@ -14,13 +14,18 @@ from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.orm import Session, sessionmaker
 
 from rcm.adapters.canonical import CanonicalRequest
+from rcm.api.batch_routes import register_batch_routes
+from rcm.api.mapping_routes import register_mapping_routes
 from rcm.api.schemas import ScoreResponse
 from rcm.api.security import ApiError, RateLimiter, User, create_token, current_user, require_role
-from rcm.batch.jobs import run_batch
+from rcm.batch.jobs import run_batch, suffix_for
 from rcm.config import Settings, get_settings
 from rcm.data.privacy import hash_identifier
+from rcm.db.aliases import load_aliases
 from rcm.db.models import AuditLog, Batch, ScoredLine, Tenant
+from rcm.db.review import list_unseen, record_unseen
 from rcm.db.session import create_schema, make_engine, make_session_factory
+from rcm.jsonutil import json_safe  # noqa: F401  (re-exported)
 from rcm.logging import configure_logging, get_logger
 from rcm.models.registry import Registry
 from rcm.models.service import ScoringService
@@ -50,7 +55,10 @@ def create_app(settings: Settings | None = None, service: ScoringService | None 
 
     if service is None:
         try:
-            app.state.service = ScoringService(Registry(settings.registry_dir), _rules_path(settings))
+            app.state.service = ScoringService(
+                Registry(settings.registry_dir), _rules_path(settings), outlier_cut_boost=settings.outlier_cut_boost,
+                novelty_sink=lambda tenant, counts: record_unseen(app.state.sessions, tenant, counts),
+            )
         except Exception as exc:
             log.error("model not loaded: %s", type(exc).__name__)
 
@@ -97,6 +105,8 @@ def create_app(settings: Settings | None = None, service: ScoringService | None 
             raise ApiError(503, "model_unavailable", "The model is not loaded")
         return request.app.state.service
 
+    register_mapping_routes(app, get_db, get_service)
+
     @app.get("/healthz")
     def healthz():
         return {"status": "ok"}
@@ -112,18 +122,24 @@ def create_app(settings: Settings | None = None, service: ScoringService | None 
         return {"user": user.user_id, "role": user.role, "tenant_id": user.tenant_id}
 
     @app.post("/v1/score", response_model=ScoreResponse)
-    def score(body: CanonicalRequest, request: Request, user: User = Depends(require_role("operator")),
+    def score(body: CanonicalRequest, request: Request, lang: Literal["en", "ar"] = "en",
+              user: User = Depends(require_role("operator")),
               svc: ScoringService = Depends(get_service), db: Session = Depends(get_db)):
         request.app.state.score_limiter.check(user.user_id)
         if body.tenant_id != user.tenant_id:
             raise ApiError(403, "forbidden", "Tenant mismatch")
-        result = svc.score_request(body)
+        result = svc.score_request(body, lang, load_aliases(db, user.tenant_id))
         try:
             _store(db, settings.hash_secret, body, result)
         except Exception as exc:
             db.rollback()
             log.error("audit write failed: %s", type(exc).__name__)
         return result
+
+    @app.get("/v1/review/names")
+    def review_names(limit: int = 100, user: User = Depends(require_role("operator")), db: Session = Depends(get_db)):
+        """Names the model has not seen (payer, department, service), most frequent first."""
+        return {"names": list_unseen(db, user.tenant_id, limit)}
 
     @app.get("/v1/models")
     def models(user: User = Depends(require_role("viewer")), svc: ScoringService = Depends(get_service)):
@@ -154,6 +170,7 @@ def create_app(settings: Settings | None = None, service: ScoringService | None 
 
     @app.post("/v1/batches", status_code=202)
     async def upload_batch(request: Request, background: BackgroundTasks, file: UploadFile = File(...),
+                           lang: Literal["en", "ar"] = "en",
                            user: User = Depends(require_role("operator")), svc: ScoringService = Depends(get_service),
                            db: Session = Depends(get_db)):
         content = await file.read(MAX_UPLOAD + 1)
@@ -162,21 +179,24 @@ def create_app(settings: Settings | None = None, service: ScoringService | None 
         if db.get(Tenant, user.tenant_id) is None:
             db.add(Tenant(id=user.tenant_id, name=user.tenant_id))
             db.commit()
-        suffix = ".csv" if (file.filename or "").lower().endswith(".csv") else ".xlsx"
-        batch = Batch(tenant_id=user.tenant_id, filename=(file.filename or "upload")[:255], created_by=user.user_id)
+        suffix = suffix_for(file.filename)
+        batch = Batch(tenant_id=user.tenant_id, filename=(file.filename or "upload")[:255], created_by=user.user_id, lang=lang)
         db.add(batch)
         db.commit()
         work_dir = _work_dir(request)
         work_dir.mkdir(parents=True, exist_ok=True)
         (work_dir / f"{batch.id}.input{suffix}").write_bytes(content)
-        background.add_task(_run_batch_task, batch.id, suffix, work_dir)
+        if settings.batch_mode == "inline":
+            background.add_task(_run_batch_task, batch.id, suffix, work_dir, lang)
         return {"batch_id": batch.id, "status": batch.status}
 
     def _work_dir(request: Request):
         return request.app.state.settings.data_dir / "batches"
 
-    def _run_batch_task(batch_id: str, suffix: str, work_dir) -> None:
-        run_batch(batch_id, app.state.sessions, app.state.service, work_dir, suffix)
+    register_batch_routes(app, get_db, _work_dir)
+
+    def _run_batch_task(batch_id: str, suffix: str, work_dir, lang: str) -> None:
+        run_batch(batch_id, app.state.sessions, app.state.service, work_dir, suffix, lang)
 
     def _owned_batch(db: Session, user: User, batch_id: str) -> Batch:
         batch = db.get(Batch, batch_id)
@@ -203,17 +223,6 @@ def create_app(settings: Settings | None = None, service: ScoringService | None 
             return {"access_token": create_token(settings.jwt_secret, user_id, tenant_id, role)}
 
     return app
-
-
-def json_safe(value):
-    """Replace NaN and infinity (not valid JSON) with None, recursively."""
-    if isinstance(value, float):
-        return value if math.isfinite(value) else None
-    if isinstance(value, dict):
-        return {k: json_safe(v) for k, v in value.items()}
-    if isinstance(value, list):
-        return [json_safe(v) for v in value]
-    return value
 
 
 def _ip(request: Request) -> str | None:

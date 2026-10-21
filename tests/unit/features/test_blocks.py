@@ -148,3 +148,41 @@ def test_price_state_roundtrip():
     b = block_for("price")
     b.set_state(a.get_state())
     pd.testing.assert_frame_equal(a.transform(train), b.transform(train))
+
+
+def test_multi_hot_uses_every_diagnosis_not_only_the_primary():
+    from rcm.features.spec import TOP_ICD_SLOTS
+
+    rows = [{"icd_categories": "E11|I10"}] * 6 + [{"icd_categories": "J18"}] * 3 + [{"icd_categories": "I10"}] * 2
+    df = make_frame(rows)
+    block = block_for("clinical").fit(df, pd.Series([0] * len(df)))
+    assert block.top_categories[:3] == ["I10", "E11", "J18"]  # by frequency over all codes (I10: 8, E11: 6, J18: 3)
+    out = block.transform(make_frame([{"icd_categories": "E11|I10"}, {"icd_categories": "J18"}, {"icd_categories": None}]))
+    assert out["icd_top_01"].tolist() == [True, False, False]  # I10
+    assert out["icd_top_02"].tolist() == [True, False, False]  # E11
+    assert out["icd_top_03"].tolist() == [False, True, False]  # J18
+    assert out.filter(like="icd_top_").shape[1] == TOP_ICD_SLOTS
+    assert not out.loc[2].filter(like="icd_top_").any()
+
+
+def test_multi_hot_is_off_in_defect_months_and_ignores_category_look_alikes():
+    df = make_frame([{"icd_categories": "E11"}] * 5 + [{"icd_categories": "E110"}])
+    block = block_for("clinical").fit(df, pd.Series([0] * len(df)))
+    out = block.transform(make_frame([{"icd_categories": "E11", "clinical_defect": True}, {"icd_categories": "XE11"},
+                                      {"icd_categories": "E11"}]))
+    assert out["icd_top_01"].tolist() == [False, False, True]
+
+
+def test_multi_hot_slot_order_is_reproducible_and_state_round_trips():
+    df = make_frame([{"icd_categories": "B20|A10"}] * 4)
+    first = block_for("clinical").fit(df, pd.Series([0] * 4))
+    assert first.top_categories == ["A10", "B20"]  # ties: alphabetical
+    second = block_for("clinical")
+    second.set_state(first.get_state())
+    pd.testing.assert_frame_equal(first.transform(df), second.transform(df))
+
+
+def test_clinical_block_without_any_diagnosis_still_works():
+    df = make_frame([{"icd_categories": None, "icd_category": None}] * 3)
+    block = block_for("clinical").fit(df, pd.Series([0] * 3))
+    assert block.top_categories == [] and not block.transform(df).filter(like="icd_top_").any().any()

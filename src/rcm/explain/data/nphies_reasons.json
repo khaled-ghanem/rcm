@@ -1,0 +1,286 @@
+{
+ "AD-1-1": {
+  "ar": "التشخيص غير متسق مع نوع مقدم الخدمة",
+  "en": "Diagnosis is inconsistent with provider type"
+ },
+ "AD-1-2": {
+  "ar": "التشخيص غير متسق مع تخصص الطبيب",
+  "en": "Diagnosis is inconsistent with clinician specialty"
+ },
+ "AD-1-3": {
+  "ar": "التشخيص غير متسق مع نوع اللقاء الطبي",
+  "en": "Diagnosis is inconsistent with encounter type"
+ },
+ "AD-1-4": {
+  "ar": "التشخيص غير متسق مع الخدمة/الإجراء",
+  "en": "Diagnosis is inconsistent with service/procedure"
+ },
+ "AD-1-5": {
+  "ar": "الخدمة/الإجراء غير متسقة مع  نوع مقدم الخدمة",
+  "en": "Service/procedure is inconsistent with provider type"
+ },
+ "AD-1-6": {
+  "ar": "الخدمة/الإجراء غير متسقة مع تخصص الطبيب",
+  "en": "Service/procedure is inconsistent with clinician specialty"
+ },
+ "AD-1-7": {
+  "ar": "الخدمة/الإجراء غير متسقة مع نوع اللقاء الطبي",
+  "en": "Service/procedure is inconsistent with encounter type"
+ },
+ "AD-1-8": {
+  "ar": "تسجيل الطبيب غير سار أو منتهي الصلاحية",
+  "en": "Clinician registration is invalid or expired"
+ },
+ "AD-1-9": {
+  "ar": "عدم تطابق في معلومات العضو",
+  "en": "Mismatch in member information"
+ },
+ "AD-2-1": {
+  "ar": "تاريخ الولادة يعقب تاريخ الخدمة/الإجراء",
+  "en": "Date of birth follows date of service/procedure"
+ },
+ "AD-2-2": {
+  "ar": "تاريخ الوفاة يسبق تاريخ الخدمة/الإجراء",
+  "en": "Date of death precedes the date of service/procedure"
+ },
+ "AD-2-3": {
+  "ar": "تاريخ الخدمة/الإجراء يسبق تاريخ سريان التغطية",
+  "en": "Date of service/procedure is prior to coverage effective date"
+ },
+ "AD-2-4": {
+  "ar": "تكرار رمز الخدمة/الإجراء بناءً على التاريخ",
+  "en": "Duplicate service/procedure code based on the date"
+ },
+ "AD-2-5": {
+  "ar": "لقد انتهت المهلة الزمنية للإرسال",
+  "en": "Time limit for submission has expired"
+ },
+ "AD-2-6": {
+  "ar": "تم تنفيذ الخدمة خارج تاريخ صلاحية الموافقة المسبقة",
+  "en": "Service was performed outside authorization validity date"
+ },
+ "AD-3-1": {
+  "ar": "الموافقة المسبقة غير مطلوبة للخدمة/الإجراء",
+  "en": "Authorization not required for service/procedure during admitted care"
+ },
+ "AD-3-2": {
+  "ar": "استخدم الكود المجمع",
+  "en": "Use bundled code"
+ },
+ "AD-3-3": {
+  "ar": "يتم تضمين خدمات الغرف والطعام في نفقات الغرفة والطعام",
+  "en": "Room services and food are included in room and board expenses"
+ },
+ "AD-3-4": {
+  "ar": "تم حساب الDRG (المجموعة المتعلقة بالمرض) بطريقة خاطئة",
+  "en": "Incorrect DRG calculated"
+ },
+ "AD-3-5": {
+  "ar": "التشخيص لا يتوافق مع عمر المريض",
+  "en": "Diagnosis is inconsistent with patient's age"
+ },
+ "AD-3-6": {
+  "ar": "التشخيص لا يتوافق مع جنس المريض",
+  "en": "Diagnosis is inconsistent with patient's gender"
+ },
+ "AD-3-7": {
+  "ar": "الخدمة/الإجراء لا يتوافق مع عمر المريض",
+  "en": "Service/procedure is inconsistent with patient's age"
+ },
+ "AD-3-8": {
+  "ar": "الخدمة/الإجراء لا يتوافق مع جنس المريض",
+  "en": "Service/procedure is inconsistent with patient's gender"
+ },
+ "BE-1-1": {
+  "ar": "لم يتم تحصيل المشاركة المالية (التحمل) من العضو",
+  "en": "Co-pay was not collected from member"
+ },
+ "BE-1-10": {
+  "ar": "احتيال",
+  "en": "Fraud"
+ },
+ "BE-1-2": {
+  "ar": "لم يتم تنفيذ الخدمة",
+  "en": "Service was not performed"
+ },
+ "BE-1-3": {
+  "ar": "رفع المطالبات غير متوافق مع الاتفاقية التعاقدية بين مقدم الخدمة والدافع",
+  "en": "Submission not compliant with contractual agreement between provider & payer"
+ },
+ "BE-1-4": {
+  "ar": "الخدمه تتطلب الموافقة المسبقة ولم يتم الحصول عليها",
+  "en": "Preauthorization is required and was not obtained"
+ },
+ "BE-1-5": {
+  "ar": "معلومات المطالبة غير متوافقة مع الخدمات التي تمت الموافقة عليها مسبقًا",
+  "en": "Claim information is inconsistent with preauthorized services"
+ },
+ "BE-1-6": {
+  "ar": "اختلاف في الحساب",
+  "en": "Calculation discrepancy"
+ },
+ "BE-1-7": {
+  "ar": "طريقة الفوترة غير صحيحة",
+  "en": "Incorrect billing regime"
+ },
+ "BE-1-8": {
+  "ar": "لم يتم اتباع إجراءات الاستئناف أو لم يتم الوفاء بالحدود الزمنية",
+  "en": "Appeal procedures not followed or time limits not met"
+ },
+ "BE-1-9": {
+  "ar": "استرداد الدفع",
+  "en": "Recovery of Payment"
+ },
+ "CV-1-1": {
+  "ar": "مقدم الخدمة خارج شبكة التغطية",
+  "en": "Provider is out of beneficiary network"
+ },
+ "CV-1-10": {
+  "ar": "إصابة العمل غير مشمولة بالتأمين",
+  "en": "Work related injury is not covered"
+ },
+ "CV-1-2": {
+  "ar": "مقدم الخدمة غير مؤهل للخدمة",
+  "en": "Provider is not eligible for the service"
+ },
+ "CV-1-3": {
+  "ar": "التشخيص غير مغطى",
+  "en": "Diagnosis is not covered"
+ },
+ "CV-1-4": {
+  "ar": "الخدمة/الإجراء غير مغطاة",
+  "en": "Service/procedure is not covered"
+ },
+ "CV-1-5": {
+  "ar": "الخدمة/الإجراء لا يفي بمعايير الاستعجال",
+  "en": "Service/procedure does not meet the criteria of urgency criteria"
+ },
+ "CV-1-6": {
+  "ar": "لا يتم تغطية التشخيص/الحالة الموجودة مسبقًا",
+  "en": "Pre-existing diagnosis/condition is not covered"
+ },
+ "CV-1-7": {
+  "ar": "لم يتم الكشف عن(المصارحة ب) التشخيص/الحالة الموجودة مسبقًا",
+  "en": "Pre-existing diagnosis/condition was not disclosed"
+ },
+ "CV-1-8": {
+  "ar": "تم تجاوز الحد/الحد الفرعي السنوي",
+  "en": "Annual limit/sublimit amount exceeded"
+ },
+ "CV-1-9": {
+  "ar": "الاستشارة تكون خلال فترة متابعة مدتها 14 يومًا",
+  "en": "Consultation is within 14-day follow up period"
+ },
+ "CV-2-1": {
+  "ar": "المريض ليس عضوا مغطى",
+  "en": "Patient is not a covered member"
+ },
+ "CV-3-1": {
+  "ar": "تم الوصول إلى الحد الأقصى للمنفعة التأمينية لهذه الفترة الزمنية أو الحدث",
+  "en": "Benefit maximum for this time period or occurrence has been reached"
+ },
+ "CV-3-2": {
+  "ar": "قد تكون الخدمة/الإجراء مناسبًا، ولكنه متكرر جدًا",
+  "en": "Service/procedure may be appropriate, but too frequent"
+ },
+ "CV-3-3": {
+  "ar": "الخدمة/الإجراء يتجاوز عدد المرات المسموح بها خلال الحياة",
+  "en": "Service/procedure exceeds number of times per life"
+ },
+ "CV-3-4": {
+  "ar": "تتجاوز الخدمة/الإجراء عدد المرات المسموح به لكل وثيقة تأمين",
+  "en": "Service/procedure exceeds number of times per policy"
+ },
+ "CV-3-5": {
+  "ar": "الخدمة/الإجراء أعلى من حد الريالات السعودية لكل وثيقة تأمين",
+  "en": "Service/procedure is above Saudi Riyals threshold per policy"
+ },
+ "CV-4-1": {
+  "ar": "جرعة الدواء غير مناسبة",
+  "en": "Inappropriate medication dose"
+ },
+ "CV-4-10": {
+  "ar": "الجهاز/الأدوية غير معتمدة من قبل هيئة الغذاء والدواء السعودية",
+  "en": "Device/medications is not approved by the Saudi FDA"
+ },
+ "CV-4-2": {
+  "ar": "مدة الدواء غير مناسبة",
+  "en": "Inappropriate medication duration"
+ },
+ "CV-4-3": {
+  "ar": "الكمية المدرجة للموافقة المسبقة تتجاوز الكمية المحددة في الوصفة الطبية",
+  "en": "Authorization quantity exceeds prescription quantity"
+ },
+ "CV-4-4": {
+  "ar": "وصفة طبية منتهية الصلاحية",
+  "en": "Prescription out of date"
+ },
+ "CV-4-5": {
+  "ar": "الدواء غير مدرج في لائحة الأدوية المعتمدة",
+  "en": "Medication is not listed in formulary"
+ },
+ "CV-4-6": {
+  "ar": "منتجات الألبان لا تلبي معايير التغطية",
+  "en": "Milk Products do not meet coverage criteria"
+ },
+ "CV-4-7": {
+  "ar": "الجهاز غير متوافق مع الخدمة/الإجراء",
+  "en": "Device is not consistent with the service/procedure"
+ },
+ "CV-4-8": {
+  "ar": "إعادة وصف الأدوية قبل وقتها المحدد",
+  "en": "Refill too soon"
+ },
+ "CV-4-9": {
+  "ar": "تم تضمين الخدمة/الإجراء/الجهاز/الدواء ضمن خدمة/إجراء آخر",
+  "en": "Service/procedure/device/medication was included within another service/procedure"
+ },
+ "MN-1-1": {
+  "ar": "الخدمة غير مبررة طبياً بناءً على إرشادات \"الممارسة الكلينيكية\"، دون تشخيص إضافي داعم",
+  "en": "Service is not clinically justified based on clinical practice guideline, without additional supporting diagnosis"
+ },
+ "MN-1-2": {
+  "ar": "المريض مسجل في دار رعاية المسنين/الرعاية التلطيفية",
+  "en": "Patient is enrolled in hospice/palliative care"
+ },
+ "SE-1-1": {
+  "ar": "العلامات الحيوية غير كافية أو مفقودة",
+  "en": "Vital signs are inadequate or missing"
+ },
+ "SE-1-10": {
+  "ar": "مهنة المريض غير مناسبة أو مفقودة",
+  "en": "Patient occupation is inappropriate or missing"
+ },
+ "SE-1-2": {
+  "ar": "تاريخ المرض الحالي غير كاف أو مفقود",
+  "en": "History of present illness is inadequate or missing"
+ },
+ "SE-1-3": {
+  "ar": "الشكوى الرئيسية غير كافية أو مفقودة",
+  "en": "Chief complaint is inadequate or missing"
+ },
+ "SE-1-4": {
+  "ar": "الفحص البدني غير كاف أو مفقود",
+  "en": "Physical examination is inadequate or missing"
+ },
+ "SE-1-5": {
+  "ar": "التاريخ الطبي السابق غير كاف أو مفقود",
+  "en": "Past medical history is inadequate or missing"
+ },
+ "SE-1-6": {
+  "ar": "نتيجة الفحص غير كافية أو مفقودة",
+  "en": "Investigation result is inadequate or missing"
+ },
+ "SE-1-7": {
+  "ar": "نوع التشخيص غير كاف أو مفقود",
+  "en": "Type of diagnosis is inadequate or missing"
+ },
+ "SE-1-8": {
+  "ar": "خطة العلاج غير كافية أو مفقودة",
+  "en": "Treatment plan is inadequate or missing"
+ },
+ "SE-1-9": {
+  "ar": "كمية الخدمة/الإجراء غير مناسبة أو مفقودة",
+  "en": "Quantity of service/procedure is inappropriate or missing"
+ }
+}

@@ -1,4 +1,5 @@
 alert_cost_sar: 5.0
 recovery_rate: 0.5
-min_precision_yellow: 0.5
+min_precision_yellow: 0.7
 amount_floor_sar: 0.0
+max_alert_share: 0.25

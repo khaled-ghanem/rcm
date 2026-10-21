@@ -16,7 +16,7 @@ import pandas as pd
 from sklearn.model_selection import GroupKFold
 
 import rcm.features.blocks  # noqa: F401  (registers the built-in blocks)
-from rcm.data.schema import assert_no_leakage
+from rcm.data.schema import SchemaError, assert_no_leakage
 from rcm.features.blocks.base import FeatureBlock, block_for
 from rcm.features.blocks.common import request_groups
 from rcm.features.chunking import DEFAULT_CHUNK_ROWS, iter_request_chunks
@@ -55,7 +55,14 @@ class FeaturePipeline:
     def _raw(self, df: pd.DataFrame, parts: list[pd.DataFrame]) -> pd.DataFrame:
         return pd.concat(parts, axis=1)[self.columns] if parts else pd.DataFrame(index=df.index)
 
+    def _require_sources(self, df: pd.DataFrame) -> None:
+        needed = {src for spec in get_features(self.groups) for src in spec.sources}
+        missing = sorted(needed - set(df.columns))
+        if missing:
+            raise SchemaError(f"FeaturePipeline: columns {missing} are missing; re-run the cleaner (make clean-data)")
+
     def fit(self, df: pd.DataFrame, y: pd.Series) -> FeaturePipeline:
+        self._require_sources(df)
         for block in self.blocks:
             block.fit(df, y)
         raw = self._raw(df, [b.transform(df) for b in self.blocks])
@@ -72,6 +79,7 @@ class FeaturePipeline:
     def transform(self, df: pd.DataFrame) -> pd.DataFrame:
         if self.vocabulary is None:
             raise NotFittedError("FeaturePipeline.transform called before fit")
+        self._require_sources(df)
         chunks = [self._transform_chunk(c) for c in iter_request_chunks(df, DEFAULT_CHUNK_ROWS)]
         if not chunks:
             return self._finalize(self._raw(df, [b.transform(df) for b in self.blocks]))

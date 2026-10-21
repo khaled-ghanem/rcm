@@ -685,3 +685,35 @@ class TestTimeSplit:
         assert names["train"] == []
         split, _ = cp.assign_time_split(month, pd.Series(False, index=month.index), valid_months=0)
         assert split.iloc[0] == "train"
+
+
+class TestIcdCategoriesAndHistoryCodes:
+    def test_every_code_contributes_a_distinct_category(self):
+        assert cp.parse_icd("E11.9, I10;E11.2 J18.9")["icd_categories"] == "E11|I10|J18"
+        assert cp.parse_icd("")["icd_categories"] is None
+        assert cp.parse_icd("garbage!")["icd_categories"] is None  # not a category-shaped token
+
+    def test_primary_category_is_unchanged(self):
+        assert cp.parse_icd("E11.9, I10")["icd_category"] == "E11"
+
+    def test_history_codes_checked_against_nphies(self):
+        for code in ("AD-2-4", "CV-3-2", "CV-1-8", "CV-4-8", "CV-1-9", "CV-3-1", "CV-3-3", "CV-3-4", "CV-1-6", "CV-1-7"):
+            assert code in cp.HISTORY_DEPENDENT_CODES
+            assert cp.reason_group([code, "MN-1-1"]) == "history_dependent"
+        assert cp.reason_group(["MN-1-1"]) == "medical_necessity"
+        assert cp.reason_group(["CV-2-1"]) == "coverage_billing_admin"
+
+    def test_clinical_columns_are_nan_in_defect_months(self, clean_synth):
+        defect = clean_synth["clinical_defect"]
+        assert defect.any()
+        for col in cp.CLINICAL_MODEL_COLUMNS:
+            assert clean_synth.loc[defect, col].isna().all()
+        assert clean_synth.loc[~defect & clean_synth["has_icd"], "icd_categories"].notna().all()
+
+
+def test_two_digit_year_dates_are_parsed():
+    from rcm.data.claims_parser import parse_datetime_series
+
+    out = parse_datetime_series(pd.Series(["04/13/25 02:10 PM", "4/1/2025 12:27:04 AM", "04/09/25", "13/13/25 1:00 PM", ""]))
+    assert out.iloc[0] == pd.Timestamp("2025-04-13 14:10") and out.iloc[1] == pd.Timestamp("2025-04-01 00:27:04")
+    assert out.iloc[2] == pd.Timestamp("2025-04-09") and out.iloc[3:].isna().all()

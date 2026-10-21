@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { errorMessage, getModels, type ModelsResponse } from "../api/client";
 import { useAuth } from "../auth";
-import { ErrorBanner, Spinner, Warning } from "../components/Common";
+import { ErrorBanner, Ltr, Spinner, Warning } from "../components/Common";
+import { useT } from "../i18n";
 
 const METRICS = ["pr_auc", "roc_auc", "ece", "recall_at_p70", "lift_top_decile"] as const;
 
@@ -22,80 +23,80 @@ function get(obj: unknown, ...path: string[]): unknown {
 
 export function ModelPage() {
   const { token } = useAuth();
+  const t = useT();
   const [data, setData] = useState<ModelsResponse | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
 
   useEffect(() => {
     if (!token) return;
-    getModels(token).then(setData).catch((e) => setError(errorMessage(e)));
+    getModels(token).then(setData).catch((e) => setError(e));
   }, [token]);
 
-  if (error) return <ErrorBanner message={error} />;
-  if (!data) return <Spinner label="Loading model details" />;
+  if (error) return <ErrorBanner message={errorMessage(error, t)} />;
+  if (!data) return <Spinner label={t("model.loading")} />;
 
   return (
     <section aria-labelledby="model-h">
-      <h1 id="model-h">Model</h1>
+      <h1 id="model-h">{t("model.title")}</h1>
       {data.defect_months.length > 0 && (
         <Warning>
-          Clinical data is unreliable for these months: {data.defect_months.join(", ")}. Lines from them are scored without
-          clinical fields.
+          {t("model.defectMonths", { months: data.defect_months.join(", ") })}
         </Warning>
       )}
       <dl className="facts">
-        <div><dt>Model</dt><dd>{data.model.name} {data.model.version}</dd></div>
-        <div><dt>Rules version</dt><dd>{data.model.rules_version}</dd></div>
-        <div><dt>Normalizer</dt><dd>{data.model.normalizer_version}</dd></div>
+        <div><dt>{t("model.title")}</dt><dd><Ltr>{data.model.name} {data.model.version}</Ltr></dd></div>
+        <div><dt>{t("model.version")}</dt><dd><Ltr>{data.model.rules_version}</Ltr></dd></div>
+        <div><dt>{t("model.normalizer")}</dt><dd><Ltr>{data.model.normalizer_version}</Ltr></dd></div>
       </dl>
 
-      <h2>Validation metrics</h2>
+      <h2>{t("model.metrics")}</h2>
       <div className="table-wrap">
         <table>
-          <caption className="sr-only">Validation metrics for the cut prediction</caption>
+          <caption className="sr-only">{t("model.metricsCaption")}</caption>
           <thead>
-            <tr><th scope="col">Metric</th><th scope="col" className="num">Value</th></tr>
+            <tr><th scope="col">{t("model.metric")}</th><th scope="col" className="num">{t("model.value")}</th></tr>
           </thead>
           <tbody>
             {METRICS.map((m) => (
               <tr key={m}>
-                <th scope="row">{m}</th>
-                <td className="num">{fmt(get(data.metrics, "valid", "cut", m))}</td>
+                <th scope="row" dir="ltr">{m}</th>
+                <td className="num" dir="ltr">{fmt(get(data.metrics, "valid", "cut", m))}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
 
-      <h2>Policy</h2>
+      <h2>{t("model.policy")}</h2>
       {Object.keys(data.thresholds).length === 0 ? (
-        <p className="muted">No policy numbers published.</p>
+        <p className="muted">{t("model.noPolicy")}</p>
       ) : (
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th scope="col">Setting</th><th scope="col" className="num">Value</th></tr>
+              <tr><th scope="col">{t("model.setting")}</th><th scope="col" className="num">{t("model.value")}</th></tr>
             </thead>
             <tbody>
               {Object.entries(data.thresholds).map(([k, v]) => (
-                <tr key={k}><th scope="row">{k}</th><td className="num">{fmt(v)}</td></tr>
+                <tr key={k}><th scope="row" dir="ltr">{k}</th><td className="num" dir="ltr">{fmt(v)}</td></tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
 
-      <h2>Rules ({data.rules.length})</h2>
+      <h2>{t("model.rules", { count: data.rules.length })}</h2>
       {data.rules.length === 0 ? (
-        <p className="muted">No rules loaded.</p>
+        <p className="muted">{t("model.noRules")}</p>
       ) : (
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th scope="col">Id</th><th scope="col">Title</th><th scope="col">Action</th><th scope="col">Family</th></tr>
+              <tr><th scope="col">{t("model.colId")}</th><th scope="col">{t("model.colTitle")}</th><th scope="col">{t("model.colAction")}</th><th scope="col">{t("model.colFamily")}</th></tr>
             </thead>
             <tbody>
               {data.rules.map((r) => (
-                <tr key={r.id}><td>{r.id}</td><td>{r.title}</td><td>{r.action}</td><td>{r.family}</td></tr>
+                <tr key={r.id}><td dir="ltr">{r.id}</td><td>{r.title}</td><td dir="ltr">{r.action}</td><td dir="ltr">{r.family}</td></tr>
               ))}
             </tbody>
           </table>

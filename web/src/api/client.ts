@@ -1,6 +1,10 @@
+import type { MsgKey } from "../i18n/en";
+
 // Types mirror docs/openapi.json; endpoints without a declared schema are typed from the server code.
 const BASE: string = import.meta.env.VITE_API_URL ?? "";
 
+/** UI/API language; sent as ?lang= on scoring endpoints. */
+export type Lang = "en" | "ar";
 export type Light = "green" | "yellow" | "red" | "grey";
 export type Confidence = "high" | "medium" | "low";
 
@@ -38,6 +42,7 @@ export interface ExplanationOut {
 
 export interface Factor {
   label: string;
+  detail?: string | null;
   direction: "up" | "down";
 }
 
@@ -48,9 +53,37 @@ export interface RuleFired {
   message: string;
 }
 
+export interface DataNote {
+  code: string;
+  field: string;
+  /** Already localized by the API. */
+  message: string;
+  value?: string | null;
+  suggestions: string[];
+}
+
+export interface UnseenName {
+  field: string;
+  name: string;
+  lines: number;
+  first_seen: string;
+  last_seen: string;
+}
+
+export interface ReviewNamesResponse {
+  names: UnseenName[];
+}
+
+/** "not_assessed": the model has never seen the payer or the service, so no probabilities exist. */
+export type Assessment = "scored" | "not_assessed";
+
 export interface LineResult {
   line_id: string;
   light: Light;
+  /** Absent in older responses; treat as "scored". */
+  assessment?: Assessment;
+  /** True when p_cut is close to the review threshold; the light is unchanged. */
+  borderline?: boolean;
   p_approved?: number | null;
   p_partial?: number | null;
   p_reject?: number | null;
@@ -63,8 +96,53 @@ export interface LineResult {
   rules_fired: RuleFired[];
   actions: string[];
   top_factors: Factor[];
+  data_notes?: DataNote[];
   explanation?: ExplanationOut | null;
   error?: string | null;
+}
+
+/** Names the loaded model knows: payers, departments and services. */
+export type RefField = "payer" | "department" | "service";
+
+export interface ReferenceOption {
+  value: string;
+  /** Service codes; only for field=service. */
+  codes?: string[];
+  /** Usual service category; only for field=service. */
+  category?: string | null;
+}
+
+export interface ReferenceOptionsResponse {
+  field: RefField;
+  options: ReferenceOption[];
+}
+
+export interface Alias {
+  id: string | number;
+  field: RefField;
+  source: string;
+  target: string;
+  created_by?: string;
+  created_at?: string;
+}
+
+export interface AliasInput {
+  field: RefField;
+  source: string;
+  target: string;
+}
+
+export interface UnresolvedName {
+  field: RefField;
+  name: string;
+  lines: number;
+  suggestions: string[];
+}
+
+export interface MappingCheck {
+  total_lines: number;
+  matched_lines: number;
+  unresolved: UnresolvedName[];
 }
 
 export interface ModelInfo {
@@ -76,6 +154,7 @@ export interface ModelInfo {
 
 export interface ScoreResponse {
   tenant_id: string;
+  lang?: Lang;
   model: ModelInfo;
   batch_warning?: string | null;
   latency_ms: number;
@@ -113,6 +192,130 @@ export interface BatchStatus {
   rows_done: number | null;
   error: string | null;
   filename: string;
+}
+
+/** One row of the tenant's batch history (GET /v1/batches). */
+export interface BatchListItem {
+  batch_id: string;
+  filename: string;
+  status: BatchStatusName;
+  rows_total: number | null;
+  created_at: string;
+}
+
+/** A ranked group (payer, service or department) in the batch summary. */
+export interface GroupStat {
+  name: string;
+  lines: number;
+  flagged: number;
+  flagged_share: number;
+  flagged_amount: number;
+  expected_cut_amount: number;
+}
+
+export interface ReasonStat {
+  /** "MN-1-1" style, or just the family when there is no sub-code. */
+  code: string;
+  family: string;
+  lines: number;
+  amount: number;
+}
+
+export interface RuleStat {
+  id: string;
+  title: string;
+  family: string;
+  lines: number;
+}
+
+export interface BatchSummary {
+  batch_id: string;
+  filename: string;
+  period: { from: string | null; to: string | null };
+  totals: {
+    lines: number;
+    requests: number;
+    red: number;
+    yellow: number;
+    green: number;
+    flagged: number;
+    not_assessed: number;
+    borderline: number;
+    with_actual_status: number;
+  };
+  amounts: { requested: number; flagged: number; expected_cut: number };
+  by_payer: GroupStat[];
+  by_service: GroupStat[];
+  by_department: GroupStat[];
+  reasons: ReasonStat[];
+  rules: RuleStat[];
+  quality: {
+    no_clinical_share: number;
+    repeat_key_coverage: number;
+    unmapped_lines: number;
+    unmapped_names: number;
+    /** Rules or checks that fire on more than half of the lines: the file or its setup is the likely cause. */
+    suspect_checks: { kind: "rule" | "check"; id: string; lines: number; share: number }[];
+  };
+  unmapped: UnresolvedName[];
+  actual: null | {
+    rejected: number;
+    partial: number;
+    approved: number;
+    caught_rejected: number;
+    caught_share: number;
+  };
+}
+
+export type LinesView = "needs_action" | "not_assessed" | "all";
+export type LinesSort = "amount" | "p_cut" | "payer" | "service" | "department";
+
+export interface LinesQuery {
+  view: LinesView;
+  family?: string;
+  code?: string;
+  payer?: string;
+  service?: string;
+  department?: string;
+  light?: string;
+  q?: string;
+  sort?: LinesSort;
+  /** Language of the explanation, advice and notes. Every batch stores both, so switching needs no re-upload. */
+  lang?: Lang;
+  order?: "asc" | "desc";
+  page?: number;
+  page_size?: number;
+}
+
+export interface BatchLine {
+  row: number;
+  request_id: string;
+  service_date: string | null;
+  payer: string;
+  department: string | null;
+  service_category: string | null;
+  service_code: string | null;
+  service_name: string | null;
+  quantity: number | null;
+  amount: number;
+  light: Light;
+  assessment: Assessment;
+  borderline: boolean;
+  p_cut: number | null;
+  reason_family: string | null;
+  reason_code: string | null;
+  rules: { id: string; message: string }[];
+  advice: string[];
+  notes: string[];
+  explanation: ExplanationOut | null;
+  actual_status: string | null;
+}
+
+export interface BatchLinesPage {
+  total: number;
+  page: number;
+  page_size: number;
+  lines: BatchLine[];
 }
 
 export class ApiError extends Error {
@@ -178,18 +381,68 @@ export function devToken(userId = "dev", tenantId = "demo", role = "admin"): Pro
 export const getMe = (token: string) => json<Me>("/v1/me", undefined, token);
 export const getModels = (token: string) => json<ModelsResponse>("/v1/models", undefined, token);
 
-export const score = (token: string, body: CanonicalRequest) =>
+export const score = (token: string, body: CanonicalRequest, lang: Lang) =>
   json<ScoreResponse>(
-    "/v1/score",
+    `/v1/score?${new URLSearchParams({ lang })}`,
     { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
     token,
   );
 
-export function uploadBatch(token: string, file: File): Promise<{ batch_id: string; status: BatchStatusName }> {
+export const getReviewNames = (token: string, limit = 100) =>
+  json<ReviewNamesResponse>(`/v1/review/names?${new URLSearchParams({ limit: String(limit) })}`, undefined, token);
+
+export const getReferenceOptions = (token: string, field: RefField, q = "", limit = 8) =>
+  json<ReferenceOptionsResponse>(
+    `/v1/reference/options?${new URLSearchParams({ field, q, limit: String(limit) })}`,
+    undefined,
+    token,
+  );
+
+export const getAliases = (token: string) => json<{ aliases: Alias[] }>("/v1/mapping", undefined, token);
+
+export const saveAlias = (token: string, body: AliasInput) =>
+  json<Alias>(
+    "/v1/mapping",
+    { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    token,
+  );
+
+export const deleteAlias = (token: string, id: Alias["id"]) =>
+  json<{ status: string }>(`/v1/mapping/${encodeURIComponent(String(id))}`, { method: "DELETE" }, token);
+
+/** Reads the file and reports names the model cannot match; nothing is scored. */
+export function checkMapping(token: string, file: File): Promise<MappingCheck> {
   const form = new FormData();
   form.append("file", file);
-  return json("/v1/batches", { method: "POST", body: form }, token);
+  return json("/v1/mapping/check", { method: "POST", body: form }, token);
 }
+
+export function uploadBatch(
+  token: string,
+  file: File,
+  lang: Lang,
+): Promise<{ batch_id: string; status: BatchStatusName }> {
+  const form = new FormData();
+  form.append("file", file);
+  return json(`/v1/batches?${new URLSearchParams({ lang })}`, { method: "POST", body: form }, token);
+}
+
+export const getBatches = (token: string) => json<{ batches: BatchListItem[] }>("/v1/batches", undefined, token);
+
+export const getBatchSummary = (token: string, id: string) =>
+  json<BatchSummary>(`/v1/batches/${encodeURIComponent(id)}/summary`, undefined, token);
+
+/** Empty filters are left out of the query string. */
+export function linesQueryString(q: LinesQuery): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) {
+    if (v !== undefined && v !== null && v !== "") p.set(k, String(v));
+  }
+  return p.toString();
+}
+
+export const getBatchLines = (token: string, id: string, q: LinesQuery) =>
+  json<BatchLinesPage>(`/v1/batches/${encodeURIComponent(id)}/lines?${linesQueryString(q)}`, undefined, token);
 
 export const getBatch = (token: string, id: string) =>
   json<BatchStatus>(`/v1/batches/${encodeURIComponent(id)}`, undefined, token);
@@ -212,7 +465,29 @@ export function saveBlob(blob: Blob, filename: string): void {
   URL.revokeObjectURL(url);
 }
 
-export function errorMessage(e: unknown): string {
-  if (e instanceof ApiError) return e.code && e.code !== "http_error" ? `${e.message} (${e.code})` : e.message;
-  return e instanceof Error ? e.message : "Something went wrong.";
+/** An error raised by the UI itself; carries a dictionary key so it is translated when displayed. */
+export class LocalError extends Error {
+  key: MsgKey;
+  constructor(key: MsgKey) {
+    super(key);
+    this.name = "LocalError";
+    this.key = key;
+  }
+}
+
+type T = (key: MsgKey, params?: Record<string, string | number>) => string;
+
+/**
+ * Message for display. Pass the translator from useT() to localize client-generated messages;
+ * messages that come from the server are shown as sent.
+ */
+export function errorMessage(e: unknown, t?: T): string {
+  if (e instanceof LocalError) return t ? t(e.key) : e.message;
+  if (e instanceof ApiError) {
+    if (t && e.code === "network_error") return t("err.network");
+    if (t && e.code === "http_error") return t("err.http", { status: e.status });
+    return e.code && e.code !== "http_error" ? `${e.message} (${e.code})` : e.message;
+  }
+  if (e instanceof Error) return e.message;
+  return t ? t("err.generic") : "Something went wrong.";
 }

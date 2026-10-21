@@ -89,3 +89,16 @@ def _is_null(s: pd.Series, v: Any = None) -> pd.Series:
 @register_operator("not_null")
 def _not_null(s: pd.Series, v: Any = None) -> pd.Series:
     return s.notna()
+
+
+@register_operator("contains")
+def _contains(s: pd.Series, v: Any) -> pd.Series:
+    """Case-insensitive substring match; a missing value never matches."""
+    return s.astype("string").str.contains(str(v), case=False, regex=False).fillna(False)
+
+
+@register_operator("has_token")
+def _has_token(s: pd.Series, v: Any) -> pd.Series:
+    """True when the '|'-separated list in the cell has `v` as one of its items (e.g. icd_categories)."""
+    wanted = str(v)
+    return s.astype("string").str.split("|").map(lambda items: isinstance(items, list) and wanted in items).fillna(False).astype(bool)

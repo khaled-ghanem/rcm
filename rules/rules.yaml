@@ -6,6 +6,7 @@ rules:
     family: AD
     action: soft
     message: This service appears more than once in the request. Check that the repetition is intended.
+    message_ar: هذه الخدمة تظهر أكثر من مرة في الطلب. تأكد أن التكرار مقصود.
     when:
       all:
         - {field: dup_service_in_request, op: is_true}
@@ -14,9 +15,92 @@ rules:
     family: SE
     action: soft
     message: No diagnosis or complaint is documented for this lab test. Document the clinical indication.
+    message_ar: لا يوجد تشخيص أو شكوى موثقة لهذا التحليل. وثّق المبرر الطبي.
     when:
       all:
         - {field: has_icd, op: is_false}
         - {field: has_text, op: is_false}
         - {field: clinical_defect, op: is_false}
         - {field: service_category, op: eq, value: Investigations}
+
+  # ---- Group 1: errors a person can fix before sending (file checks, see rcm/data/file_checks.py) ----
+  - id: AD-MISSING-FIELD
+    title: A required field is empty or unreadable
+    family: AD
+    action: soft
+    message: A required field (payer, service code, service category, quantity, amount or date) is empty or unreadable. Fix it before sending.
+    message_ar: حقل مطلوب (شركة التأمين أو كود الخدمة أو الفئة أو الكمية أو المبلغ أو التاريخ) فارغ أو غير مقروء. صحّحه قبل الإرسال.
+    when:
+      all:
+        - {field: chk_missing_field, op: is_true}
+  - id: BE-INVALID-QUANTITY
+    title: Quantity is zero or negative
+    family: BE
+    action: soft
+    message: The quantity is zero or negative. Check the quantity before sending.
+    message_ar: الكمية صفر أو سالبة. راجع الكمية قبل الإرسال.
+    when:
+      all:
+        - {field: chk_bad_quantity, op: is_true}
+  - id: BE-INVALID-AMOUNT
+    title: Amount is negative
+    family: BE
+    action: soft
+    message: The amount is negative. Check the price before sending.
+    message_ar: المبلغ سالب. راجع السعر قبل الإرسال.
+    when:
+      all:
+        - {field: chk_bad_amount, op: is_true}
+  - id: AD-DATE-INCONSISTENT
+    title: Service date before the visit, or in the future
+    family: AD
+    action: soft
+    message: The service date is before the visit date or in the future. Check the dates before sending.
+    message_ar: تاريخ الخدمة سابق لتاريخ الزيارة أو في المستقبل. راجع التواريخ قبل الإرسال.
+    when:
+      all:
+        - {field: chk_date_inconsistent, op: is_true}
+  - id: AD-ICD-FORMAT-INVALID
+    title: A diagnosis code is not in a valid ICD-10 format
+    family: AD
+    action: soft
+    message: A diagnosis code is not in a valid ICD-10 format. Check the code before sending.
+    message_ar: رمز تشخيص ليس بصيغة ICD-10 صحيحة. راجع الرمز قبل الإرسال.
+    when:
+      all:
+        - {field: chk_icd_format_invalid, op: is_true}
+
+  # ---- Group 1: repeats found inside the uploaded file (patient id column if present, else a pseudo key).
+  # Rules whose precision has not been measured on real data stay soft; ml/mine_rules.py reports it. ----
+  - id: AD-REPEAT-SAME-DAY
+    title: Same service for the same member earlier on the same date, in another request
+    family: AD
+    chi_code: AD-2-4
+    action: soft
+    message: The same service appears for the same member on the same date in another request of this file. The payer may reject it as a duplicate.
+    message_ar: نفس الخدمة تظهر لنفس المريض في نفس التاريخ ضمن طلب آخر في هذا الملف. قد ترفضها شركة التأمين كتكرار.
+    when:
+      all:
+        - {field: rep_same_service_same_day, op: gte, value: 1}
+  - id: CV-REPEAT-14D
+    title: Same service for the same member within 14 days
+    family: CV
+    chi_code: CV-3-2
+    action: soft
+    enabled: false  # enable after ml/mine_rules.py shows it is precise enough not to cause alert fatigue
+    message: The same service was already requested for this member in the last 14 days in this file. The payer may say it is too frequent.
+    message_ar: نفس الخدمة طُلبت لنفس المريض خلال آخر 14 يومًا في هذا الملف. قد ترى شركة التأمين أنها متكررة أكثر من اللازم.
+    when:
+      all:
+        - {field: rep_same_service_prior_14d, op: gte, value: 1}
+        - {field: rep_same_service_same_day, op: lt, value: 1}
+  - id: MN-PALLIATIVE-CARE
+    title: Palliative care diagnosis (Z51.5) documented
+    family: MN
+    chi_code: MN-1-2
+    action: soft
+    message: A palliative care diagnosis (Z51.5) is documented. Payers apply specific hospice and palliative rules, so check coverage before sending.
+    message_ar: يوجد تشخيص رعاية تلطيفية (Z51.5). تطبّق شركات التأمين قواعد خاصة للرعاية التلطيفية، لذا راجع التغطية قبل الإرسال.
+    when:
+      all:
+        - {field: icd_text, op: contains, value: "Z51.5"}

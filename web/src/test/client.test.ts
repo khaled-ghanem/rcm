@@ -1,4 +1,5 @@
-import { ApiError, errorMessage, parseError } from "../api/client";
+import { vi } from "vitest";
+import { ApiError, errorMessage, parseError, score, uploadBatch } from "../api/client";
 
 const res = (status: number, body: unknown) =>
   new Response(typeof body === "string" ? body : JSON.stringify(body), { status });
@@ -26,5 +27,28 @@ describe("parseError", () => {
 
   it("formats messages with the code", () => {
     expect(errorMessage(new ApiError(409, "not_ready", "The result is not ready"))).toBe("The result is not ready (not_ready)");
+  });
+});
+
+describe("lang query parameter", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const ok = () => new Response(JSON.stringify({ batch_id: "b", status: "queued", lines: [] }), { status: 200 });
+
+  it("appends ?lang= to POST /v1/score", async () => {
+    const f = vi.fn(async () => ok());
+    vi.stubGlobal("fetch", f);
+    await score("tok", { tenant_id: "demo", lines: [] }, "ar");
+    const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toContain("/v1/score?lang=ar");
+    expect(init.method).toBe("POST");
+    await score("tok", { tenant_id: "demo", lines: [] }, "en");
+    expect((f.mock.calls[1] as unknown as [string])[0]).toContain("/v1/score?lang=en");
+  });
+
+  it("appends ?lang= to POST /v1/batches", async () => {
+    const f = vi.fn(async () => ok());
+    vi.stubGlobal("fetch", f);
+    await uploadBatch("tok", new File(["x"], "a.csv"), "ar");
+    expect((f.mock.calls[0] as unknown as [string])[0]).toContain("/v1/batches?lang=ar");
   });
 });

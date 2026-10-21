@@ -84,3 +84,46 @@ def test_single_class_training():
     df, y = frame(60, 0)
     out = block_for("target_enc").fit(df, y).transform(df)
     assert (out["te_service"] == 0).all()
+
+
+def icd_frame(rows):
+    return make_frame([{"service_key": "S", **r} for r in rows])
+
+
+def test_any_diagnosis_encoding_picks_the_most_favourable_code():
+    rows = [{"icd_categories": "E11", "request_key": f"e{i}"} for i in range(100)]  # E11|S: never cut
+    rows += [{"icd_categories": "I10", "request_key": f"i{i}"} for i in range(100)]  # I10|S: always cut
+    df = icd_frame(rows)
+    y = pd.Series([0] * 100 + [1] * 100)
+    block = block_for("target_enc").fit(df, y)
+    out = block.transform(icd_frame([{"icd_categories": "E11|I10"}, {"icd_categories": "I10"}, {"icd_categories": None}]))
+    prior = 0.5
+    low, high = (0 + SMOOTHING * prior) / (100 + SMOOTHING), (100 + SMOOTHING * prior) / (100 + SMOOTHING)
+    assert np.isclose(out["te_icd_any_min"].iloc[0], low) and np.isclose(out["te_icd_any_mean"].iloc[0], (low + high) / 2)
+    assert np.isclose(out["te_icd_any_min"].iloc[1], high)
+    assert out["te_icd_any_min"].iloc[2] != out["te_icd_any_min"].iloc[2]  # NaN without diagnosis
+
+
+def test_any_diagnosis_unseen_pair_falls_back_to_the_prior():
+    df = icd_frame([{"icd_categories": "E11", "request_key": f"e{i}"} for i in range(40)])
+    block = block_for("target_enc").fit(df, pd.Series([1] * 20 + [0] * 20))
+    out = block.transform(icd_frame([{"icd_categories": "Z99"}]))
+    assert np.isclose(out["te_icd_any_min"].iloc[0], 0.5) and np.isclose(out["te_icd_any_mean"].iloc[0], 0.5)
+
+
+def test_any_diagnosis_oof_never_uses_the_rows_own_label():
+    rows = [{"icd_categories": "E11", "request_key": f"r{i}"} for i in range(60)]
+    df = icd_frame(rows)
+    y = pd.Series([1] + [0] * 59)  # only row 0 is cut
+    folds = np.arange(60) % 3
+    block = block_for("target_enc").fit(df, y)
+    oof = block.transform_oof(df, y, folds)["te_icd_any_min"]
+    in_sample = block.transform(df)["te_icd_any_min"]
+    assert oof.iloc[0] < in_sample.iloc[0]  # its own cut label is hidden from its own encoding
+
+
+def test_a_line_is_counted_once_per_category_so_duplicates_do_not_inflate_counts():
+    df = icd_frame([{"icd_categories": "E11|E11", "request_key": f"r{i}"} for i in range(30)])
+    block = block_for("target_enc").fit(df, pd.Series([1] * 30))
+    table = block.tables["te_icd_any"]
+    assert table.count == {"E11|S": 30}

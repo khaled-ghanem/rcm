@@ -10,7 +10,7 @@ DEFAULTS = {
     "service_key": "S1", "grade_class": "B", "grade_key": "B|10|100", "request_suffix": "INV",
     "request_qty": 1.0, "request_amount": 100.0, "copay_pct": 10.0, "cap_sar": 100.0,
     "visit_to_request_hours": 0.1, "is_pharmacy": False, "is_staff_policy": False,
-    "icd_category": "E11", "age": 40.0, "n_icd": 1, "chief_len": 20, "has_icd": True, "has_text": True,
+    "icd_category": "E11", "icd_categories": "E11", "age": 40.0, "n_icd": 1, "chief_len": 20, "has_icd": True, "has_text": True,
     "has_age": True, "clinical_defect": False, "request_key": "R1", "dup_service_in_request": False,
     "event_month": "2025-01",
 }

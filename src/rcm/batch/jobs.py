@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from rcm.batch.excel import UploadError, process_file
+from rcm.batch.report import report_paths
+from rcm.db.aliases import load_aliases
 from rcm.db.models import Batch
 from rcm.logging import get_logger
 from rcm.models.service import ScoringService
@@ -20,10 +23,19 @@ class JobRunner(Protocol):
     def submit(self, batch_id: str) -> None: ...
 
 
+def suffix_for(filename: str | None) -> str:
+    return ".csv" if (filename or "").lower().endswith(".csv") else ".xlsx"
+
+
 def run_batch(
-    batch_id: str, sessions: sessionmaker[Session], service: ScoringService, work_dir: Path, suffix: str = ".xlsx"
+    batch_id: str,
+    sessions: sessionmaker[Session],
+    service: ScoringService,
+    work_dir: Path,
+    suffix: str | None = None,
+    lang: str | None = None,
 ) -> None:
-    """Idempotent: a batch already done or cancelled is left alone."""
+    """Idempotent: a batch already done or cancelled is left alone. `suffix` and `lang` default to the stored ones."""
     with sessions() as db:
         batch = db.get(Batch, batch_id)
         if batch is None or batch.status in ("done", "cancelled"):
@@ -31,10 +43,16 @@ def run_batch(
         batch.status, batch.started_at = "running", datetime.now(UTC)
         batch.model_version, batch.rules_version = service.model_info.version, service.model_info.rules_version
         db.commit()
+        suffix = suffix or suffix_for(batch.filename)
+        lang = lang or batch.lang
         source = work_dir / f"{batch_id}.input{suffix}"
         target = work_dir / f"{batch_id}_result.xlsx"
         try:
-            counts = process_file(service, source, target)
+            summary_path, lines_path = report_paths(work_dir, batch_id)
+            counts = process_file(
+                service, source, target, lang, batch.tenant_id, load_aliases(db, batch.tenant_id),
+                report=(batch_id, summary_path, lines_path),
+            )
             batch.rows_total = batch.rows_done = counts["rows"]
             batch.status, batch.result_path = "done", str(target)
         except UploadError as exc:
@@ -44,3 +62,26 @@ def run_batch(
             batch.status, batch.error_message = "failed", "Processing failed"
         batch.finished_at = datetime.now(UTC)
         db.commit()
+
+
+def next_queued_batch_id(sessions: sessionmaker[Session]) -> str | None:
+    """Oldest queued batch, or None."""
+    with sessions() as db:
+        return db.scalar(select(Batch.id).where(Batch.status == "queued").order_by(Batch.created_at).limit(1))
+
+
+def requeue_stale(sessions: sessionmaker[Session], older_than: timedelta) -> int:
+    """Put batches that have been 'running' for too long (a worker died) back in the queue."""
+    cutoff = datetime.now(UTC) - older_than
+    with sessions() as db:
+        stale = db.scalars(select(Batch).where(Batch.status == "running")).all()
+        count = 0
+        for batch in stale:
+            started = batch.started_at
+            if started is not None and started.tzinfo is None:
+                started = started.replace(tzinfo=UTC)
+            if started is not None and started < cutoff:
+                batch.status = "queued"
+                count += 1
+        db.commit()
+    return count

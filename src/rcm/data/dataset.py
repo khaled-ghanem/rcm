@@ -41,10 +41,15 @@ class Partitions:
         }
 
 
-def read_clean(path: str) -> pd.DataFrame:
+def read_clean(path: str, drop: tuple[str, ...] = ()) -> pd.DataFrame:
+    """Cleaned frame. `drop` names columns not to load (free-text columns are the bulk of the memory)."""
     if str(path).lower().endswith(".parquet"):
-        return pd.read_parquet(path)
-    return pd.read_csv(path)
+        if not drop:
+            return pd.read_parquet(path)
+        import pyarrow.parquet as pq
+
+        return pd.read_parquet(path, columns=[c for c in pq.read_schema(path).names if c not in set(drop)])
+    return pd.read_csv(path, usecols=(lambda c: c not in set(drop)) if drop else None)
 
 
 def make_partitions(clean: pd.DataFrame) -> Partitions:

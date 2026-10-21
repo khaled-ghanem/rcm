@@ -92,6 +92,37 @@ def test_operator_registry():
 
 
 def test_shipped_rules_file_is_valid_and_fires(clean_synth):
+    from rcm.data.file_checks import add_file_checks
+    from rcm.data.member_key import add_repeat_features
+
     rs = RuleSet.from_yaml("rules/rules.yaml")
-    out = rs.evaluate(clean_synth)
+    out = rs.evaluate(add_repeat_features(add_file_checks(clean_synth)))
     assert out.shape[0] == len(clean_synth) and out.dtypes.eq(bool).all()
+
+
+def test_every_shipped_rule_has_both_languages_and_a_valid_chi_code():
+    import re
+
+    import yaml
+
+    raw = yaml.safe_load(open("rules/rules.yaml", encoding="utf-8"))["rules"]
+    assert len({r["id"] for r in raw}) == len(raw)
+    for r in raw:
+        assert r.get("message_ar"), r["id"]
+        assert r["id"].startswith(r["family"] + "-"), r["id"]
+        if r.get("chi_code"):
+            assert re.fullmatch(r"[A-Z]{2,3}-\d{1,2}-\d{1,2}", r["chi_code"]) and r["chi_code"].startswith(r["family"]), r["id"]
+        if r["action"] == "hard":
+            assert r["stats"]["precision"] >= 0.98 and r["stats"]["support"] >= 200, r["id"]
+
+
+def test_new_operators_contains_and_has_token():
+    from rcm.rules.operators import get_operator
+
+    text = pd.Series(["I10 Z51.5", None, "e11"])
+    assert get_operator("contains")(text, "z51.5").tolist() == [True, False, False]
+    assert get_operator("contains")(text, "E1").tolist() == [False, False, True]  # case-insensitive substring, no regex
+    assert get_operator("contains")(pd.Series(["a.b", "axb"]), ".").tolist() == [True, False]
+    tokens = pd.Series(["I10|E11", "I1", None, ""])
+    assert get_operator("has_token")(tokens, "I10").tolist() == [True, False, False, False]
+    assert get_operator("has_token")(tokens, "I1").tolist() == [False, True, False, False]

@@ -26,7 +26,7 @@ def test_roundtrip_adds_columns_and_keeps_input(service, upload, tmp_path):
     counts = process_file(service, upload, out)
     result = pd.read_excel(out, sheet_name="RCM results")
     assert counts["rows"] == 300 == len(result) and set(RESULT_COLUMNS) <= set(result.columns)
-    assert result["RCM_Light"].isin(["GREEN", "YELLOW", "RED"]).all()
+    assert result["RCM_Light"].isin(["GREEN", "YELLOW", "RED", "NOT ASSESSED"]).all()
     assert upload.read_bytes() == before
     assert "Summary" in pd.ExcelFile(out).sheet_names
 

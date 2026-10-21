@@ -21,13 +21,13 @@ def test_columns_order_and_dtypes(fitted, partitions):
     pipeline, matrix = fitted
     valid = pipeline.transform(partitions.valid)
     assert list(matrix.columns) == feature_names(pipeline.groups) == list(valid.columns)
-    for name in names_of_kind("cat"):
+    for name in names_of_kind("cat", pipeline.groups):
         assert str(matrix[name].dtype) == "category"
         assert list(matrix[name].cat.categories) == list(valid[name].cat.categories)
         assert OTHER in matrix[name].cat.categories
-    for name in names_of_kind("bool"):
+    for name in names_of_kind("bool", pipeline.groups):
         assert matrix[name].dtype == np.int8 and not matrix[name].isna().any()
-    for name in names_of_kind("num"):
+    for name in names_of_kind("num", pipeline.groups):
         assert matrix[name].dtype == np.float32
 
 
@@ -124,3 +124,15 @@ def test_chunking_edge_cases():
         list(iter_request_chunks(make_frame([{}]), 0))
     nan_keys = make_frame([{"request_key": np.nan}] * 5)
     assert sum(len(c) for c in iter_request_chunks(nan_keys, 2)) == 5
+
+
+def test_missing_source_columns_give_a_clear_error_that_names_the_cleaner():
+    import pytest
+
+    from helpers import make_frame
+    from rcm.data.schema import SchemaError
+    from rcm.features.pipeline import FeaturePipeline
+
+    df = make_frame([{}] * 5).drop(columns=["icd_categories"])
+    with pytest.raises(SchemaError, match="make clean-data"):
+        FeaturePipeline().fit(df, pd.Series([0] * 5))

@@ -11,12 +11,15 @@ services:
       test: ["CMD-SHELL", "pg_isready -U rcm"]
       interval: 5s
       retries: 10
+    ports:
+      - "5433:5432"
   api:
     build:
       context: ..
       dockerfile: docker/Dockerfile.api
     environment:
       RCM_ENV: dev
+      RCM_BATCH_MODE: queue
       RCM_DATABASE_URL: postgresql+psycopg://rcm:rcm@db:5432/rcm
       RCM_JWT_SECRET: dev-only-jwt-secret-change-in-prod-0123456789
       RCM_HASH_SECRET: dev-only-hash-secret-change-in-prod-0123456789
@@ -27,13 +30,30 @@ services:
       db:
         condition: service_healthy
     ports:
-      - "8000:8000"
+      - "8001:8000"
+  worker:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.api
+    command: ["python", "-m", "rcm.worker.run"]
+    environment:
+      RCM_ENV: dev
+      RCM_BATCH_MODE: queue
+      RCM_DATABASE_URL: postgresql+psycopg://rcm:rcm@db:5432/rcm
+      RCM_JWT_SECRET: dev-only-jwt-secret-change-in-prod-0123456789
+      RCM_HASH_SECRET: dev-only-hash-secret-change-in-prod-0123456789
+    volumes:
+      - ../models:/app/models
+      - ../data:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
   web:
     build:
       context: ../web
     depends_on:
       - api
     ports:
-      - "8080:80"
+      - "8082:80"
 volumes:
   pgdata:

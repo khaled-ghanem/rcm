@@ -5,7 +5,14 @@ import pandas as pd
 import pytest
 
 from rcm.features.spec import feature_names
-from rcm.models.explain_model import FEATURE_LABELS, contributions, missing_labels, top_factors
+from rcm.models.explain_model import (
+    DISPLAY_FEATURES,
+    FEATURE_LABELS,
+    contributions,
+    label_for,
+    missing_labels,
+    top_factors,
+)
 from rcm.models.predict import OUTPUT_COLUMNS, Predictor, route_lines
 from rcm.models.registry import REQUIRED_METADATA_KEYS, Registry, RegistryError
 
@@ -100,7 +107,9 @@ def test_alert_flags_are_boolean_and_aligned(predictor, partitions):
 
 
 def test_labels_exist_for_every_feature():
-    assert missing_labels() == []
+    assert missing_labels() == [] and missing_labels("ar") == []
+    assert DISPLAY_FEATURES and set(DISPLAY_FEATURES) <= set(feature_names())
+    assert label_for("te_service", "ar") != label_for("te_service", "en")
     assert set(feature_names()) <= set(FEATURE_LABELS)
 
 
@@ -121,3 +130,15 @@ def test_top_factors_shape(registry_with_models, partitions):
     assert len(factors) == 5 and all(len(f) <= 3 for f in factors)
     assert all({"label", "direction"} <= set(item) for f in factors for item in f)
     assert top_factors(loaded.model, features.iloc[:0]) == []
+
+
+def test_top_factors_show_only_displayable_features_with_details(registry_with_models, partitions):
+    loaded = registry_with_models.load("full")
+    frame = partitions.valid.head(40)
+    features = loaded.model.pipeline.transform(frame)
+    factors = top_factors(loaded.model, features, k=3, lang="en", context=frame)
+    flat = [f for row in factors for f in row]
+    assert flat and all(f["feature"] in DISPLAY_FEATURES for f in flat)
+    assert any(f["detail"] for f in flat)
+    ar = top_factors(loaded.model, features, k=3, lang="ar", context=frame)
+    assert {f["label"] for row in ar for f in row}.isdisjoint({f["label"] for row in factors for f in row})

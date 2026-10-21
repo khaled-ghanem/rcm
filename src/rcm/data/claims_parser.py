@@ -132,7 +132,20 @@ _REJECTION_TEXT = re.compile("|".join(REJECTION_TEXT_PATTERNS), re.IGNORECASE)
 
 # Rejection codes whose cause needs the member's history (earlier visits, spend or refills), so they
 # cannot be predicted from the line and its clinical text alone. Edit after reviewing the report.
-HISTORY_DEPENDENT_CODES: frozenset[str] = frozenset({"AD-2-4", "CV-3-2", "CV-1-8", "CV-4-8", "CV-1-9"})
+# Definitions checked against the NPHIES adjudication-reason code system (portal.nphies.sa/ig):
+#   AD-2-4 duplicate service/procedure code based on the date    CV-3-2 appropriate, but too frequent
+#   CV-1-8 annual limit/sublimit exceeded                        CV-4-8 refill too soon
+#   CV-1-9 consultation within the 14-day follow-up period       CV-3-1 benefit maximum for the period reached
+#   CV-3-3 exceeds number of times per life                      CV-3-4 exceeds number of times per policy
+#   CV-1-6 pre-existing condition not covered                    CV-1-7 pre-existing condition not disclosed
+HISTORY_DEPENDENT_CODES: frozenset[str] = frozenset({
+    "AD-2-4", "CV-3-2", "CV-1-8", "CV-4-8", "CV-1-9", "CV-3-1", "CV-3-3", "CV-3-4", "CV-1-6", "CV-1-7",
+})
+
+# Columns the model reads about the patient's clinical context. They are NaN in defect months.
+CLINICAL_MODEL_COLUMNS: tuple[str, ...] = (
+    "icd_primary", "icd_category", "icd_categories", "age", "chief_complains", "chief_len",
+)
 
 
 class ClaimsParseError(ValueError):
@@ -245,14 +258,16 @@ def detect_date_order(*series: pd.Series) -> dict:
 
 
 def parse_datetime_series(series: pd.Series, order: str = "MDY") -> pd.Series:
-    """Parse '4/1/2025 12:26:07 AM' style strings. Unparseable or empty values become NaT."""
+    """Parse '4/1/2025 12:26:07 AM' (and two-digit-year '04/13/25 02:10 PM') style strings. Unparseable or empty values become NaT."""
     if order not in ("MDY", "DMY"):
         raise ValueError(f"order must be 'MDY' or 'DMY', got {order!r}")
     date_fmt = "%m/%d/%Y" if order == "MDY" else "%d/%m/%Y"
+    short_fmt = date_fmt.replace("%Y", "%y")  # two-digit years, e.g. '04/13/25 02:10 PM' as typed or exported by Excel
     formats = [
-        f"{date_fmt} %I:%M:%S %p", f"{date_fmt} %H:%M:%S",
-        f"{date_fmt} %I:%M %p", f"{date_fmt} %H:%M", date_fmt,
-    ]
+        f"{fmt} %I:%M:%S %p" for fmt in (date_fmt, short_fmt)
+    ] + [f"{fmt} %H:%M:%S" for fmt in (date_fmt, short_fmt)] + [
+        f"{fmt} %I:%M %p" for fmt in (date_fmt, short_fmt)
+    ] + [f"{fmt} %H:%M" for fmt in (date_fmt, short_fmt)] + [date_fmt, short_fmt]
     result = pd.Series(pd.NaT, index=series.index, dtype="datetime64[ns]")
     present = _nonempty(series)
     for fmt in formats:
@@ -377,6 +392,7 @@ def is_staff_policy(text: object) -> bool:
 
 
 _ICD_SPLIT = re.compile(r"[;,|\s]+")
+_ICD_CATEGORY = re.compile(r"^[A-Z]\d[0-9A-Z]$")
 _ICD_VALID = re.compile(r"^[A-TV-Z]\d[0-9A-Z](?:\.?[0-9A-Z]{1,4})?$")
 
 
@@ -385,7 +401,9 @@ def parse_icd(text: object) -> dict:
     s = normalize_text(text).upper()
     tokens = [t for t in _ICD_SPLIT.split(s) if t]
     primary = tokens[0] if tokens else ""
+    categories = dict.fromkeys(t.replace(".", "")[:3] for t in tokens if _ICD_CATEGORY.match(t.replace(".", "")[:3]))
     return {
+        "icd_categories": "|".join(categories) or None,  # every code counts: any of them can justify a service
         "n_icd": len(tokens),
         "icd_primary": primary,
         "icd_category": primary.replace(".", "")[:3],
@@ -694,6 +712,7 @@ def clean_claims(
     icd_min_month_rows: int = 200,
     valid_months: int = 3,
     split_min_month_share: float = 0.1,
+    trust_clinical: bool = False,
 ) -> tuple[pd.DataFrame, dict]:
     """Turn the raw string frame into typed, normalized columns plus diagnostics.
 
@@ -706,6 +725,9 @@ def clean_claims(
         rate is below `icd_min_ratio` x the median month is treated as a data defect (`icd_reliable`
         False), not as "doctors left the ICD empty".
     valid_months / split_min_month_share: see assign_time_split (`split` column).
+    trust_clinical: inference only. Defect months are a property of the TRAINING export, not of a patient:
+        when True the clinical fields the caller supplied are kept as they are and `clinical_defect` is
+        False. A line without ICD or text still goes to the reduced model (see predict.route_lines).
     """
     if len(raw) == 0:
         raise ClaimsParseError("The file has a header but no data rows.")
@@ -797,7 +819,7 @@ def clean_claims(
     out["has_age"] = out["age"].notna()
 
     out["icd_text"] = map_unique(raw["ICDCODE"], lambda v: normalize_text(v).upper())
-    icd = map_unique_to_columns(raw["ICDCODE"], parse_icd, ["n_icd", "icd_primary", "icd_category", "icd_format_ok"])
+    icd = map_unique_to_columns(raw["ICDCODE"], parse_icd, ["n_icd", "icd_primary", "icd_category", "icd_categories", "icd_format_ok"])
     out = out.join(icd)
     out["n_icd"] = out["n_icd"].astype(int)
     out["icd_format_ok"] = out["icd_format_ok"].astype(bool)
@@ -904,11 +926,11 @@ def clean_claims(
     # In a defect month ICD, complaint text and age are missing for the export, not for the patient:
     # the model-facing clinical columns become NaN and `clinical_defect` says so. The has_* flags keep
     # what was observed (diagnostics); do not use them as features in defect months.
-    out["clinical_defect"] = ~out["icd_reliable"]
+    out["clinical_defect"] = ~out["icd_reliable"] & (not trust_clinical)
     out["split"], issues["split_months"] = assign_time_split(
         out["event_month"], out["clinical_defect"], valid_months=valid_months, min_month_share=split_min_month_share
     )
-    for col in ("icd_primary", "icd_category", "age", "chief_complains", "chief_len"):
+    for col in CLINICAL_MODEL_COLUMNS:
         out[col] = out[col].where(~out["clinical_defect"])
     return out, issues
 

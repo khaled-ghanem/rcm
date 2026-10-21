@@ -41,6 +41,11 @@ class Rule:
     all_of: tuple[Condition, ...]
     stats: dict[str, float] = field(default_factory=dict)
     enabled: bool = True
+    message_ar: str | None = None
+    chi_code: str | None = None  # the NPHIES/CHI code this rule anticipates, shown as the reason sub-code
+
+    def message_for(self, lang: str) -> str:
+        return self.message_ar if lang == "ar" and self.message_ar else self.message
 
 
 def _parse_rule(raw: dict[str, Any]) -> Rule:
@@ -48,7 +53,8 @@ def _parse_rule(raw: dict[str, Any]) -> Rule:
         conditions = tuple(Condition(c["field"], c["op"], c.get("value")) for c in raw["when"]["all"])
         rule = Rule(
             id=raw["id"], title=raw["title"], family=raw["family"], action=raw["action"], message=raw["message"],
-            all_of=conditions, stats=dict(raw.get("stats", {})), enabled=bool(raw.get("enabled", True)),
+            all_of=conditions, stats=dict(raw.get("stats", {})), enabled=bool(raw.get("enabled", True)), message_ar=raw.get("message_ar"),
+            chi_code=raw.get("chi_code"),
         )
     except (KeyError, TypeError) as exc:
         raise RuleError(f"Malformed rule {raw.get('id', '?')}: missing {exc}") from exc

@@ -7,15 +7,21 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pandas as pd
 
 from rcm.data import claims_parser
 from rcm.data.dataset import Partitions
 from rcm.data.schema import PART_CALIB, PART_NO_CLINICAL, PART_VALID
-from rcm.models.calibrate import Calibrators
+from rcm.features.blocks.common import request_groups
+from rcm.logging import get_logger
+from rcm.models.calibrate import Calibrators, cross_fit_scores
 from rcm.models.metrics import evaluate_binary
+from rcm.models.reference import ReferenceProfile
 from rcm.models.registry import LoadedModel, Registry
 from rcm.models.thresholds import CostConfig, choose_thresholds, evaluate_policy
 from rcm.models.train import DEFAULT_SEEDS, TrainedModel, train_model
+
+log = get_logger("build")
 
 HISTOGRAM_BINS = 20
 
@@ -40,13 +46,19 @@ def build_model(
     params: dict[str, Any] | None = None,
     seeds: tuple[int, ...] = DEFAULT_SEEDS,
     version: str | None = None,
+    internal_stats: dict[str, dict[str, float]] | None = None,
 ) -> LoadedModel:
     model, _, x_calib = train_model(name, partitions, groups, params, seeds)
     calib = partitions.calib
     raw = model.predict_raw(x_calib)
     calibrators = Calibrators().fit(raw["cut"], calib["y_cut"].to_numpy(), raw["reject"], calib["y_rej"].to_numpy())
-    calib_scores = calibrators.apply(raw["cut"], raw["reject"])
-    thresholds = choose_thresholds(calib["y_cut"].to_numpy(), calib_scores["p_cut"].to_numpy(), cost)
+    calib_scores = cross_fit_scores(
+        raw["cut"], calib["y_cut"].to_numpy(), raw["reject"], calib["y_rej"].to_numpy(), request_groups(calib).to_numpy()
+    )
+    thresholds = choose_thresholds(calib["y_cut"].to_numpy(), calib_scores["p_cut"].to_numpy(), cost, payers=calib["payer"])
+    for payer, value in thresholds["payer_p_cut_min"].items():
+        log.info("%s: payer %s alerts only at p_cut >= %s (global %.3f)", name, payer,
+                 "never (precision floor not reachable)" if value >= 1.0 else f"{value:.3f}", thresholds["p_cut_min"])
 
     metrics: dict[str, Any] = {}
     for part_name, frame in ((PART_VALID, partitions.valid), (PART_NO_CLINICAL, partitions.test_no_clinical)):
@@ -58,7 +70,8 @@ def build_model(
             "cut": evaluate_binary(frame["y_cut"], scores["p_cut"]),
             "reject": evaluate_binary(frame["y_rej"], scores["p_reject"]),
             "policy": evaluate_policy(
-                frame["y_cut"].to_numpy(), scores["p_cut"].to_numpy(), frame["request_amount"].to_numpy(), cost, thresholds
+                frame["y_cut"].to_numpy(), scores["p_cut"].to_numpy(), frame["request_amount"].to_numpy(), cost, thresholds,
+                payers=frame["payer"],
             ),
         }
     valid_scores = _score(model, calibrators, partitions.valid) if len(partitions.valid) else None
@@ -69,7 +82,7 @@ def build_model(
     version = registry.save(
         model, calibrators, thresholds, cost, metrics, service_code_map,
         {"normalizer_version": normalizer_version(), "defect_months": defect_months, "p_cut_histogram": histogram},
-        version=version,
+        version=version, reference=ReferenceProfile.fit(pd.concat([partitions.fit, calib]), internal_payers=internal_stats),
     )
     return registry.load(name, version)
 
