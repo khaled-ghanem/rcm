@@ -39,6 +39,24 @@ class ExplanationOut(BaseModel):
     footer: str
 
 
+class MemoryCode(BaseModel):
+    code: str
+    share: float  # of this payer's denials of this service
+
+
+class PayerMemory(BaseModel):
+    """What this payer did with this service at this organization, from its own answer files (rcm.outcomes.memory)."""
+
+    lines: int
+    denied_lines: int
+    rate: float
+    rate_low: float
+    rate_high: float
+    codes: list[MemoryCode] = Field(default_factory=list)
+    from_month: str | None = None
+    to_month: str | None = None
+
+
 class LineResult(BaseModel):
     line_id: str
     light: Light
@@ -60,6 +78,7 @@ class LineResult(BaseModel):
     top_factors: list[Factor] = Field(default_factory=list)
     data_notes: list[DataNoteOut] = Field(default_factory=list)
     explanation: ExplanationOut | None = None
+    payer_memory: PayerMemory | None = None  # None until the organization's answers are uploaded, or too few lines
     error: str | None = None
 
 

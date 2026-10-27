@@ -119,6 +119,18 @@ export function LineDrawer({ batchId, line, hasPrev, hasNext, onPrev, onNext, on
             )}
           </section>
 
+          {line.payer_memory && (
+            <section className="drawer-section" aria-labelledby="ds-memory" data-testid="drawer-memory">
+              <h4 id="ds-memory"><Icon name="payer" />{t("drawer.sec.memory")}<SourceTag kind="data" /></h4>
+              <p>{t("memory.body", { payer: line.payer_label ?? line.payer, rate: fmt.pct(line.payer_memory.rate),
+                lines: fmt.num(line.payer_memory.lines), from: line.payer_memory.from_month ?? "-", to: line.payer_memory.to_month ?? "-" })}</p>
+              {line.payer_memory.codes.length > 0 && (
+                <p className="small">{t("memory.codes", { codes: line.payer_memory.codes.map((c) => `${c.code} (${fmt.pct(c.share)})`).join(t.lang === "ar" ? "، " : ", ") })}</p>
+              )}
+              <p className="muted small">{t("memory.note")}</p>
+            </section>
+          )}
+
           <section className="drawer-section" aria-labelledby="ds-why">
             <h4 id="ds-why"><Icon name="info" />{t("drawer.sec.why")}</h4>
             {ex && ex.bullets.length > 0 && (

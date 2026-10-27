@@ -179,3 +179,26 @@ def test_a_synthetic_tenant_sees_the_models_real_hold_out_not_a_back_test_on_ran
     assert s["actual"] is None and "measured" in s
     if s["measured"] is not None:  # the test models record their hold-out like the production ones
         assert set(s["measured"]) == {"lines", "precision", "recall", "alert_share"}
+
+
+def test_lines_and_live_scores_carry_what_each_payer_did_here_before(client, token, done, synthetic_csv, tmp_path):
+    """Payer memory: nothing before the organization's answers are uploaded; then, beside each line whose payer answered
+    enough lines of the service, the count, the rate and the codes (rcm.outcomes.memory)."""
+    from tests.api.test_outcome_routes import upload_adjudicated
+
+    h = token("viewer")
+    before = client.get(f"/v1/batches/{done}/lines", params={"view": "all", "page_size": 200}, headers=h).json()["lines"]
+    assert all(line["payer_memory"] is None for line in before)
+    assert upload_adjudicated(client, token, synthetic_csv, tmp_path, n=3000).status_code == 202
+    after = client.get(f"/v1/batches/{done}/lines", params={"view": "all", "page_size": 200}, headers=h).json()["lines"]
+    known = [line for line in after if line["payer_memory"]]
+    assert known, "some payer answered at least 20 lines of a service in the answers file"
+    memory = known[0]["payer_memory"]
+    assert memory["lines"] >= 20 and 0 <= memory["rate_low"] <= memory["rate"] <= memory["rate_high"] <= 1
+    assert all(set(c) == {"code", "share"} for c in memory["codes"])
+    line = known[0]
+    asked = {"tenant_id": "demo", "lines": [{"line_id": "L0", "request_id": "R1", "request_datetime": "2025-05-03T10:00:00",
+                                              "payer": line["payer"], "service_category": line["service_category"] or "INVESTIGATIONS",
+                                              "service_code": line["service_code"], "quantity": 1, "amount": 100.0}]}
+    scored = client.post("/v1/score", json=asked, headers=token()).json()["lines"][0]
+    assert scored["payer_memory"]["lines"] == memory["lines"] and scored["payer_memory"]["rate"] == memory["rate"]

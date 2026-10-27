@@ -182,6 +182,21 @@ describe("BatchPage", () => {
     return { api, drawer: await screen.findByRole("dialog") };
   }
 
+  it("shows what this payer did with the service here before, when the organization's answers say so", async () => {
+    const memory = { lines: 350, denied_lines: 119, rate: 0.34, rate_low: 0.29, rate_high: 0.39, from_month: "2025-01", to_month: "2025-12",
+      codes: [{ code: "MN-1-1", share: 0.6 }, { code: "SE-1-6", share: 0.2 }] };
+    const { drawer } = await openFirstLine({ lines: () => linesPage([makeLine(1, { payer_memory: memory }), makeLine(2)]) });
+    const section = within(drawer).getByTestId("drawer-memory");
+    expect(section).toHaveTextContent("What this payer did here before");
+    expect(section).toHaveTextContent("Bupa denied 34% of the 350 lines of this service it answered for you (2025-01 to 2025-12).");
+    expect(section).toHaveTextContent("Mostly: MN-1-1 (60%), SE-1-6 (20%).");
+  });
+
+  it("has no payer-memory section before any answers are uploaded", async () => {
+    const { drawer } = await openFirstLine();
+    expect(within(drawer).queryByTestId("drawer-memory")).toBeNull();
+  });
+
   it("separates what can be changed from the background in the drawer", async () => {
     const { drawer } = await openFirstLine();
     const changeable = within(drawer).getByTestId("why-changeable").nextElementSibling as HTMLElement;

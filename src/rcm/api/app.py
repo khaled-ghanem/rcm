@@ -36,7 +36,7 @@ from rcm.api.owner_routes import register_owner_routes
 from rcm.api.plan_routes import register_plan_routes
 from rcm.api.recovery_routes import register_recovery_routes
 from rcm.api.rule_routes import register_rule_routes
-from rcm.api.schemas import ScoreResponse
+from rcm.api.schemas import PayerMemory, ScoreResponse
 from rcm.api.security import ApiError, RateLimiter, User, create_token, current_user, require_role
 from rcm.api.sso_routes import register_sso_routes
 from rcm.batch.jobs import run_batch, suffix_for
@@ -59,6 +59,7 @@ from rcm.logging import configure_logging, get_logger
 from rcm.models.registry import Registry
 from rcm.models.service import ScoringService
 from rcm.outcomes.appeal import AppealService
+from rcm.outcomes.memory import tenant_memory
 from rcm.recovery_agent.agent import PlaybookAgent
 from rcm.recovery_agent.factory import refiner_factory
 from rcm.recovery_agent.service import RecoveryService
@@ -258,6 +259,13 @@ def create_app(
         if body.tenant_id != user.tenant_id:
             raise ApiError(403, "forbidden", "Tenant mismatch")
         result = svc.score_request(body, lang, load_aliases(db, user.tenant_id))
+        memory = tenant_memory(db, user.tenant_id, settings.data_dir / "batches")
+        if memory is not None:
+            asked = {line.line_id: line for line in body.lines}
+            for out in result.lines:
+                line = asked.get(out.line_id)
+                found = memory.recall(line.payer, line.service_code, line.service_name) if line else None
+                out.payer_memory = PayerMemory(**found) if found else None
         try:
             _store(db, settings.hash_secret, body, result)
         except Exception as exc:

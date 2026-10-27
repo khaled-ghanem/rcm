@@ -451,6 +451,18 @@ export interface LinesQuery {
   page_size?: number;
 }
 
+/** What this payer did with this service at this organization, from its own answer files (rcm.outcomes.memory). */
+export interface PayerMemory {
+  lines: number;
+  denied_lines: number;
+  rate: number;
+  rate_low: number;
+  rate_high: number;
+  codes: { code: string; share: number }[];
+  from_month: string | null;
+  to_month: string | null;
+}
+
 export interface BatchLine {
   row: number;
   request_id: string;
@@ -480,6 +492,8 @@ export interface BatchLine {
   category_label?: string | null;
   /** The model's strongest factors for a flagged line. Absent in reports written before they were stored. */
   factors?: Factor[];
+  /** None until the organization's answers are uploaded, or when this payer answered too few lines of the service. */
+  payer_memory?: PayerMemory | null;
   actual_status: string | null;
 }
 

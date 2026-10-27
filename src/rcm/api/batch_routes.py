@@ -29,6 +29,7 @@ from rcm.batch.storage import fetch_file
 from rcm.db.models import Batch, WorklistMark
 from rcm.jsonutil import json_safe
 from rcm.models.measured import measured_for
+from rcm.outcomes.memory import tenant_memory
 from rcm.world.kb import is_sandbox
 
 HISTORY_LIMIT = 20
@@ -190,7 +191,11 @@ def register_batch_routes(app: FastAPI, get_db: Callable, work_dir_of: Callable[
         picked = sort_lines(filter_lines(load_lines(lines_path), view, family, code, payer, service, department, light, q), sort, order)
         start = (page - 1) * page_size
         records = picked.iloc[start:start + page_size].to_dict("records")
-        return {"total": int(len(picked)), "page": page, "page_size": page_size, "lines": [line_payload(r, lang) for r in records]}
+        payloads = [line_payload(r, lang) for r in records]
+        memory = tenant_memory(db, user.tenant_id, work_dir_of(request))  # what these payers did here before
+        for line in payloads:
+            line["payer_memory"] = memory.recall(line.get("payer"), line.get("service_code"), line.get("service_name")) if memory else None
+        return {"total": int(len(picked)), "page": page, "page_size": page_size, "lines": payloads}
 
     @app.get("/v1/batches/{batch_id}/requests")
     def batch_requests(
