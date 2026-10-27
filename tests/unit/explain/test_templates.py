@@ -155,3 +155,19 @@ def test_internal_account_explanation_in_both_languages():
         assert S.INTERNAL_LOW_STEP in low.next_steps
         unknown = explain_line("green", None, assessment="not_assessed", internal=True, internal_approval_rate=float("nan"), lang=lang)
         assert len(unknown.bullets) == 1
+
+
+def test_arabic_factor_bullets_read_right_for_masculine_and_feminine_labels():
+    """A verb after the label cannot agree with both "القسم" and "شركة التأمين"; the direction is a noun phrase."""
+    for label in ("القسم", "شركة التأمين"):
+        e = explain_line("yellow", 0.5, [{"label": label, "direction": "up", "detail": None}], lang="ar")
+        assert f"{label}: عامل يرفع احتمال الرفض." in e.bullets
+    assert not any(" ترفع احتمال" in v for v in strings("ar").DIRECTION_TEXT.values())
+
+
+def test_the_borderline_note_never_suggests_changing_the_amount():
+    for lang in ("en", "ar"):
+        e = explain_line("yellow", 0.52, borderline=True, lang=lang)
+        text = " ".join(e.bullets)
+        assert strings(lang).BORDERLINE_BULLET in e.bullets
+        assert "amount" not in text and "المبلغ" not in text

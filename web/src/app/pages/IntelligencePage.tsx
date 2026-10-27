@@ -10,6 +10,7 @@ import { useAuth } from "../auth";
 import { Disclosure, ErrorBanner, Ltr, Spinner } from "../../shared/components/Common";
 import { Icon } from "../../shared/components/Icon";
 import { AnswersUpload } from "../components/outcomes/AnswersUpload";
+import { MeasuredCard } from "../components/MeasuredCard";
 import { useLang, useT } from "../../shared/i18n";
 import { useFmt, type Fmt } from "../../shared/i18n/format";
 import type { MsgKey } from "../../shared/i18n";
@@ -47,7 +48,7 @@ function Kpis({ k, back }: { k: IntelKpis; back: Ready["backtest"] }) {
       <Kpi testId="kpi-preventable" tone="accent" label={t("intel.kpi.preventable")} value={`${fmt.amount(k.addressable_amount)} ${t("kpi.sar")}`}
         sub={t("intel.kpi.preventableSub", { share: fmt.pct(k.addressable_share) })} />
       <Kpi testId="kpi-late" tone="green" label={t("intel.kpi.late")} value={fmt.num(k.late_approved_lines)} sub={t("intel.kpi.lateSub")} />
-      {back.denied_lines > 0 && (
+      {back && back.denied_lines > 0 && (
         <Kpi testId="kpi-caught" tone="yellow" label={t("intel.kpi.caught")} value={fmt.pct(back.caught_amount_share)}
           sub={t("intel.kpi.caughtSub", { lines: fmt.num(back.caught_lines), total: fmt.num(back.denied_lines) })} />
       )}
@@ -246,9 +247,10 @@ function Hotspots({ rows }: { rows: Opportunity[] }) {
   );
 }
 
-function Backtest({ b }: { b: Ready["backtest"] }) {
+function Backtest({ b, measured }: { b: Ready["backtest"]; measured?: Ready["measured"] }) {
   const t = useT();
   const fmt = useFmt();
+  if (!b) return measured ? <MeasuredCard m={measured} testId="intel-measured" /> : null;
   if (b.denied_lines === 0) return null;
   return (
     <section aria-labelledby="back-h" className="card" data-testid="intel-backtest">
@@ -420,7 +422,7 @@ export function IntelligencePage() {
               </div>
               <Opportunities rows={ready.by_reason} hidden={ready.hidden_segments} minLines={ready.min_lines} onOpen={openOpportunity} />
               <Lines query={query} />
-              <Backtest b={ready.backtest} />
+              <Backtest b={ready.backtest} measured={ready.measured} />
               <Hotspots rows={ready.hotspots} />
             </>
           )}

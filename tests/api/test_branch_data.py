@@ -80,7 +80,8 @@ def test_the_recovery_queue_is_the_branchs_own(hospital):
     assert client.get("/v1/recovery/queue", headers=who("boss", "admin")).json()["total"] == 3
     assert client.post("/v1/recovery/claims/S-1/prepare", headers=who("nora")).status_code == 404
     patterns = client.get("/v1/recovery/patterns", headers=who("nora")).json()["patterns"]
-    assert patterns == [{"payer": "BUPA", "reason_code": "BE-1-4", "at_stake": 120.0}]  # only her branch's money
+    assert patterns == [{"payer": "BUPA", "payer_ar": "بوبا العربية", "reason_code": "BE-1-4",
+                         "at_stake": 120.0}]  # only her branch's money
 
 
 def test_files_of_requests_and_their_insights_follow_the_branch(hospital, synthetic_csv, tmp_path):

@@ -10,7 +10,7 @@ from collections.abc import Callable
 from datetime import date
 from typing import Any, Literal
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from rcm.admin import branches
@@ -83,10 +83,17 @@ def register_recovery_routes(app: FastAPI) -> None:
         return {"patterns": guarded(lambda: service(request).patterns(user.tenant_id, min_total, sites))}
 
     @app.post("/v1/recovery/claims/{claim_ref}/prepare", status_code=201)
-    def prepare(claim_ref: str, request: Request, user: User = Depends(require_role("operator"))):
-        """Run the agent for the claim's next round; the package is a draft until a person approves it."""
+    def prepare(claim_ref: str, request: Request, background: BackgroundTasks,
+                user: User = Depends(require_role("operator"))):
+        """Run the agent for the claim's next round; the package is a draft until a person approves it. The rules make
+        it at once; with a language model, `refining` says the model is improving it in the background."""
         branches.guard_claim(request, user, claim_ref)
-        return guarded(lambda: service(request).prepare(user.tenant_id, claim_ref, user.user_id))
+        svc = service(request)
+        row = guarded(lambda: svc.prepare(user.tenant_id, claim_ref, user.user_id))
+        if svc.refiner is None:
+            return row
+        background.add_task(svc.refine, user.tenant_id, claim_ref, row["id"], user.user_id)
+        return {**row, "refining": True}
 
     @app.get("/v1/recovery/packages/{package_id}")
     def get_package(package_id: int, request: Request, user: User = Depends(require_role("viewer"))):

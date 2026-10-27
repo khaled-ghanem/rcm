@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { checkClaim, checkStoredClaim, listClaims, type CheckReport, type ClaimInput, type ClaimRow } from "../../../shared/api/claims";
 import { errorMessage } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
-import { enumLabel, useT } from "../../../shared/i18n";
+import { enumLabel, useNameIn, useT } from "../../../shared/i18n";
 import { useFmt } from "../../../shared/i18n/format";
 import { ErrorBanner, Spinner } from "../../../shared/components/Common";
 import { CheckReportView } from "./CheckReportView";
@@ -22,6 +22,7 @@ const blankItem = (): ItemDraft => ({ service_code: "", service_name: "", quanti
 export function CheckPanel() {
   const { token } = useAuth();
   const t = useT();
+  const nameIn = useNameIn();
   const fmt = useFmt();
   const [drafts, setDrafts] = useState<ClaimRow[] | null>(null);
   const [picked, setPicked] = useState("");
@@ -85,7 +86,7 @@ export function CheckPanel() {
               <select value={picked} onChange={(e) => setPicked(e.target.value)}>
                 <option value="">{t("check.choose")}</option>
                 {drafts.map((c) => (
-                  <option key={c.claim_ref} value={c.claim_ref}>{`${c.claim_ref} · ${c.payer} · ${fmt.date(c.service_date)} · ${fmt.amount(c.billed)}`}</option>
+                  <option key={c.claim_ref} value={c.claim_ref}>{`${c.claim_ref} · ${nameIn(c.payer, c.payer_ar)} · ${fmt.date(c.service_date)} · ${fmt.amount(c.billed)}`}</option>
                 ))}
               </select>
             </label>

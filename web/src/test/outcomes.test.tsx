@@ -106,6 +106,19 @@ describe("IntelligencePage", () => {
     expect(screen.getByTestId("intel-scope")).toHaveTextContent("3 lines without a clear outcome");
   });
 
+  it("in a synthetic tenant shows the model's real hold-out with its source instead of a back-test on drawn answers", async () => {
+    const measured = { lines: 319483, precision: 0.736, recall: 0.46, alert_share: 0.159 };
+    vi.stubGlobal("fetch", vi.fn(async () => json({ ...INTEL, backtest: null, measured })));
+    mount(<IntelligencePage />);
+    const card = await screen.findByTestId("intel-measured");
+    expect(card).toHaveTextContent("319,483 lines");
+    expect(card).toHaveTextContent("74% of its alerts were real denials");
+    expect(card).toHaveTextContent("caught 46% of the denials");
+    expect(card).toHaveTextContent("synthetic");
+    expect(screen.queryByTestId("intel-backtest")).toBeNull();
+    expect(screen.queryByTestId("kpi-caught")).toBeNull();
+  });
+
   it("sends the filters to the API and the language with them", async () => {
     const fetchMock = vi.fn(async (..._args: unknown[]) => json(INTEL));
     vi.stubGlobal("fetch", fetchMock);

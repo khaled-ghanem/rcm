@@ -17,6 +17,8 @@ export const OUTCOMES: Outcome[] = ["approved", "partial", "denied"];
 export interface ClaimRow {
   claim_ref: string;
   payer: string;
+  /** the payer's hand-checked Arabic name, when the glossary has one */
+  payer_ar?: string | null;
   encounter_type: string;
   service_date: string;
   submitted_on: string | null;
@@ -52,6 +54,8 @@ export interface ClaimItem {
 export interface ClaimDetail {
   claim_ref: string;
   payer: string;
+  /** the payer's hand-checked Arabic name, when the glossary has one */
+  payer_ar?: string | null;
   encounter_type: string;
   department: string;
   service_date: string;
@@ -87,6 +91,8 @@ export interface CheckReport {
   claim_ref: string;
   stored: boolean;
   payer: string;
+  /** the payer's hand-checked Arabic name, when the glossary has one */
+  payer_ar?: string | null;
   service_date: string;
   encounter_type: string;
   as_of: string;
@@ -102,7 +108,8 @@ export interface CheckReport {
   fix_first: (Problem & { seq: number; amount: number })[];
   items: CheckItem[];
   notes: { key: string; text_en: string; text_ar: string }[];
-  model: { version: string; heads: Record<string, { label_en: string; label_ar: string; provenance: string }> } | null;
+  /** numbers_shown false: the heads learned from synthetic claims, so no item carries a risk number (a note says why). */
+  model: { version: string; numbers_shown?: boolean; heads: Record<string, { label_en: string; label_ar: string; provenance: string }> } | null;
 }
 
 export interface ClaimInput {
@@ -145,6 +152,7 @@ export interface PackageRow {
   status: PackageStatus;
   agent: string;
   payer: string;
+  payer_ar?: string | null;
   at_stake: number;
   priority: number;
   deadline: string | null;
@@ -154,6 +162,8 @@ export interface PackageRow {
   sent_on: string | null;
   actions: PackageAction[];
   tasks: AgentTask[];
+  /** Only on the answer to prepare: a language model is refining the rules' package in the background. */
+  refining?: boolean;
 }
 
 export interface PackageEvidence {
@@ -162,8 +172,19 @@ export interface PackageEvidence {
   summary: string;
 }
 
+/** One step of the action sheet: what to key in NPHIES (or send outside it) for some of the package's items. */
+export interface SheetStep {
+  kind: "resubmission" | "communication" | "dispute" | "settlement" | "ask_reason";
+  title_en: string;
+  title_ar: string;
+  items: number[];
+  lines: { en: string; ar: string }[];
+}
+
 export interface PackageDetail extends PackageRow {
   body: {
+    /** absent on packages made before the sheet existed */
+    sheet?: SheetStep[];
     letter_en: string;
     letter_ar: string;
     citations: string[];
@@ -177,6 +198,8 @@ export interface PackageDetail extends PackageRow {
 export interface QueueRow {
   claim_ref: string;
   payer: string;
+  /** the payer's hand-checked Arabic name, when the glossary has one */
+  payer_ar?: string | null;
   service_date: string;
   denied_items: number;
   at_stake: number;
@@ -196,6 +219,8 @@ export interface AgentSummary {
 
 export interface Pattern {
   payer: string;
+  /** the payer's hand-checked Arabic name, when the glossary has one */
+  payer_ar?: string | null;
   reason_code: string;
   at_stake: number;
 }

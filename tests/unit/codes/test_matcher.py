@@ -76,3 +76,21 @@ def test_rerank_only_chooses_among_the_candidates():
     assert rerank("US PELVIS", cands, FakeLlm({"codes": ["99999-99-99"], "confidence": 0.99})) is None  # invented code
     assert rerank("US PELVIS", cands, FakeLlm(RuntimeError("down"))) is None
     assert rerank("US PELVIS", [], FakeLlm({"codes": [], "confidence": 1})) is None
+
+
+def test_an_ecg_lead_is_an_electrode_not_the_metal():
+    """From the dictation review: "12-lead ECG" was matched to the blood lead measurement."""
+    m = default_matcher()
+    for name in ("12-lead ECG", "ECG 12 lead", "12 LEADS E.C.G.", "EKG 12-lead", "12 lead"):
+        assert m.search(name)[0].code == "11700-00-00", name
+    assert m.search("blood lead level")[0].code == "73050-22-40"  # the metal, when no ECG is in the name
+    assert "electrocardiograph" not in tokens("dual chamber pacemaker 2 leads", query=True)
+
+
+def test_a_code_reached_only_through_what_it_includes_is_never_high():
+    """"Resting ECG" is listed under the cardiovascular stress test; a resting ECG alone is not that test."""
+    m = default_matcher()
+    cands = m.search("ECG, 12 LEAD, RESTING")
+    assert cands[0].by_inclusion_only and m.confidence(cands) != "high"
+    stress = m.search("treadmill stress test")
+    assert not stress[0].by_inclusion_only and m.confidence(stress) == "high"

@@ -86,3 +86,41 @@ def test_every_denial_has_a_deadline_and_the_queue_puts_live_ones_first(service,
 
     groups = [group(r) for r in queue]
     assert groups == sorted(groups)
+
+
+class _Refiner:
+    """A stand-in for the model-assisted agent: the playbook's package with a polished English letter."""
+
+    name = "model-test"
+
+    def __init__(self, sessions, tenant, fail=False):
+        from rcm.recovery_agent.agent import PlaybookAgent
+
+        self.inner, self.fail = PlaybookAgent(sessions, tenant), fail
+
+    def prepare(self, *args):
+        if self.fail:
+            raise RuntimeError("the model is down")
+        package = self.inner.prepare(*args)
+        package.letter_en = package.letter_en + "\\nThank you for your review."
+        return package
+
+
+def test_the_rules_make_the_package_at_once_and_a_model_refines_it_after(agent_sessions, agent_world, tenant):
+    service = RecoveryService(agent_sessions, refiner=lambda s, t: _Refiner(s, t))
+    case = _case(agent_world, "coverage_wrongly_denied")
+    draft = service.prepare(tenant, case["claim_ref"], "agent-runner")
+    assert draft["agent"] == "playbook-v1"  # what the person sees at once, without the model
+    assert service.refine(tenant, case["claim_ref"], draft["id"], "agent-runner")
+    refined = service.get(tenant, draft["id"])  # the same package, refined in place
+    assert refined["agent"] == "model-test" and refined["body"]["letter_en"].endswith("Thank you for your review.")
+    # a draft reviewed before the model finishes is never overwritten; a failing model leaves the rules' package
+    other = _case(agent_world, "document_not_attached")
+    second = service.prepare(tenant, other["claim_ref"], "agent-runner")
+    service.review(tenant, second["id"], "approve", "reviewer")
+    assert not service.refine(tenant, other["claim_ref"], second["id"], "agent-runner")
+    assert service.get(tenant, second["id"])["agent"] == "playbook-v1"
+    broken = RecoveryService(agent_sessions, refiner=lambda s, t: _Refiner(s, t, fail=True))
+    third = broken.prepare(tenant, _case(agent_world, "exclusion_misapplied")["claim_ref"], "agent-runner")
+    assert not broken.refine(tenant, third["claim_ref"], third["id"], "agent-runner")
+    assert broken.get(tenant, third["id"])["agent"] == "playbook-v1"

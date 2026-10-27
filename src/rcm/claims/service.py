@@ -21,7 +21,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from rcm.admin import branches
 from rcm.claims.context import HistoryStats, ItemContext, build_context
 from rcm.claims.ingest import member_key, sections_of
-from rcm.claims.model import PROVENANCE, ClaimsModel
+from rcm.claims.model import PROVENANCE, ClaimsModel, trained_on_real_claims
 from rcm.claims.scrubber import HIGH, INFO, MEDIUM, Problem, scrub
 from rcm.codes import mapping
 from rcm.codes.matcher import default_matcher
@@ -29,6 +29,7 @@ from rcm.codes.sbs import EFFECTIVE
 from rcm.data.claims_parser import normalize_payer
 from rcm.db.models import AuditLog
 from rcm.db.world_models import ORIGIN_SYNTHETIC, Claim, ClaimDecision, ClaimDocument, ClaimItem
+from rcm.localize.glossary import arabic_name
 from rcm.logging import get_logger
 from rcm.recovery_agent.tools import CaseView, DocView, Evidence, ItemView, Toolbox
 from rcm.world import evidence as ev
@@ -48,7 +49,7 @@ HEAD_LABELS = {
 FACTS = ("emergency", "pa_category", "pa_needed", "pa_linked", "pa_unlinked", "pa_expired", "pa_qty_short", "price_known",
          "price_ratio", "price_changed", "filing_window", "filing_window_known", "days_left_to_file", "member_covered",
          "excluded", "not_covered_rate", "duplicate_same_day", "repeat_within_days", "followup_within_window",
-         "required_docs", "required_docs_missing", "mn_rate", "justified_in_attachments", "justified_in_record",
+         "required_docs", "required_docs_missing", "missing_docs", "mn_rate", "justified_in_attachments", "justified_in_record",
          "pa_available", "sbs_code", "sbs_status", "sbs_suggestions", "sbs_best")
 NOTES = {
     "no_contract": ("No contract with this payer is on file for the service date: prices, exclusions and required "
@@ -67,6 +68,9 @@ NOTES = {
     "sbs_unknown": ("Some services have no SBS code and no confirmed mapping: their standard codes were not checked "
                     "(confirm the mappings under codes).",
                     "بعض الخدمات بلا رمز SBS ولا ربط معتمد: لم تُفحص رموزها المعيارية (اعتمد الربط في قسم الرموز)."),
+    "risk_hidden": ("Risk numbers are hidden until the model is trained on this organization's own answered claims; the "
+                    "problems above come from the rules, the approvals and the contract.",
+                    "أرقام المخاطر مخفية حتى يُدرَّب النموذج على مطالبات منشأتكم المُجاب عليها؛ المشكلات أعلاه من القواعد والموافقات والعقد."),
     "synthetic_model": ("The risk model is trained on the synthetic claims world: read its numbers as indicative until it "
                         "is retrained on this hospital's answered claims.",
                         "نموذج المخاطر مدرَّب على عالم المطالبات الاصطناعي: اعتبر أرقامه استرشادية حتى يُعاد تدريبه على مطالبات المستشفى المُجاب عليها."),
@@ -118,9 +122,12 @@ def case_from_payload(payload: dict, tenant_id: str, secret: str) -> CaseView:
 
 class ClaimsService:
     def __init__(self, sessions: sessionmaker[Session], registry_dir: Path | None, secret: str,
-                 model: ClaimsModel | None = None) -> None:
+                 model: ClaimsModel | None = None, show_risk: bool | None = None) -> None:
+        """`show_risk`: whether the risk model's numbers reach the report; by default only once the model has learned
+        from real answered claims (a synthetic one would read as a promise)."""
         self.sessions, self.secret = sessions, secret
         self.model = model if model is not None else load_model(registry_dir)
+        self.show_risk = trained_on_real_claims() if show_risk is None else show_risk
         self._history: dict[str, tuple[tuple, HistoryStats]] = {}
 
     # ---- checks ----------------------------------------------------------------------------------------------------
@@ -157,7 +164,8 @@ class ClaimsService:
                                  codes=mapping.confirmed(self.sessions, tools.tenant), matcher=default_matcher())
         contract = tools.contract_reference(case.payer, case.service_date)
         problems = scrub(contexts)
-        risks = {r["seq"]: r for r in self.model.predict(contexts)} if self.model else {}
+        shown = self.model is not None and self.show_risk
+        risks = {r["seq"]: r for r in self.model.predict(contexts)} if shown and self.model else {}
         items = [self._item(c, case.item(c.seq), [p for p in problems if p.seq == c.seq], risks.get(c.seq))
                  for c in contexts]
         counts = {s: sum(p.severity == s for p in problems) for s in (HIGH, MEDIUM, INFO)}
@@ -166,19 +174,20 @@ class ClaimsService:
         fix_first = [{"seq": p.seq, "code": p.code, "severity": p.severity, "amount": amounts[p.seq], "text_en": p.text,
                       "text_ar": p.text_ar} for p in urgent]
         return {
-            "claim_ref": case.claim_ref, "stored": stored, "payer": case.payer, "service_date": case.service_date,
+            "claim_ref": case.claim_ref, "stored": stored, "payer": case.payer, "payer_ar": arabic_name(case.payer),
+            "service_date": case.service_date,
             "encounter_type": case.encounter_type, "as_of": as_of,
             "contract": contract,
             "verdict": "fix" if counts[HIGH] else "review" if counts[MEDIUM] else "ready",
             "summary": {"items": len(items), "billed": round(sum(amounts.values()), 2), "problems": counts,
                         "amount_blocked": round(sum(i["amount"] for i in items if i["blocking"]), 2),
                         "expected_cut": (round(sum(i["amount"] * i["risk"]["p_cut"] for i in items), 2)
-                                         if self.model else None)},
+                                         if shown else None)},
             "fix_first": fix_first,
             "items": items,
             "notes": self._notes(contract, contexts, case.service_date),
             "model": None if self.model is None else {
-                "version": self.model.version,
+                "version": self.model.version, "numbers_shown": shown,
                 "heads": {h: {"label_en": en, "label_ar": ar, "provenance": PROVENANCE[h]}
                           for h, (en, ar) in HEAD_LABELS.items()}},
         }
@@ -213,7 +222,9 @@ class ClaimsService:
             keys.append("no_history")
         if service_date >= EFFECTIVE and any(c.sbs_code is None for c in contexts):
             keys.append("sbs_unknown")
-        if self.model is not None and any(p.startswith("synthetic") for p in PROVENANCE.values()):
+        if self.model is not None and not self.show_risk:
+            keys.append("risk_hidden")
+        elif self.model is not None and any(p.startswith("synthetic") for p in PROVENANCE.values()):
             keys.append("synthetic_model")
         return [{"key": k, "text_en": NOTES[k][0], "text_ar": NOTES[k][1]} for k in keys]
 
@@ -254,7 +265,8 @@ class ClaimsService:
             cut = [d for d in mine if d.outcome != "approved"]
             if state == "cut" and not cut:
                 continue
-            rows.append({"claim_ref": c.claim_ref, "payer": c.payer, "encounter_type": c.encounter_type,
+            rows.append({"claim_ref": c.claim_ref, "payer": c.payer, "payer_ar": arabic_name(c.payer),
+                         "encounter_type": c.encounter_type,
                          "service_date": c.service_date, "submitted_on": c.submitted_on if mine else None,
                          "items": len(billed.get(c.id, [])), "billed": round(sum(billed.get(c.id, [])), 2),
                          "state": "draft" if not mine else "cut" if cut else "answered",
@@ -268,7 +280,8 @@ class ClaimsService:
             case = tools.get_case(claim_ref)
         except LookupError as exc:
             raise NotFound(claim_ref) from exc
-        return {"claim_ref": case.claim_ref, "payer": case.payer, "encounter_type": case.encounter_type,
+        return {"claim_ref": case.claim_ref, "payer": case.payer, "payer_ar": arabic_name(case.payer),
+                "encounter_type": case.encounter_type,
                 "department": case.department, "service_date": case.service_date, "submitted_on": case.submitted_on,
                 "diagnoses": case.diagnoses, "pa_refs": case.pa_refs,
                 "items": [{"seq": i.seq, "service_code": i.service_code, "service_name": i.service_name,

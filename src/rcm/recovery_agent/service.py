@@ -25,6 +25,8 @@ from rcm.admin import branches
 from rcm.db.models import AuditLog
 from rcm.db.world_models import Claim, ClaimDecision, ClaimItem, RecoveryPackage
 from rcm.jsonutil import json_safe
+from rcm.localize.glossary import arabic_name
+from rcm.logging import get_logger
 from rcm.recovery_agent.agent import PlaybookAgent
 from rcm.recovery_agent.tools import Toolbox
 from rcm.recovery_agent.types import (
@@ -42,6 +44,8 @@ from rcm.recovery_agent.types import (
 )
 from rcm.recovery_agent.verify import supported
 from rcm.world.official import PAYER_REVIEW_DAYS
+
+log = get_logger("recovery")
 
 STATUS_DRAFT, STATUS_APPROVED, STATUS_SENT, STATUS_REJECTED, STATUS_SUPERSEDED = (
     "draft", "approved", "sent", "rejected", "superseded")
@@ -80,8 +84,11 @@ def stored(value):
 
 
 class RecoveryService:
-    def __init__(self, sessions: sessionmaker[Session], agent_factory: Callable = PlaybookAgent) -> None:
-        self.sessions, self.agent_factory = sessions, agent_factory
+    def __init__(self, sessions: sessionmaker[Session], agent_factory: Callable = PlaybookAgent,
+                 refiner: Callable | None = None) -> None:
+        """`agent_factory` makes the package while the person waits (the rule-only playbook agent in the API);
+        `refiner`, when a language model is available, refines it afterwards in the background (`refine`)."""
+        self.sessions, self.agent_factory, self.refiner = sessions, agent_factory, refiner
 
     # ---- the agent -----------------------------------------------------------------------------------------------
     def prepare(self, tenant: str, claim_ref: str, user: str) -> dict:
@@ -104,6 +111,34 @@ class RecoveryService:
             db.add(AuditLog(tenant_id=tenant, user_id=user, action="recovery_prepared", object_type="claim", object_id=claim_ref))
             db.commit()
             return self._row(row)
+
+    def refine(self, tenant: str, claim_ref: str, package_id: int, user: str) -> bool:
+        """The model-assisted agent's package in place of the rule-made draft, if that draft is still untouched (not
+        reviewed, not superseded) when the model has finished; the rule-made one stays on any failure."""
+        if self.refiner is None:
+            return False
+        with self.sessions() as db:
+            row = db.get(RecoveryPackage, package_id)
+            if row is None or row.tenant_id != tenant or row.claim_ref != claim_ref or row.status != STATUS_DRAFT:
+                return False
+            history = self._history(db, tenant, self._claim(db, tenant, claim_ref))
+            round_ = row.round
+        try:
+            agent = self.refiner(self.sessions, tenant)
+            package = agent.prepare(f"CASE-{claim_ref}", claim_ref, round_, history)
+        except Exception as exc:  # the model is an extra: never lose the package over it
+            log.warning("recovery refine failed for a package: %s", type(exc).__name__)
+            return False
+        with self.sessions() as db:
+            row = db.get(RecoveryPackage, package_id)
+            if row is None or row.status != STATUS_DRAFT or row.reviewed_by:
+                return False  # reviewed or replaced while the model worked: the person's version wins
+            row.agent, row.body, row.sending = agent.name, stored(asdict(package)), bool(package.sending())
+            row.at_stake = round(sum(a.at_stake for a in package.actions), 2)
+            row.priority, row.deadline = package.priority, package.deadline
+            db.add(AuditLog(tenant_id=tenant, user_id=user, action="recovery_refined", object_type="claim", object_id=claim_ref))
+            db.commit()
+            return True
 
     def _claim(self, db: Session, tenant: str, claim_ref: str) -> Claim:
         claim = db.scalar(select(Claim).where(Claim.tenant_id == tenant, Claim.claim_ref == claim_ref))
@@ -261,7 +296,8 @@ class RecoveryService:
                     continue
                 decided = max(d.decided_on for _s, d in items)
                 waiting = latest_package is not None and latest_package.status == STATUS_SENT
-                rows.append({"claim_ref": c.claim_ref, "payer": c.payer, "service_date": c.service_date, "site_id": c.site_id,
+                rows.append({"claim_ref": c.claim_ref, "payer": c.payer, "payer_ar": arabic_name(c.payer),
+                             "service_date": c.service_date, "site_id": c.site_id,
                              "denied_items": len(items),
                              "at_stake": round(sum(amounts.get((cid, seq), 0.0) - d.approved_amount for seq, d in items), 2),
                              "decided_on": decided,
@@ -289,8 +325,8 @@ class RecoveryService:
 
     def patterns(self, tenant: str, min_total: float = 0.0, sites: frozenset[int] | None = None) -> list[dict]:
         totals = Toolbox(self.sessions, tenant).denial_patterns(sites)
-        return sorted(({"payer": p, "reason_code": c, "at_stake": round(v, 2)} for (p, c), v in totals.items() if v >= min_total),
-                      key=lambda r: -r["at_stake"])
+        return sorted(({"payer": p, "payer_ar": arabic_name(p), "reason_code": c, "at_stake": round(v, 2)}
+                       for (p, c), v in totals.items() if v >= min_total), key=lambda r: -r["at_stake"])
 
     def summary(self, tenant: str, sites: frozenset[int] | None = None) -> dict:
         with self.sessions() as db:
@@ -321,7 +357,8 @@ class RecoveryService:
         body = row.body or {}
         return json_safe({
             "id": row.id, "claim_ref": row.claim_ref, "round": row.round, "status": row.status, "agent": row.agent,
-            "payer": row.payer, "at_stake": row.at_stake, "priority": row.priority, "deadline": row.deadline,
+            "payer": row.payer, "payer_ar": arabic_name(row.payer), "at_stake": row.at_stake, "priority": row.priority,
+            "deadline": row.deadline,
             "sending": row.sending, "created_at": row.created_at, "reviewed_by": row.reviewed_by, "sent_on": row.sent_on,
             "actions": [{k: a.get(k, "") if k == "note_ar" else a[k]
                          for k in ("item_seq", "action", "route", "reason_code", "note", "note_ar", "confidence", "at_stake")}

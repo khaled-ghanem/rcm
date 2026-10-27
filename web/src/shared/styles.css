@@ -538,6 +538,10 @@ textarea.letter { width: 100%; font: inherit; line-height: 1.6; padding: var(--s
 .sev-info { background: var(--grey-bg); color: var(--grey); }
 .check-verdict { font-size: 1.05rem; white-space: normal; margin: 0 0 var(--s-2); }
 .fix-list { padding-inline-start: var(--s-5); display: flex; flex-direction: column; gap: var(--s-3); }
+/* the package's NPHIES action sheet: numbered steps, each with the fields to key */
+.sheet-steps { padding-inline-start: var(--s-5); display: flex; flex-direction: column; gap: var(--s-3); margin: 0; }
+.sheet-step > strong { display: block; margin-block-end: var(--s-1); }
+.sheet-step .plain li { overflow-wrap: anywhere; }
 ul.plain, .notes { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--s-1); }
 .notes li { display: flex; gap: var(--s-2); align-items: flex-start; color: var(--muted); }
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--s-3) var(--s-4); margin-bottom: var(--s-4); }

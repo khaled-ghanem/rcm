@@ -63,3 +63,9 @@ def test_every_problem_has_both_languages():
     problems = scrub([every])
     assert len(problems) == 10
     assert all(p.text and p.text_ar and p.text != p.text_ar for p in problems)
+
+
+def test_the_fix_names_the_missing_documents_in_both_languages():
+    p = scrub([ctx(required_docs=["lab_result", "treatment_plan"], required_docs_missing=1, missing_docs=["treatment_plan"])])[0]
+    assert p.code == "SE-1-6" and p.text.endswith("requires: treatment plan.") and p.text_ar.endswith("العقد: خطة العلاج.")
+    assert "laboratory" not in p.text and "التحاليل" not in p.text_ar  # attached already: not asked for again

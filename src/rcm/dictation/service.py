@@ -161,7 +161,8 @@ class DictationService:
                 self._fail(encounter_id, "processing failed")
                 raise
             return self._fail(encounter_id, "processing failed")
-        first = [d["suggestions"][0] for d in codes["diagnoses"] if d["suggestions"]]
+        # a condition from the history is coded but is not the working diagnosis the gap asks for
+        first = [d["suggestions"][0] for d in codes["diagnoses"] if d["suggestions"] and d.get("source") != "history"]
         with self.sessions() as db:
             row = db.get(ClinicalDictationEncounter, encounter_id)
             assert row is not None

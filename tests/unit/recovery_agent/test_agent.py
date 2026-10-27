@@ -173,3 +173,66 @@ def test_every_note_and_task_is_bilingual(agent_world, agent_sessions, tenant):
         for t in package.tasks:
             assert arabic.search(t.get("text_ar", "")), t
     assert len(seen) >= 4, seen
+
+
+def test_the_arabic_letter_is_arabic_and_the_verifier_keeps_every_line(agent_world, agent_sessions, tenant):
+    """The payer's Arabic name and Arabic evidence lines (quoted record text stays as written), and no line of either
+    letter removed by the verifier."""
+    from rcm.localize.glossary import arabic_name
+
+    agent = PlaybookAgent(agent_sessions, tenant)
+    tools = Toolbox(agent_sessions, tenant)
+    latin_head = re.compile(r"^\[\d+\] [A-Za-z]")
+    letters = 0
+    for case in agent_world.cases[:150]:
+        package = agent.prepare(case["case_id"], case["claim_ref"], 1, [])
+        assert not [t for t in package.tasks if "removed" in t["text"]], package.tasks
+        if not package.letter_ar:
+            continue
+        letters += 1
+        lines = package.letter_ar.split("الأدلة:")[1].strip().splitlines()
+        assert lines and not [x for x in lines if latin_head.match(x)], lines
+        payer = tools.get_case(case["claim_ref"]).payer
+        if arabic_name(payer):  # the English name may only remain inside references such as SYN-BUPA-2025
+            assert arabic_name(payer) in package.letter_ar.splitlines()[0]
+            assert not re.search(rf"(?<![-\w]){re.escape(payer)}(?![-\w])", package.letter_ar)
+    assert letters >= 20
+
+
+def test_a_reason_read_from_the_payers_words_is_quoted_not_stated_as_the_payers_code():
+    from rcm.recovery_agent.drafting import _reason
+    from rcm.recovery_agent.intake import DeniedItem
+
+    item = object()
+    assert _reason(DeniedItem(item, "MN-1-1", "payer", 10.0, "", None)) == ("MN-1-1", "MN-1-1")
+    en, ar = _reason(DeniedItem(item, "MN-1-1", "remark", 10.0, "not justified", None))
+    assert "MN-1-1" not in en + ar and '"not justified"' in en and "«not justified»" in ar
+    assert _reason(DeniedItem(item, None, "none", 10.0, "", None)) == ("no reason code", "دون رمز سبب")
+
+
+def test_the_action_sheet_says_what_to_key_in_nphies_from_the_package_only(agent_world, agent_sessions, tenant):
+    """A new claim related to the original as "prior" (with the approval in preAuthRef), a Communication for an
+    information request, and the letter only where NPHIES does not reach; nothing on it the package does not hold."""
+    agent = PlaybookAgent(agent_sessions, tenant)
+    arabic = re.compile("[؀-ۿ]")
+    seen = set()
+    for case in agent_world.cases[:250]:
+        package = agent.prepare(case["case_id"], case["claim_ref"], 1, [])
+        if not package.sending():
+            assert package.sheet == []
+            continue
+        assert package.sheet, package.actions
+        for step in package.sheet:
+            seen.add(step["kind"])
+            assert step["title_en"] and arabic.search(step["title_ar"])
+            assert all(line["en"] and arabic.search(line["ar"]) for line in step["lines"])
+            text = " ".join(line["en"] for line in step["lines"])
+            assert set(re.findall(r"DOC-[\w-]+", text)) <= set(package.attachments)
+            assert set(step["items"]) <= {a.item_seq for a in package.sending()}
+            if step["kind"] == "resubmission":
+                assert f"claim {case['claim_ref']}, relationship \"prior\"" in text
+                for ref in package.corrections.get("pa_refs", []):
+                    assert f"Claim.insurance.preAuthRef: add {ref}" in text or ref in text
+            if step["kind"] == "communication":
+                assert "CommunicationRequest" in text and "Communication.payload" in text
+    assert {"resubmission", "communication", "dispute"} <= seen, seen

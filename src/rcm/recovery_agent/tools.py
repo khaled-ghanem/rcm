@@ -160,7 +160,7 @@ class Toolbox:
             out = [Evidence(ev.pa_id(r.pa_ref, r.service_code), "approval",
                             f"Approval {r.pa_ref} for {r.service_code}: {r.approved_qty:g} of {r.requested_qty:g} approved on "
                             f"{r.decided_on}, valid until {r.valid_until}.",
-                            {"pa_ref": r.pa_ref, "status": r.status, "approved_qty": r.approved_qty,
+                            {"pa_ref": r.pa_ref, "service_code": r.service_code, "status": r.status, "approved_qty": r.approved_qty,
                              "requested_qty": r.requested_qty, "decided_on": r.decided_on, "valid_until": r.valid_until,
                              "valid_on_date": r.decided_on <= on <= r.valid_until, "before_date": r.decided_on <= on})
                    for r in rows]
@@ -202,7 +202,8 @@ class Toolbox:
                 ev.price_id(contract.reference, row.service_code, row.effective_from), "price",
                 f"Contract {contract.reference}: {row.service_code} is priced SAR {row.price:.2f} from {row.effective_from}"
                 + (f" to {row.effective_to}." if row.effective_to else "."),
-                {"contract": contract.reference, "price": row.price, "effective_from": row.effective_from,
+                {"contract": contract.reference, "service_code": row.service_code, "price": row.price,
+                 "effective_from": row.effective_from,
                  "effective_to": row.effective_to, "contract_start": contract.effective_from})
         self._log("contract_price", [out.id] if out else [])
         return out
@@ -237,7 +238,8 @@ class Toolbox:
             row = db.scalar(select(PayerSetting).where(PayerSetting.tenant_id == self.tenant, PayerSetting.payer == payer))
             value = None if row is None else (row.settings or {}).get(key)
         out = None if value is None else Evidence(ev.payer_setting_id(payer, key), "setting",
-                                                   f"{payer} {key.replace('_', ' ')}: {value}.", {"value": value})
+                                                   f"{payer} {key.replace('_', ' ')}: {value}.",
+                                                   {"value": value, "payer": payer, "key": key})
         self._log("payer_setting", [out.id] if out else [])
         return out
 
@@ -346,8 +348,8 @@ class Toolbox:
                         f"Claim {claim.claim_ref} item {item.seq}: {item.service_code} {item.service_name or ''} on "
                         f"{claim.service_date}, billed SAR {item.amount:.2f} (unit SAR {item.unit_price:.2f}), {outcome}"
                         f"{f' SAR {paid:.2f}' if decision else ''}.",
-                        {"claim_ref": claim.claim_ref, "seq": item.seq, "service_date": claim.service_date,
-                         "unit_price": item.unit_price, "amount": item.amount, "outcome": outcome, "paid": paid,
+                        {"claim_ref": claim.claim_ref, "seq": item.seq, "service_code": item.service_code,
+                         "service_date": claim.service_date, "unit_price": item.unit_price, "amount": item.amount, "outcome": outcome, "paid": paid,
                          "department": claim.department})
 
     # ---- documents -------------------------------------------------------------------------------------------------
@@ -380,7 +382,8 @@ class Toolbox:
                 or_(RegulationSection.tenant_id.is_(None), RegulationSection.tenant_id == self.tenant),
                 RegulationSection.source == source, RegulationSection.ref == ref))
             out = None if row is None else Evidence(ev.reg_id(row.source, row.ref), "regulation", f"{row.title}: {row.text}",
-                                                     {"title": row.title, "text": row.text, "text_ar": row.text_ar, "url": row.url})
+                                                     {"source": row.source, "ref": row.ref, "title": row.title,
+                                                      "text": row.text, "text_ar": row.text_ar, "url": row.url})
         self._log("regulation", [out.id] if out else [])
         return out
 
@@ -389,7 +392,8 @@ class Toolbox:
             rows = db.scalars(select(RegulationSection).where(
                 or_(RegulationSection.tenant_id.is_(None), RegulationSection.tenant_id == self.tenant))).all()
             found = [Evidence(ev.reg_id(r.source, r.ref), "regulation", f"{r.title}: {r.text}",
-                              {"title": r.title, "text": r.text, "text_ar": r.text_ar}) for r in rows]
+                              {"source": r.source, "ref": r.ref, "title": r.title, "text": r.text, "text_ar": r.text_ar})
+                     for r in rows]
         out = _rank(found, query, lambda e: f"{e.data['title']} {e.data['text']} {e.data['text_ar'] or ''}")[:limit]
         self._log("search_regulations", [e.id for e in out])
         return out

@@ -69,6 +69,31 @@ describe("DictationPage", () => {
     expect(body.clinical_form.physical_examination).toBe("BP 160/95, SpO2 94%.");
   });
 
+  it("marks conditions from the history and warns under a low-confidence match", async () => {
+    const enc: Encounter = {
+      ...ENCOUNTER,
+      suggested_diagnoses: [...ENCOUNTER.suggested_diagnoses, { phrase: "Hypertension", confidence: "medium", source: "history", suggestions: [
+        { code: "I10", code_type: "ICD-10-AM", official_english_description: "Essential (primary) hypertension", confidence: "medium", score: 1, doctor_approved: false }] }],
+      suggested_procedures: [{ phrase: "Resting ECG", confidence: "low", suggestions: [
+        { code: "11712-00-00", code_type: "SBS", official_english_description: "Cardiovascular stress test", confidence: "low", score: 0.5, doctor_approved: false }] }],
+    };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/v1/dictation/process") return json(enc, 201);
+      if (url === "/v1/dictation/encounters/ENC-1") return json(enc);
+      if (url.startsWith("/v1/dictation/encounters")) return json({ encounters: [] });
+      return json({ options: [] });
+    }));
+    mount();
+    await userEvent.type(screen.getByLabelText("Or type / paste the dictation"), "chest pain");
+    await userEvent.click(screen.getByRole("button", { name: "Write the form" }));
+    const dx = await screen.findByRole("region", { name: "Diagnoses (ICD-10-AM)" });
+    expect(within(dx).getByText("From the history:")).toBeInTheDocument();
+    expect(within(dx).getAllByText("Said:")).toHaveLength(1); // the working diagnosis
+    expect(within(dx).queryByTestId("codes-low")).toBeNull();
+    const px = screen.getByRole("region", { name: "Services and procedures (SBS)" });
+    expect(within(px).getByTestId("codes-low")).toHaveTextContent("Low confidence");
+  });
+
   it("on a CPU server the form is written in the background and the page waits for it", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let polls = 0;

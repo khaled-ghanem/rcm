@@ -59,7 +59,8 @@ from rcm.logging import configure_logging, get_logger
 from rcm.models.registry import Registry
 from rcm.models.service import ScoringService
 from rcm.outcomes.appeal import AppealService
-from rcm.recovery_agent.factory import agent_factory
+from rcm.recovery_agent.agent import PlaybookAgent
+from rcm.recovery_agent.factory import refiner_factory
 from rcm.recovery_agent.service import RecoveryService
 from rcm.rules.measure import RuleMeasurer
 from rcm.rules.store import RuleStore, seeds_from_yaml
@@ -118,7 +119,8 @@ def create_app(
     app.state.appeals = AppealService(app.state.advice.client)
     app.state.rule_store = RuleStore(app.state.sessions, seeds_from_yaml(_rules_path(settings)))
     app.state.rule_measurer = RuleMeasurer(settings.history_path, settings.data_dir / "cache")
-    app.state.recovery = RecoveryService(app.state.sessions, agent_factory(settings))
+    # the package comes from the rules while the person waits; a language model only refines it afterwards
+    app.state.recovery = RecoveryService(app.state.sessions, PlaybookAgent, refiner_factory(settings))
     app.state.claims = ClaimsService(app.state.sessions, settings.registry_dir, settings.hash_secret)
     app.state.store = configure_store(settings)  # S3 when a bucket is set (EC2), else data_dir
     app.state.dictation_limiter = RateLimiter(settings.dictation_per_minute, 60.0)

@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from rcm.claims.context import ItemContext
+from rcm.localize.glossary import document_name
 
 HIGH, MEDIUM, INFO = "high", "medium", "info"
 VALIDATION = "NPHIES-VALIDATION"  # rejected by NPHIES itself, before any payer reads the claim
@@ -77,9 +78,9 @@ def _problems(c: ItemContext) -> list[Problem]:
         add("CV-1-9", MEDIUM, "A paid consultation was within the free follow-up period: claim it only for a new "
             "condition, and document it.", "سبقت استشارة مدفوعة ضمن فترة المتابعة المجانية: لا تُفوتر إلا لحالة جديدة مع توثيقها.")
     if c.required_docs_missing:
-        docs = ", ".join(d.replace("_", " ") for d in c.required_docs)
-        add("SE-1-6", MEDIUM, f"Attach the documents the contract requires: {docs}.",
-            "أرفق المستندات التي يتطلبها العقد.")
+        missing = c.missing_docs or c.required_docs
+        add("SE-1-6", MEDIUM, f"Attach the documents the contract requires: {', '.join(document_name(d) for d in missing)}.",
+            f"أرفق المستندات التي يتطلبها العقد: {'، '.join(document_name(d, 'ar') for d in missing)}.")
     if c.sbs_status == "not_active":
         use = ", ".join(c.sbs_suggestions[:3])
         add(VALIDATION, HIGH, f"SBS code {c.sbs_code} is not active in SBS V3 (required for services from 1 January 2026): "

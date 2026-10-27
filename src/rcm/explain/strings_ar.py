@@ -40,7 +40,7 @@ NOT_ASSESSED_HEADLINE = "لم يتم التقييم: النموذج لم يرَ 
 NOT_ASSESSED_BULLET = "أي رقم هنا سيكون تخمينًا، لذلك لا يُعرض أي تقدير."
 NOT_ASSESSED_STEP = "اختر شركة التأمين والخدمة من القائمة، أو اربط الاسم باسم معروف، ثم أعد التقييم."
 BORDERLINE_HEADLINE = "حالة حدّية: قريبة من حد المراجعة."
-BORDERLINE_BULLET = "هذا البند قريب من حد المراجعة، لذلك قد يغيّر تعديل بسيط (مثل المبلغ) النتيجة في أي اتجاه."
+BORDERLINE_BULLET = "هذا البند قريب من حد المراجعة، فقد يميل التقدير إلى أي من الاتجاهين؛ تكفي مراجعة سريعة."
 BORDERLINE_STEP = "راجع هذا البند إذا سمح الوقت."
 GENERIC_NEXT_STEP = "راجع هذا البند قبل الإرسال."
 LOW_CONFIDENCE_CAVEAT = "البيانات السريرية ناقصة، لذلك هذا التقدير أقل موثوقية."
@@ -48,9 +48,11 @@ HISTORY_CAVEAT = "بعض حالات الرفض تعتمد على زيارات ا
 SHADOW_MESSAGE = "وضع التجربة: النصائح مخفية."
 FOOTER = "للاسترشاد فقط. القرار النهائي لشركة التأمين."
 PROBABILITY_BULLET = "احتمال الرفض أو الخصم المقدَّر: {pct}%."
-FACTOR_BULLET = "{label} {direction}."
-FACTOR_DETAIL_BULLET = "{label} ({detail}) {direction}."
-DIRECTION_TEXT = {"up": "ترفع احتمال الرفض", "down": "تخفض احتمال الرفض"}
+# A verb after the label cannot agree with both masculine and feminine labels ("القسم" / "شركة التأمين"), so the
+# direction is a noun phrase after a colon.
+FACTOR_BULLET = "{label}: {direction}."
+FACTOR_DETAIL_BULLET = "{label} ({detail}): {direction}."
+DIRECTION_TEXT = {"up": "عامل يرفع احتمال الرفض", "down": "عامل يخفض احتمال الرفض"}
 CATEGORY_NEXT_STEPS = {
     "investigations": "وثّق السبب الطبي (الأعراض أو الحالة) لهذا الفحص.",
     "pharmacy": "تأكد أن الكمية والمدة تتناسب مع الحاجة الموثقة وحدود الوثيقة.",

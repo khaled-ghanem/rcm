@@ -419,6 +419,16 @@ export interface BatchSummary {
     caught_rejected: number;
     caught_share: number;
   };
+  /** A synthetic tenant: the model's real hold-out instead of a comparison with random answers. */
+  measured?: Measured | null;
+}
+
+/** The model's hold-out at its alert policy (rcm/models/measured.py). */
+export interface Measured {
+  lines: number;
+  precision: number;
+  recall: number;
+  alert_share: number;
 }
 
 export type LinesView = "needs_action" | "not_assessed" | "all";

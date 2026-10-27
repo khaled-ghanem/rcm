@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, vi } from "vitest";
@@ -26,6 +26,10 @@ const DETAIL = {
     letter_en: "Dear claims team,\nApproval PA-1 [1] covers item 2.", letter_ar: "السادة فريق المطالبات،\nالموافقة PA-1 [1] تغطي البند 2.",
     citations: ["pa:PA-1#P09"], evidence: [{ id: "pa:PA-1#P09", kind: "approval", summary: "Approval PA-1 for P09, valid to 2026-04-30." }],
     attachments: [], corrections: { pa_refs: ["PA-1"] }, usage: { tool_calls: 12, llm_calls: 0 },
+    sheet: [{ kind: "resubmission", title_en: "New claim in NPHIES, linked to the original", title_ar: "مطالبة جديدة في نفيس مرتبطة بالمطالبة الأصلية",
+      items: [2], lines: [
+        { en: "Claim.related: claim CLM-1, relationship \"prior\". The original claim is not edited.", ar: "Claim.related: المطالبة CLM-1 بعلاقة «prior»." },
+        { en: "Claim.insurance.preAuthRef: add PA-1.", ar: "Claim.insurance.preAuthRef: أضف PA-1." }] }],
   },
 };
 const CLAIM = {
@@ -92,6 +96,11 @@ describe("ClaimsPage", () => {
     expect(action).toHaveTextContent("Chance 90%");
     expect(within(drawer).getByTestId("pkg-tasks")).toHaveTextContent("Treating clinician");
     expect(within(drawer).getByTestId("pkg-letter")).toHaveTextContent("Correct the claim: add approval PA-1");
+    const sheet = within(drawer).getByTestId("pkg-sheet");
+    expect(sheet).toHaveTextContent("What to do in NPHIES");
+    expect(sheet).toHaveTextContent("New claim in NPHIES, linked to the original");
+    expect(sheet).toHaveTextContent('Claim.related: claim CLM-1, relationship "prior"');
+    expect(sheet).toHaveTextContent("Claim.insurance.preAuthRef: add PA-1.");
 
     const letter = within(drawer).getByRole("textbox", { name: /Letter to the payer \(English\)/ });
     await userEvent.type(letter, " Thank you.");
@@ -168,4 +177,74 @@ describe("ClaimsPage", () => {
     const put = fetchMock.mock.calls.find(([u, i]) => u === "/v1/codes/mappings/LAB-1" && i?.method === "PUT");
     expect(JSON.parse(String(put?.[1]?.body))).toEqual({ status: "confirmed", codes: ["73050-36-00", "73050-35-90"] });
   });
+
+  it("shows the rules' package at once and takes the model's refined version when it lands", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    let prepared = false;
+    let refined = false;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/v1/recovery/queue")) return json({ ...QUEUE, claims: [{ ...QUEUE.claims[0], package: prepared ? PACKAGE : null }] });
+      if (url === "/v1/recovery/claims/CLM-1/prepare") { prepared = true; return json({ ...PACKAGE, refining: true }, 201); }
+      if (url === "/v1/recovery/packages/7") {
+        return json(refined ? { ...DETAIL, agent: "hybrid-v1", body: { ...DETAIL.body, letter_en: "Refined letter [1]." } } : DETAIL);
+      }
+      return route(url, init);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      mount();
+      await user.click(within(await screen.findByTestId("agent-row")).getByRole("button", { name: "Open claim CLM-1" }));
+      const drawer = await screen.findByTestId("package-drawer");
+      await user.click(await within(drawer).findByRole("button", { name: "Prepare with the agent" }));
+      expect(await within(drawer).findByText(/A language model is refining/)).toBeInTheDocument();
+      const letter = within(drawer).getByRole("textbox", { name: /Letter to the payer \(English\)/ });
+      expect(letter).toHaveValue(DETAIL.body.letter_en); // the rules' letter, usable at once
+      refined = true;
+      await act(async () => { vi.advanceTimersByTime(6000); });
+      await waitFor(() => expect(within(drawer).queryByText(/A language model is refining/)).toBeNull());
+      expect(within(drawer).getByRole("textbox", { name: /Letter to the payer \(English\)/ })).toHaveValue("Refined letter [1].");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("names payers in Arabic in the Arabic queue, patterns and check", async () => {
+    window.localStorage.setItem("rcm.lang", "ar");
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/v1/recovery/queue")) return json({ ...QUEUE, claims: [{ ...QUEUE.claims[0], payer_ar: "بوبا العربية" }] });
+      if (url.startsWith("/v1/recovery/patterns")) {
+        return json({ patterns: [{ payer: "BUPA", payer_ar: "بوبا العربية", reason_code: "BE-1-4", at_stake: 5400 }] });
+      }
+      return route(url, init);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    mount();
+    const row = await screen.findByTestId("agent-row");
+    expect(row).toHaveTextContent("بوبا العربية");
+    expect(row).not.toHaveTextContent("BUPA");
+    expect(screen.getByTestId("agent-patterns")).toHaveTextContent("بوبا العربية");
+  });
+
+  it("shows no risk column while the risk model is synthetic, only the rules' problems and why", async () => {
+    const hidden = {
+      ...REPORT, payer_ar: "بوبا العربية",
+      model: { version: "v1", numbers_shown: false, heads: {} },
+      notes: [{ key: "risk_hidden", text_en: "Risk numbers are hidden until the model is trained on this organization's own answered claims.", text_ar: "أرقام المخاطر مخفية." }],
+    };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) =>
+      url === "/v1/claims/check" ? json(hidden) : route(url, init)));
+    mount("/claims?tab=check");
+    const form = await screen.findByTestId("check-form");
+    await userEvent.type(within(form).getByLabelText("Payer"), "Bupa");
+    await userEvent.type(within(form).getByLabelText("Code"), "LAB1");
+    await userEvent.type(within(form).getByLabelText("Unit price"), "120");
+    await userEvent.click(within(form).getByRole("button", { name: "Check this claim" }));
+    const items = await screen.findByTestId("check-items");
+    expect(within(items).queryByText("Risk")).toBeNull();
+    expect(within(items).getByText(/add PA-7/)).toBeInTheDocument();
+    expect(screen.getByTestId("check-kpis")).not.toHaveTextContent("Expected");
+    expect(screen.getByTestId("check-notes")).toHaveTextContent("Risk numbers are hidden");
+  });
 });
+

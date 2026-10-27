@@ -19,6 +19,7 @@ from rcm.api.security import ApiError, User, require_role
 from rcm.data.privacy import hash_identifier
 from rcm.db.models import RecoveryCase
 from rcm.jsonutil import json_safe
+from rcm.models.measured import measured_for
 from rcm.outcomes.appeal import AppealService
 from rcm.outcomes.intelligence import (
     MIN_LINES,
@@ -38,6 +39,7 @@ from rcm.outcomes.recovery import (
 )
 from rcm.outcomes.store import batch_files, combine
 from rcm.outcomes.words import WORDS, label
+from rcm.world.kb import is_sandbox
 
 MAX_PAGE_SIZE = 100
 MIN_TRACKED = 5  # closed cases a payer and reason need before our own appeal history is shown
@@ -119,6 +121,9 @@ def register_outcome_routes(
                 row["top_reason_label"] = label(lang, "reason_group", row["top_reason"])
         result["words"] = {"currency": WORDS[lang]["currency"]}
         result["scope"]["payers"] = payer_options(outcomes, lang)
+        if is_sandbox(db, user.tenant_id):  # synthetic answers say nothing about the model: its real hold-out does
+            result["backtest"] = None
+            result["measured"] = measured_for(request.app.state.service, user.tenant_id)
         return json_safe(result)
 
     @app.get("/v1/outcomes/lines")

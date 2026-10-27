@@ -97,6 +97,7 @@ QUERY_PHRASES: list[tuple[str, str]] = [
     (r"na", "sodium"), (r"k", "potassium"), (r"cl", "chloride"), (r"ca", "calcium"), (r"mg", "magnesium"),
     (r"ag", "antigen"), (r"ab", "antibody"),
     # specific phrases before the general synonyms they contain
+    (r"(?:12|15|18) leads?", "electrocardiography"),  # an ECG's electrodes; pacemakers have 1 to 3 leads
     (r"(?:renal |kidney )?dialysis", "hemodialysis dialysis"),
     (r"(?:iv|intravenous) (?:cannula|line)", "intravenous cannulation catheterization vein"),
     (r"lipid profile", "lipid profile total cholesterol triglycerides lipoprotein"),
@@ -120,6 +121,7 @@ LETTERED = re.compile(r"\b(hepatitis|vitamin|factor|type|group|blood group) ([a-
 TYPOS = {"lumber": "lumbar", "abdomenal": "abdominal", "abdomen": "abdominal", "cervial": "cervical",
          "thoracal": "thoracic", "hemoglobine": "hemoglobin", "colesterol": "cholesterol"}
 CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])")
+ECG_LEADS = re.compile(r"\b(?:\d{1,2} )?leads?\b")  # beside an ECG, "lead" is an electrode, never the metal
 NON_WORD = re.compile(r"[^a-z0-9]+")
 _COMPILED = [(re.compile(rf"\b(?:{pat})\b"), rep) for pat, rep in PHRASES]
 _QUERY_COMPILED = [(re.compile(rf"\b(?:{pat})\b"), rep) for pat, rep in QUERY_PHRASES]
@@ -156,6 +158,8 @@ def tokens(text: str, expand: bool = True, query: bool = False) -> list[str]:
     if expand and query:
         for rx, rep in _QUERY_COMPILED:
             text = rx.sub(rep, text)
+        if "electrocardiography" in text:
+            text = ECG_LEADS.sub(" ", text)
     text = LETTERED.sub(lambda m: f"{m.group(1)} {m.group(1).split()[-1]}{m.group(2)}", text)  # after "HCV" is read
     out = []
     for raw in text.split():
@@ -183,6 +187,9 @@ class Candidate:
     coverage: float  # share of the name's information (IDF) the code's text contains
     partial: bool = False  # the code's description is incomplete in the source extraction
     conflict: bool = False  # it was ranked down for contradicting the name (panel, specimen, setting, modality)
+    # none of the name's words is in the code's own description, only in what it includes: "Resting ECG" is listed
+    # under the cardiovascular stress test, yet a resting ECG alone is not a stress test
+    by_inclusion_only: bool = False
 
     def as_dict(self) -> dict:
         return {"code": self.code, "description": self.description, "block_title": self.block_title,
@@ -269,7 +276,8 @@ class SbsMatcher:
         best = sorted(scores, key=lambda i: (-scores[i], self.docs[i]["code"]))[:k]
         return [Candidate(self.docs[i]["code"], self.docs[i]["description"], self.docs[i]["block_title"],
                           self.docs[i]["chapter"], scores[i], self._coverage(scoring, self.tf[i]),
-                          bool(self.docs[i].get("partial")), i in conflicts) for i in best]
+                          bool(self.docs[i].get("partial")), i in conflicts, not set(scoring) & self.described[i])
+                for i in best]
 
     def _coverage(self, query: list[str], doc: Counter) -> float:
         total = sum(self.idf.get(t, 0.0) for t in query) or 1.0
@@ -282,7 +290,7 @@ class SbsMatcher:
             return "none"
         top = candidates[0]
         margin = top.score / candidates[1].score if len(candidates) > 1 and candidates[1].score > 0 else 2.0
-        if top.coverage >= 0.85 and margin >= 1.2 and not top.partial and not top.conflict:
+        if top.coverage >= 0.85 and margin >= 1.2 and not (top.partial or top.conflict or top.by_inclusion_only):
             return "high"
         if top.coverage >= 0.6:
             return "medium"

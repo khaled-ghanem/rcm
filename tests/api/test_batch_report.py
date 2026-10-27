@@ -167,3 +167,15 @@ def test_summary_carries_the_suspect_list(client, token, done):
     s = client.get(f"/v1/batches/{done}/summary", headers=token("viewer")).json()
     assert isinstance(s["quality"]["suspect_checks"], list)
     assert "internal_account" in s["totals"]
+
+
+def test_a_synthetic_tenant_sees_the_models_real_hold_out_not_a_back_test_on_random_answers(client, token, done):
+    from rcm.db.world_models import ORIGIN_SYNTHETIC, PayerSetting
+
+    with client.app.state.sessions() as db:  # the tenant holds a synthetic world (as the demo's does)
+        db.add(PayerSetting(tenant_id="demo", payer="BUPA", settings={}, origin=ORIGIN_SYNTHETIC, updated_by="world"))
+        db.commit()
+    s = client.get(f"/v1/batches/{done}/summary", headers=token("viewer")).json()
+    assert s["actual"] is None and "measured" in s
+    if s["measured"] is not None:  # the test models record their hold-out like the production ones
+        assert set(s["measured"]) == {"lines", "precision", "recall", "alert_share"}

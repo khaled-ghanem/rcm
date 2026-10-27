@@ -5,7 +5,7 @@ import {
 } from "../../../shared/api/claims";
 import { errorMessage } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
-import { enumLabel, useT } from "../../../shared/i18n";
+import { enumLabel, useNameIn, useT } from "../../../shared/i18n";
 import { useFmt } from "../../../shared/i18n/format";
 import { Disclosure, ErrorBanner, Ltr, Spinner } from "../../../shared/components/Common";
 import { Icon } from "../../../shared/components/Icon";
@@ -20,6 +20,7 @@ const PAGE_SIZE = 25;
 export function RecoverPanel({ canEdit, canApprove = canEdit, reloadKey }: { canEdit: boolean; canApprove?: boolean; reloadKey: number }) {
   const { token } = useAuth();
   const t = useT();
+  const nameIn = useNameIn();
   const fmt = useFmt();
   const [queue, setQueue] = useState<QueuePage | null>(null);
   const [payers, setPayers] = useState<string[]>([]);
@@ -88,7 +89,7 @@ export function RecoverPanel({ canEdit, canApprove = canEdit, reloadKey }: { can
                   <thead><tr><th>{t("agent.col.payer")}</th><th>{t("agent.patterns.reason")}</th><th className="num">{t("agent.col.stake")}</th></tr></thead>
                   <tbody>
                     {patterns.map((p) => (
-                      <tr key={`${p.payer}|${p.reason_code}`}><td dir="auto">{p.payer}</td><td><Ltr>{p.reason_code}</Ltr></td><td className="num"><Ltr>{fmt.amount(p.at_stake)}</Ltr></td></tr>
+                      <tr key={`${p.payer}|${p.reason_code}`}><td dir="auto">{nameIn(p.payer, p.payer_ar)}</td><td><Ltr>{p.reason_code}</Ltr></td><td className="num"><Ltr>{fmt.amount(p.at_stake)}</Ltr></td></tr>
                     ))}
                   </tbody>
                 </table>
@@ -128,7 +129,7 @@ export function RecoverPanel({ canEdit, canApprove = canEdit, reloadKey }: { can
                   {rows.map((r) => (
                     <tr key={r.claim_ref} data-claim={r.claim_ref} data-testid="agent-row">
                       <td><Ltr>{r.claim_ref}</Ltr></td>
-                      <td dir="auto">{r.payer}</td>
+                      <td dir="auto">{nameIn(r.payer, r.payer_ar)}</td>
                       <td className="num"><Ltr>{fmt.num(r.denied_items)}</Ltr></td>
                       <td className="num"><Ltr>{fmt.amount(r.at_stake)}</Ltr></td>
                       <td className="num">{r.package ? <Ltr>{fmt.amount(r.package.priority)}</Ltr> : "-"}</td>

@@ -1,4 +1,5 @@
 /** Denial Intelligence and Denial Recovery: the payers' answers, analysed (see rcm/api/outcome_routes.py). */
+import type { Measured } from "./client";
 import { withBranch } from "./branchState";
 import { json, type Lang } from "./client";
 
@@ -108,7 +109,9 @@ export type Intelligence =
       hotspots: Opportunity[];
       by_reason: Opportunity[];
       hidden_segments: number;
-      backtest: Backtest;
+      /** null in a synthetic tenant, which gets `measured` instead (the model's real hold-out). */
+      backtest: Backtest | null;
+      measured?: Measured | null;
       /** Absent from servers before the drill-down (2026-10-23). */
       breakdowns?: Partial<Record<Dim, Breakdown>>;
     };

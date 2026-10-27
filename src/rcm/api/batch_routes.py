@@ -28,6 +28,8 @@ from rcm.batch.report import ARABIC_COLUMNS, FLAGGED_LIGHTS, LANGS, report_paths
 from rcm.batch.storage import fetch_file
 from rcm.db.models import Batch, WorklistMark
 from rcm.jsonutil import json_safe
+from rcm.models.measured import measured_for
+from rcm.world.kb import is_sandbox
 
 HISTORY_LIMIT = 20
 MAX_PAGE_SIZE = 200
@@ -168,6 +170,9 @@ def register_batch_routes(app: FastAPI, get_db: Callable, work_dir_of: Callable[
         summary_path, _ = existing(request, batch_id)
         summary = json.loads(summary_path.read_text(encoding="utf-8"))
         summary["filename"] = batch.filename
+        if is_sandbox(db, user.tenant_id):  # synthetic answers say nothing about the model: its real hold-out does
+            summary["actual"] = None
+            summary["measured"] = measured_for(request.app.state.service, user.tenant_id)
         return summary
 
     @app.get("/v1/batches/{batch_id}/lines")

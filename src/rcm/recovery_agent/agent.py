@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from rcm.recovery_agent.drafting import compose
 from rcm.recovery_agent.intake import DeniedItem, denied_items
 from rcm.recovery_agent.playbooks import Finding, Investigator
+from rcm.recovery_agent.sheet import action_sheet
 from rcm.recovery_agent.tools import CaseView, Evidence, Toolbox
 from rcm.recovery_agent.types import (
     ACTION_ACCEPT,
@@ -215,6 +216,7 @@ class PlaybookAgent:
             case_id=case_id, claim_ref=case.claim_ref, round=round_, actions=actions, attachments=attachments,
             corrections={"pa_refs": pa_refs} if pa_refs else {}, letter_en=letter.en, letter_ar=letter.ar,
             citations=letter.citations, tasks=tasks, priority=round(sum(a.expected_value for a in actions), 2),
+            sheet=action_sheet(case, entries),
             deadline=self._deadline(tools, case, decided), trace=list(tools.trace),
             usage={"tool_calls": sum(tools.calls.values()), "llm_calls": 0, "input_tokens": 0, "output_tokens": 0},
         )

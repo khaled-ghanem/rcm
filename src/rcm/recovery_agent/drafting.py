@@ -5,12 +5,15 @@ Sentences are templates filled only with values the tools returned (approval num
 clause numbers, coverage dates, quoted record text), so a letter can say nothing its evidence does not. Totals over
 several items, day counts computed by us and anything else that is not in an evidence record are left out on purpose.
 A language model may later rewrite the prose for tone; the verifier then checks it against the same evidence.
+The Arabic letter is Arabic throughout: the payer's Arabic name when the glossary has it, and its evidence list written
+from the same values as the English one (quoted record and contract text stays as written).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from rcm.localize.glossary import arabic_name, document_name
 from rcm.recovery_agent.intake import DeniedItem
 from rcm.recovery_agent.playbooks import Finding
 from rcm.recovery_agent.tools import CaseView, Evidence
@@ -35,6 +38,10 @@ REQUESTS = {
                        "Settlement Center.", "لم نصل إلى اتفاق بشأن هذا البند ونطلب إحالته إلى مركز الصلح والتسويات."),
 }
 QUOTE_CHARS = 300
+SOURCES_AR = {"CHI-EXEC": "اللائحة التنفيذية لنظام الضمان الصحي التعاوني", "NPHIES-IG": "دليل تطبيق منصة نفيس",
+              "NPHIES-REASONS": "رموز أسباب الرفض في منصة نفيس", "CHI-PA": "قائمة الموافقات المسبقة لمجلس الضمان الصحي"}
+SETTINGS_AR = {"resubmission_window_days": "مدة إعادة التقديم بالأيام", "pa_threshold_sar": "حد الموافقة المسبقة بالريال"}
+OUTCOMES_AR = {"approved": "صُرف", "partial": "صُرف جزئياً", "denied": "رُفض", "pending": "لم يُبت فيه بعد"}
 
 
 @dataclass
@@ -72,6 +79,57 @@ def _kind(f: Finding, kind: str) -> list[Evidence]:
     return [e for e in f.evidence if e.kind == kind]
 
 
+def _reason(denied: DeniedItem) -> tuple[str, str]:
+    """The denial's reason as the payer gave it: its code, else its own words. A code we read from the wording is ours,
+    not the payer's, so the letter quotes the wording instead (and the verifier finds every token of it)."""
+    if denied.code and denied.code_source == "payer":
+        return denied.code, denied.code
+    if denied.remark:
+        quoted = _quote(denied.remark)
+        return f"payer's remark: \"{quoted}\"", f"ملاحظة شركة التأمين: «{quoted}»"
+    return "no reason code", "دون رمز سبب"
+
+
+def payer_ar(payer: str) -> str:
+    return arabic_name(payer) or payer
+
+
+def summary_ar(e: Evidence, case: CaseView) -> str:
+    """An evidence line in Arabic, from the same values as the English one; the English line when a value is missing."""
+    d = e.data
+    try:
+        if e.kind == "claim":
+            refs = "، ".join(d["pa_refs"]) or "لا توجد"
+            return (f"المطالبة {case.claim_ref}: الخدمة بتاريخ {d['service_date']}، ورُفعت بتاريخ {d['submitted_on']}، "
+                    f"ومراجع الموافقات: {refs}.")
+        if e.kind == "approval":
+            return (f"الموافقة {d['pa_ref']} للخدمة {d['service_code']}: اعتُمد {d['approved_qty']:g} من "
+                    f"{d['requested_qty']:g} بتاريخ {d['decided_on']}، وصالحة حتى {d['valid_until']}.")
+        if e.kind == "price":
+            until = f" حتى {d['effective_to']}" if d["effective_to"] else ""
+            return f"العقد {d['contract']}: سعر {d['service_code']} هو {d['price']:.2f} ريال من {d['effective_from']}{until}."
+        if e.kind == "clause":
+            return f"البند {d['ref']} من العقد {d['contract']}: {d['text_ar'] or d['text_en']}"
+        if e.kind == "setting":
+            return f"{payer_ar(d['payer'])}، {SETTINGS_AR.get(d['key'], d['key'].replace('_', ' '))}: {d['value']}."
+        if e.kind == "policy":
+            return (f"تغطية المستفيد لدى {payer_ar(case.payer)} من {d['start']} إلى {d['end']} "
+                    f"(الفئة {d['class'] or 'غير محددة'}).")
+        if e.kind == "item":
+            paid = f" {d['paid']:.2f} ريال" if d["outcome"] in ("approved", "partial") else ""
+            return (f"المطالبة {d['claim_ref']} البند {d['seq']}: {d['service_code']} بتاريخ {d['service_date']}، المبلغ "
+                    f"المفوتر {d['amount']:.2f} ريال (سعر الوحدة {d['unit_price']:.2f} ريال)، "
+                    f"{OUTCOMES_AR.get(d['outcome'], d['outcome'])}{paid}.")
+        if e.kind == "document":
+            name = f"{document_name(d['doc_type'], 'ar')} {d['doc_ref']}"
+            return f"{name}، القسم {d['section']}: «{_quote(d['text'])}»" if d.get("section") else f"{name}."
+        if e.kind == "regulation":
+            return f"{SOURCES_AR.get(d['source'], d['source'])}، {d['ref']}: {d['text_ar'] or d['text']}"
+    except (KeyError, TypeError, ValueError):
+        pass
+    return e.summary
+
+
 def compose(case: CaseView, entries: list[tuple[DeniedItem, Finding]], extra: list[Evidence] | None = None) -> Letter:
     """One letter for the claim: every sending item with its statements, then attachments and the evidence list."""
     sending = [(d, f) for d, f in entries if f.action in (ACTION_APPEAL, ACTION_ASK_REASON)]
@@ -81,14 +139,14 @@ def compose(case: CaseView, entries: list[tuple[DeniedItem, Finding]], extra: li
     routes = sorted({f.route for _d, f in sending if f.route})
     en = [f"Claim {case.claim_ref}, {case.payer}. Service date {case.service_date}.",
           "; ".join(ROUTE_TITLES[r][0] for r in routes) + "." if routes else "Request for the reason of a denial.", ""]
-    ar = [f"المطالبة {case.claim_ref}، {case.payer}. تاريخ الخدمة {case.service_date}.",
+    ar = [f"المطالبة {case.claim_ref}، {payer_ar(case.payer)}. تاريخ الخدمة {case.service_date}.",
           "؛ ".join(ROUTE_TITLES[r][1] for r in routes) + "." if routes else "طلب بيان سبب الرفض.", ""]
     for denied, finding in sending:
         item = denied.item
-        reason = denied.code or "no reason code"
-        en.append(f"Item {item.seq}: {item.service_code} {item.service_name}, SAR {denied.at_stake:.2f} denied ({reason}).")
+        reason_en, reason_ar = _reason(denied)
+        en.append(f"Item {item.seq}: {item.service_code} {item.service_name}, SAR {denied.at_stake:.2f} denied ({reason_en}).")
         ar.append(f"البند {item.seq}: {item.service_code} {item.service_name}، المبلغ المرفوض {denied.at_stake:.2f} ريال "
-                  f"({denied.code or 'دون رمز سبب'}).")
+                  f"({reason_ar}).")
         if finding.action == ACTION_ASK_REASON:
             rule = next((e for e in (extra or []) if e.id.endswith("#98")), None)
             en.append("The denial gives no usable reason. The insurer sends rejected claims with the reasons for rejection "
@@ -118,7 +176,7 @@ def compose(case: CaseView, entries: list[tuple[DeniedItem, Finding]], extra: li
         en.append("Attached: " + ", ".join(attachments) + ".")
         ar.append("المرفقات: " + "، ".join(attachments) + ".")
     en += ["", "Evidence:"] + [f"[{i}] {e.summary}" for i, e in enumerate(marks.order, start=1)]
-    ar += ["", "الأدلة:"] + [f"[{i}] {e.summary}" for i, e in enumerate(marks.order, start=1)]
+    ar += ["", "الأدلة:"] + [f"[{i}] {summary_ar(e, case)}" for i, e in enumerate(marks.order, start=1)]
     return Letter("\n".join(en).strip(), "\n".join(ar).strip(), [e.id for e in marks.order])
 
 
@@ -162,13 +220,13 @@ def _statements(case: CaseView, denied: DeniedItem, f: Finding, marks: _Marks) -
         for h in history:
             en.append(f"{case.payer} paid the same service at SAR {h.data['unit_price']:.2f} per unit on claim "
                       f"{h.data['claim_ref']} ({h.data['service_date']}) {marks(h)}.")
-            ar.append(f"وقد صرفت {case.payer} الخدمة نفسها بسعر {h.data['unit_price']:.2f} ريال للوحدة في المطالبة "
+            ar.append(f"وقد صرفت {payer_ar(case.payer)} الخدمة نفسها بسعر {h.data['unit_price']:.2f} ريال للوحدة في المطالبة "
                       f"{h.data['claim_ref']} بتاريخ {h.data['service_date']} {marks(h)}.")
     if "member_covered_on_service_date" in keys:
         policy = _kind(f, "policy")[0]
         en.append(f"The member's coverage with {case.payer} ran from {policy.data['start']} to {policy.data['end']} "
                   f"{marks(policy)}, which includes the service date {case.service_date}.")
-        ar.append(f"كانت تغطية المستفيد لدى {case.payer} سارية من {policy.data['start']} إلى {policy.data['end']} "
+        ar.append(f"كانت تغطية المستفيد لدى {payer_ar(case.payer)} سارية من {policy.data['start']} إلى {policy.data['end']} "
                   f"{marks(policy)}، وتشمل تاريخ الخدمة {case.service_date}.")
     if "submitted_within_window" in keys:
         sources = [e for e in f.evidence if e.kind in ("clause", "setting", "regulation")]
@@ -201,12 +259,13 @@ def _statements(case: CaseView, denied: DeniedItem, f: Finding, marks: _Marks) -
                       f"{schedule.data['contract']} {marks(*clauses)}، وتُعد بقية الخدمات منافع مغطاة.")
         for h in history:
             en.append(f"{case.payer} paid {item.service_code} on claim {h.data['claim_ref']} ({h.data['service_date']}) {marks(h)}.")
-            ar.append(f"وقد صرفت {case.payer} الخدمة {item.service_code} في المطالبة {h.data['claim_ref']} بتاريخ "
+            ar.append(f"وقد صرفت {payer_ar(case.payer)} الخدمة {item.service_code} في المطالبة {h.data['claim_ref']} بتاريخ "
                       f"{h.data['service_date']} {marks(h)}.")
     if "document_available" in keys:
         for doc in _kind(f, "document"):
-            en.append(f"The requested document {doc.data['doc_ref']} ({doc.data['doc_type'].replace('_', ' ')}) is attached {marks(doc)}.")
-            ar.append(f"المستند المطلوب {doc.data['doc_ref']} مرفق {marks(doc)}.")
+            en.append(f"The requested document {doc.data['doc_ref']} ({document_name(doc.data['doc_type'])}) is attached "
+                      f"{marks(doc)}.")
+            ar.append(f"المستند المطلوب {doc.data['doc_ref']} ({document_name(doc.data['doc_type'], 'ar')}) مرفق {marks(doc)}.")
     if "necessity_documented" in keys:
         for sec in _kind(f, "document"):
             quote = _quote(sec.data.get("quote") or sec.data["text"])

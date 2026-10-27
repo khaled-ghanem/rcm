@@ -1,14 +1,18 @@
 import type { CheckReport } from "../../../shared/api/claims";
-import { enumLabel, useLang, useT } from "../../../shared/i18n";
+import { enumLabel, useLang, useNameIn, useT } from "../../../shared/i18n";
 import { useFmt } from "../../../shared/i18n/format";
 import { Ltr } from "../../../shared/components/Common";
 import { Icon } from "../../../shared/components/Icon";
 
 const VERDICT_CLASS = { fix: "light-red", review: "light-yellow", ready: "light-green" } as const;
 
-/** The check of one claim: verdict, what to fix first, every item with its problems and risk, and what was not checked. */
+/**
+ * The check of one claim: verdict, what to fix first, every item with its problems (and its risk once the model has
+ * learned from the organization's own answers; until then no number is shown), and what was not checked.
+ */
 export function CheckReportView({ report }: { report: CheckReport }) {
   const t = useT();
+  const nameIn = useNameIn();
   const { lang } = useLang();
   const fmt = useFmt();
   const text = (x: { text_en: string; text_ar: string }) => (lang === "ar" ? x.text_ar : x.text_en);
@@ -16,6 +20,7 @@ export function CheckReportView({ report }: { report: CheckReport }) {
   const verdict = report.verdict === "fix"
     ? t("check.verdict.fix", { n: fmt.num(s.problems.high) })
     : report.verdict === "review" ? t("check.verdict.review", { n: fmt.num(s.problems.medium) }) : t("check.verdict.ready");
+  const showRisk = report.items.some((i) => i.risk);
   const headLabel = (head: string | null) => {
     const h = head ? report.model?.heads[head] : undefined;
     return h ? (lang === "ar" ? h.label_ar : h.label_en) : null;
@@ -27,7 +32,7 @@ export function CheckReportView({ report }: { report: CheckReport }) {
         {verdict}
       </p>
       <p className="muted small">
-        <Ltr>{report.claim_ref}</Ltr> · <span dir="auto">{report.payer}</span> · {t("check.asOf", { date: fmt.date(report.as_of) })}{" "}
+        <Ltr>{report.claim_ref}</Ltr> · <span dir="auto">{nameIn(report.payer, report.payer_ar)}</span> · {t("check.asOf", { date: fmt.date(report.as_of) })}{" "}
         {report.contract ? t("check.contract", { ref: report.contract }) : t("check.noContract")}
       </p>
       <ul className="kpis" data-testid="check-kpis">
@@ -59,7 +64,7 @@ export function CheckReportView({ report }: { report: CheckReport }) {
           <thead>
             <tr>
               <th>{t("check.col.item")}</th><th>{t("check.col.service")}</th><th className="num">{t("check.col.amount")}</th>
-              <th>{t("check.col.risk")}</th><th>{t("check.col.problems")}</th>
+              {showRisk && <th>{t("check.col.risk")}</th>}<th>{t("check.col.problems")}</th>
               {report.stored && report.items.some((i) => i.outcome) && <th>{t("check.col.outcome")}</th>}
             </tr>
           </thead>
@@ -69,14 +74,16 @@ export function CheckReportView({ report }: { report: CheckReport }) {
                 <td><Ltr>{item.seq}</Ltr></td>
                 <td><Ltr>{item.service_code}</Ltr> <span className="muted" dir="auto">{item.service_name}</span></td>
                 <td className="num"><Ltr>{fmt.amount(item.amount)}</Ltr></td>
-                <td>
-                  {item.risk ? (
-                    <>
-                      <Ltr>{fmt.pct(item.risk.p_cut)}</Ltr>
-                      {headLabel(item.risk.reason) && <span className="muted small"> · {t("check.riskReason", { head: headLabel(item.risk.reason) ?? "" })}</span>}
-                    </>
-                  ) : "-"}
-                </td>
+                {showRisk && (
+                  <td>
+                    {item.risk ? (
+                      <>
+                        <Ltr>{fmt.pct(item.risk.p_cut)}</Ltr>
+                        {headLabel(item.risk.reason) && <span className="muted small"> · {t("check.riskReason", { head: headLabel(item.risk.reason) ?? "" })}</span>}
+                      </>
+                    ) : "-"}
+                  </td>
+                )}
                 <td>
                   {item.problems.length === 0 ? <span className="muted">{t("check.noProblems")}</span> : (
                     <ul className="plain">

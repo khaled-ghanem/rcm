@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from rcm.data.name_mapping import normalize_key
 from rcm.db.models import NameTranslation
-from rcm.localize.glossary import GLOSSARY_AR
+from rcm.localize.glossary import arabic_name
 from rcm.logging import get_logger
 
 log = get_logger(__name__)
@@ -80,8 +80,8 @@ class NameLocalizer:
             for name, key in wanted.items():
                 if not key:
                     continue
-                if key in GLOSSARY_AR:
-                    result[name] = GLOSSARY_AR[key]
+                if (listed := arabic_name(name)) is not None:
+                    result[name] = listed
                 elif key in known:
                     result[name] = known[key]
                 elif _has_latin(name):

@@ -5,7 +5,7 @@ import {
 } from "../../../shared/api/claims";
 import { errorMessage } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
-import { enumLabel, useLang, useT } from "../../../shared/i18n";
+import { enumLabel, useLang, useNameIn, useT } from "../../../shared/i18n";
 import { useFmt } from "../../../shared/i18n/format";
 import { Disclosure, ErrorBanner, Ltr, Spinner } from "../../../shared/components/Common";
 import { DrawerShell } from "../DrawerShell";
@@ -36,6 +36,7 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
   const { token } = useAuth();
   const { lang } = useLang();
   const t = useT();
+  const nameIn = useNameIn();
   const fmt = useFmt();
   const [claim, setClaim] = useState<ClaimDetail | null>(null);
   const [pkg, setPkg] = useState<PackageDetail | null>(null);
@@ -47,6 +48,9 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
   const [sentOn, setSentOn] = useState(today());
   const [decidedOn, setDecidedOn] = useState(today());
   const [answers, setAnswers] = useState<Record<number, AnswerDraft>>({});
+  // the rules' package is shown at once; a language model may refine it in the background (docs/recovery_agent.md)
+  const [refining, setRefining] = useState(false);
+  const [refinedReady, setRefinedReady] = useState(false);
   const refRef = useRef(row.claim_ref);
   refRef.current = row.claim_ref;
 
@@ -92,7 +96,33 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
   const canPrepare = canEdit && (!pkg || pkg.status === "rejected" || draft || (pkg.status === "sent" && answeredRound) ||
     (pkg.status === "approved" && !pkg.sending));
 
-  const prepare = () => token && void act("prepare", () => preparePackage(token, row.claim_ref), (r) => (r as { id: number }).id);
+  const prepare = () => token && void act("prepare", () => preparePackage(token, row.claim_ref), (r) => {
+    const made = r as { id: number; refining?: boolean };
+    setRefining(Boolean(made.refining));
+    setRefinedReady(false);
+    return made.id;
+  });
+
+  // while the model refines the package, look every few seconds; take its version at once unless the person has
+  // started editing the letters (then offer it), and stop after a few minutes or once the package is reviewed
+  useEffect(() => {
+    if (!refining || !pkg || !token) return;
+    if (pkg.status !== "draft") { setRefining(false); return; }
+    const id = pkg.id;
+    const first = pkg.agent;
+    let tries = 0;
+    const timer = window.setInterval(() => {
+      tries += 1;
+      if (tries > 30) { setRefining(false); return; }
+      getPackage(token, id).then((p) => {
+        if (p.agent === first && p.status === "draft") return;
+        setRefining(false);
+        if (edited) setRefinedReady(true);
+        else void load(id);
+      }).catch(() => undefined);
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [refining, pkg, token, edited, load]);
   const approve = () => token && pkg && void act("approve", () => reviewPackage(token, pkg.id, "approve", {
     note: note.trim() || undefined,
     ...(letters.en !== pkg.body.letter_en ? { letter_en: letters.en } : {}),
@@ -120,7 +150,7 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
       head={<>
         {pkg ? <span className={`status-chip pkg-${pkg.status}`}>{enumLabel(t, "pkgStatus", pkg.status)}</span>
           : <span className="status-chip">{t("agent.status.new")}</span>}
-        <span className="muted small" dir="auto">{row.payer}</span>
+        <span className="muted small" dir="auto">{nameIn(row.payer, row.payer_ar)}</span>
       </>}
     >
       <h3 id="pkg-title" className="drawer-title">{t("pkg.title", { claim: row.claim_ref })}{pkg && <span className="muted small"> · {t("pkg.round", { round: pkg.round })}</span>}</h3>
@@ -131,6 +161,12 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
         {(row.deadline || row.payer_due) && <div><dt>{t("agent.col.deadline")}</dt><dd><RowDeadline row={row} /></dd></div>}
       </dl>
       <ErrorBanner message={error == null ? null : errorMessage(error, t)} />
+      {refining && <p className="muted small" role="status"><Icon name="clock" size={14} /> {t("pkg.refining")}</p>}
+      {refinedReady && pkg && (
+        <p className="small" role="status">{t("pkg.refinedReady")}{" "}
+          <button type="button" className="link-btn" onClick={() => { setRefinedReady(false); void load(pkg.id); }}>{t("pkg.refinedShow")}</button>
+        </p>
+      )}
       {busy === "prepare" && <Spinner label={t("pkg.preparing")} />}
 
       {!pkg && busy !== "prepare" && (
@@ -175,6 +211,23 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
                   <li key={i}><strong>{enumLabel(t, "owner", task.owner)}</strong>{task.item_seq != null && <span className="muted"> · {t("pkg.item", { seq: task.item_seq })}</span>}: <span dir="auto">{lang === "ar" ? task.text_ar || task.text : task.text}</span></li>
                 ))}
               </ul>
+            </section>
+          )}
+
+          {sending && (pkg.body.sheet?.length ?? 0) > 0 && (
+            <section className="drawer-section" aria-labelledby="pkg-sheet-h" data-testid="pkg-sheet">
+              <h4 id="pkg-sheet-h"><Icon name="review" />{t("pkg.sheet")}</h4>
+              <p className="muted small">{t("pkg.sheetHint")}</p>
+              <ol className="sheet-steps">
+                {pkg.body.sheet!.map((step) => (
+                  <li key={step.kind} className={`sheet-step sheet-${step.kind}`}>
+                    <strong>{lang === "ar" ? step.title_ar : step.title_en}</strong>
+                    <ul className="plain">
+                      {step.lines.map((line, i) => <li key={i} dir="auto">{lang === "ar" ? line.ar : line.en}</li>)}
+                    </ul>
+                  </li>
+                ))}
+              </ol>
             </section>
           )}
 

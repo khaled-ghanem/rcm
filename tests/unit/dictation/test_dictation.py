@@ -70,8 +70,12 @@ def test_the_model_fills_the_schema_and_without_one_nothing_is_written():
     out = structure(TRANSCRIPT, client)
     assert out["structured_by"] == "fake-qwen" and out["diagnoses"] == ["Unstable angina"]  # deduplicated, English only
     assert client.calls[0][2] is STRUCTURE_SCHEMA
+    assert out["clinical_form"]["physical_examination"] == "Vital signs: blood pressure 160/95 mmHg, pulse 108 beats/min."
     fallback = structure(TRANSCRIPT, FakeClient(LlmError("down")))
-    assert fallback["structured_by"] == "none" and all(v == NOT_DOCUMENTED for v in fallback["clinical_form"].values())
+    # without a model only what plain patterns read for sure is written: the dictated vital signs
+    assert fallback["structured_by"] == "none" and fallback["clinical_form"] == {
+        **{s: NOT_DOCUMENTED for s in SECTIONS},
+        "physical_examination": "Vital signs: blood pressure 160/95 mmHg, pulse 108 beats/min."}
     assert "unstable angina" in [t.lower() for t in fallback["terms"]]
     assert structure(TRANSCRIPT, None)["structured_by"] == "none"
 

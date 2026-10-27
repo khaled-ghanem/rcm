@@ -17,6 +17,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from rcm.localize.glossary import document_name
 from rcm.recovery_agent import reader
 from rcm.recovery_agent.intake import DeniedItem
 from rcm.recovery_agent.tools import CaseView, DocView, Evidence, Toolbox
@@ -41,8 +42,6 @@ HISTORY_MIN_PAID = 1  # payments of the same service by the same payer (other cl
 HISTORY_MIN_SHARE = 0.8  # ... that make up at least this share of its decisions on it (so a one-off mistake never counts)
 IMAGING = re.compile(r"\bMRI\b|\bCT\b|\bPET\b|X-?RAY|ULTRASOUND|\bUS\b|SCAN|MAMMO|DOPPLER")
 DOCS_FOR_CODE = {"SE-1-6": ("lab_result", "radiology_report"), "SE-1-8": ("treatment_plan",), "SE-1-2": ("clinical_note",)}
-DOC_NAMES_AR = {"lab_result": "نتيجة التحليل", "radiology_report": "تقرير الأشعة", "treatment_plan": "خطة العلاج",
-                "clinical_note": "التقرير الطبي"}
 
 
 @dataclass
@@ -403,12 +402,13 @@ class Investigator:
                            docs, attachments=[d.doc_ref for d in found], confidence=CONFIDENCE["documents"],
                            label="document on file" + (", not sent before" if unseen else ""),
                            note=f"The requested {', '.join(d.title.lower() for d in found)} is on file and is sent now.",
-                           note_ar=f"المستند المطلوب ({'، '.join(d.title for d in found)}) موجود في الملف ويُرسل الآن.")
-        kind = " or ".join(t.replace("_", " ") for t in wanted)
-        kind_ar = " أو ".join(DOC_NAMES_AR.get(t, t.replace("_", " ")) for t in wanted)
+                           note_ar=f"المستند المطلوب ({'، '.join(document_name(d.doc_type, 'ar') for d in found)}) موجود في "
+                                   "الملف ويُرسل الآن.")
+        kind = " or ".join(document_name(t) for t in wanted)
+        kind_ar = " أو ".join(document_name(t, "ar") for t in wanted)
         return Finding(ACTION_CLINICIAN, label="document missing",
                        note=f"No {kind} is on file; the treating clinician must provide it before anything is sent.",
-                       note_ar=f"لا يوجد {kind_ar} في الملف: يجب أن يقدمه الطبيب المعالج قبل إرسال أي شيء.",
+                       note_ar=f"لم يُعثر في الملف على {kind_ar}: يجب أن يقدّم الطبيب المعالج هذا المستند قبل إرسال أي شيء.",
                        tasks=[{"kind": "document", "owner": "clinician", "item_seq": denied.item.seq,
                                "text": f"Provide the {kind} for {denied.item.service_name} (only what was done and found).",
                                "text_ar": f"قدّم {kind_ar} للخدمة {denied.item.service_name} (بما تم فعلًا وما وُجد فقط)."}])

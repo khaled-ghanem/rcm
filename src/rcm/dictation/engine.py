@@ -7,6 +7,8 @@
    diagnoses and services the doctor named. Without a model nothing is written into the form: the English terms the
    doctor said (code-switched dictation keeps them in Latin script) are still matched to codes, and the form is left
    for the doctor (`structured_by` says which happened).
+   Either way `rcm.dictation.facts` adds what plain patterns read for sure: the dictated vital signs to the
+   examination, and the patient's known conditions (hypertension, diabetes...) as diagnoses to code (`conditions`).
 3. `rcm.dictation.form.verify_form` removes stock sentences and flags unsupported numbers and doses.
 4. `suggest_codes`: each diagnosis phrase against ICD-10-AM, each service against SBS V3 (`rcm.codes.search`).
 """
@@ -21,6 +23,7 @@ from pathlib import Path
 
 from rcm.advice.llm import LlmClient, LlmError
 from rcm.codes import search as code_search
+from rcm.dictation.facts import CONCEPT, known_conditions, with_vitals
 from rcm.dictation.form import DOSE, NON_LATIN, SECTIONS, blank_form, clean_section
 from rcm.logging import get_logger
 
@@ -30,7 +33,8 @@ STRUCTURE_SYSTEM = (
     "in formal medical English. Rules: (1) Use only facts the physician said. Never add a finding, test, result, dose, "
     "duration, history or diagnosis that was not said. (2) A section the physician did not talk about is exactly "
     "\"Not documented\". (3) Translate Arabic into English; keep drug names, doses, numbers and units exactly as said. "
-    "(4) `diagnoses`: each diagnosis the physician stated, as a standard English diagnosis term. Do not infer diagnoses. "
+    "(4) `diagnoses`: each diagnosis the physician stated, including the patient's known chronic conditions from the "
+    "history (for example hypertension, type 2 diabetes), as a standard English diagnosis term. Do not infer diagnoses. "
     "(5) `procedures`: each investigation, procedure or service ordered or done, as a standard English term. "
     "(6) Write English only; never another language."
 )
@@ -100,18 +104,27 @@ class Transcriber:
 
 
 def structure(transcript: str, client: LlmClient | None) -> dict:
-    """{clinical_form, diagnoses, procedures, structured_by}. Never invents: see the module docstring."""
+    """{clinical_form, diagnoses, conditions, procedures, structured_by}. Never invents: see the module docstring."""
+    out: dict | None = None
     if client is not None and transcript.strip():
         try:
             answer = json.loads(client.generate_json(STRUCTURE_SYSTEM, f"Physician dictation:\n{transcript}",
                                                      STRUCTURE_SCHEMA))
             form = {s: clean_section((answer.get("clinical_form") or {}).get(s)) for s in SECTIONS}
-            return {"clinical_form": form, "structured_by": getattr(client, "model", "model"),
-                    "diagnoses": _phrases(answer.get("diagnoses")), "procedures": _phrases(answer.get("procedures"))}
+            out = {"clinical_form": form, "structured_by": getattr(client, "model", "model"),
+                   "diagnoses": _phrases(answer.get("diagnoses")), "procedures": _phrases(answer.get("procedures"))}
         except (LlmError, json.JSONDecodeError, AttributeError, TypeError) as exc:
             log.warning("dictation structuring fell back: %s", type(exc).__name__)
-    return {"clinical_form": blank_form(), "structured_by": "none", "diagnoses": [], "procedures": [],
-            "terms": fallback_terms(transcript)}
+    if out is None:
+        out = {"clinical_form": blank_form(), "structured_by": "none", "diagnoses": [], "procedures": [],
+               "terms": fallback_terms(transcript)}
+    form = out["clinical_form"]
+    form["physical_examination"] = with_vitals(form["physical_examination"], transcript)
+    out["conditions"] = known_conditions(transcript, out["diagnoses"])
+    if "terms" in out:  # a term a condition already names ("type 2 diabetes") is coded once, as that condition
+        words = [w for c in out["conditions"] for w in CONCEPT[c]]
+        out["terms"] = [t for t in out["terms"] if not any(w in t.lower() for w in words)]
+    return out
 
 
 def fallback_terms(transcript: str) -> list[str]:
@@ -135,13 +148,16 @@ def _phrases(items) -> list[str]:
 
 
 def suggest_codes(structured: dict, icd_path: str | Path, k: int = 3) -> dict:
-    """{diagnoses: [{phrase, suggestions}], procedures: [...]}; codes only from the two catalogues."""
+    """{diagnoses: [{phrase, suggestions, source}], procedures: [...]}; codes only from the two catalogues. A known
+    condition read from the history comes with `source: "history"`: coded, but not the working diagnosis."""
     out: dict[str, list] = {"diagnoses": [], "procedures": []}
     have_icd = Path(icd_path).is_file()
-    for phrase in structured.get("diagnoses", []):
+    stated = [(p, "dictation") for p in structured.get("diagnoses", [])]
+    for phrase, source in stated + [(p, "history") for p in structured.get("conditions", [])]:
         if have_icd:
             found = code_search.suggest(phrase, "icd10am", icd_path, k)
-            out["diagnoses"].append({"phrase": phrase, "confidence": found["confidence"], "suggestions": found["suggestions"]})
+            out["diagnoses"].append({"phrase": phrase, "confidence": found["confidence"], "suggestions": found["suggestions"],
+                                     "source": source})
     for phrase in structured.get("procedures", []):
         found = code_search.suggest(phrase, "sbs", icd_path, k)
         out["procedures"].append({"phrase": phrase, "confidence": found["confidence"], "suggestions": found["suggestions"]})

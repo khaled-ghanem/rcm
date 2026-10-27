@@ -102,6 +102,12 @@ export const useLang = () => {
   return { lang, dir, setLang };
 };
 
+/** A name the server sends in both languages (`payer` + `payer_ar`): the Arabic one in Arabic when there is one. */
+export const useNameIn = () => {
+  const { lang } = useContext(LanguageContext);
+  return (name: string, arabic?: string | null): string => (lang === "ar" && arabic ? arabic : name);
+};
+
 /** Translate `${prefix}.${value}` when the dictionary knows it, else show the raw value ("-" when empty). */
 export function enumLabel(t: Translator, prefix: string, value?: string | null): string {
   if (!value) return "-";

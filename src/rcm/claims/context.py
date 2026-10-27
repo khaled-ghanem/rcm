@@ -59,6 +59,7 @@ class ItemContext:
     followup_within_window: bool
     required_docs: list[str] = field(default_factory=list)
     required_docs_missing: int = 0
+    missing_docs: list[str] = field(default_factory=list)  # the required document types not attached, named in the fix
     mn_rate: float | None = None  # this payer's medical-necessity cut rate of this service (history, smoothed)
     justified_in_attachments: bool = False
     justified_in_record: bool = False
@@ -70,7 +71,7 @@ class ItemContext:
 
     def as_row(self) -> dict:
         row = asdict(self)
-        for name in ("required_docs", "pa_available", "sbs_suggestions"):
+        for name in ("required_docs", "missing_docs", "pa_available", "sbs_suggestions"):
             row[name] = "|".join(getattr(self, name))
         return row
 
@@ -225,7 +226,8 @@ def _item_context(tools, case: CaseView, item: ItemView, as_of, history, thresho
         member_covered=None if policy is None else policy.data["start"] <= case.service_date <= policy.data["end"],
         excluded=None if exclusions is None else item.service_code in exclusions, not_covered_rate=nc_rate,
         duplicate_same_day=same_day, repeat_within_days=repeat, followup_within_window=followup,
-        required_docs=docs_needed, required_docs_missing=sum(d not in present for d in docs_needed), mn_rate=mn_rate,
+        required_docs=docs_needed, required_docs_missing=sum(d not in present for d in docs_needed),
+        missing_docs=[d for d in docs_needed if d not in present], mn_rate=mn_rate,
         justified_in_attachments=bool(reader.justifications(attached, services, item.seq)),
         justified_in_record=bool(reader.justifications(case.documents, services, item.seq)),
         pa_available=[] if linked else [a.data["pa_ref"] for a in unlinked],

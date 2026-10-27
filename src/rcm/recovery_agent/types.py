@@ -71,6 +71,7 @@ class Package:
     trace: list[dict] = field(default_factory=list)  # tool calls, for the audit trail
     usage: dict = field(default_factory=dict)  # {"tool_calls": n, "llm_calls": n, "input_tokens": n, "output_tokens": n}
     evidence: list[dict] = field(default_factory=list)  # [{id, kind, summary, data}] the statements and letters rest on
+    sheet: list[dict] = field(default_factory=list)  # what to do in NPHIES (or outside it) per route: sheet.action_sheet
 
     def sending(self) -> list[ItemAction]:
         return [a for a in self.actions if a.action in SENDING_ACTIONS]

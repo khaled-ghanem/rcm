@@ -148,3 +148,16 @@ def test_add_arabic_names_adds_twins_and_translates_factor_names_but_not_codes()
 def test_add_arabic_names_with_no_labels_changes_nothing_visible():
     out = add_arabic_names(scored_frame(), {})
     assert (out["payer_ar"] == "").all() and json.loads(out["factors_ar"].iloc[0])[0]["detail"] == "BUPA"
+
+
+def test_department_spellings_of_hospital_exports_have_arabic_names():
+    from rcm.localize.glossary import arabic_name, document_name
+
+    assert arabic_name("OBSTETRICS & GYNE") == arabic_name("ob & gyne") == "النساء والولادة"
+    assert arabic_name("UROLOGY CLINIC") == "المسالك البولية" and arabic_name("FAMILY MEDICINE DEPT") == "طب الأسرة"
+    assert arabic_name("JEDDAH ER - NU") == "الطوارئ (جدة)"  # the branch's city stays, in Arabic
+    assert arabic_name("JEDDAH ENDOCRAINOLOGY") == "الغدد الصماء (جدة)"  # spelled as it arrives
+    assert arabic_name("SAUDI ARABIAN COOPERATIVE") == "العربية السعودية للتأمين التعاوني"
+    assert arabic_name("RIYADH 2ND. FLOOR NS2") is None and arabic_name("CLINIC") is None and arabic_name("") is None
+    assert document_name("lab_result") == "laboratory results" and document_name("lab_result", "ar") == "نتائج التحاليل"
+    assert document_name("odd_paper", "ar") == "odd paper"  # unknown: the words, never an empty name

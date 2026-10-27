@@ -4,6 +4,7 @@ import { useT } from "../../../shared/i18n";
 import { useFmt } from "../../../shared/i18n/format";
 import { Ltr } from "../../../shared/components/Common";
 import { Icon, type IconName } from "../../../shared/components/Icon";
+import { MeasuredCard } from "../MeasuredCard";
 
 interface KpiProps {
   label: string;
@@ -197,6 +198,7 @@ export function FileNumbers({ summary }: { summary: BatchSummary }) {
         )}
       </ul>
       {actual && <ActualPanel summary={summary} />}
+      {!actual && summary.measured && <MeasuredCard m={summary.measured} />}
     </>
   );
 }

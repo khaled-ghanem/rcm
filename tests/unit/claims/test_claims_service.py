@@ -13,7 +13,7 @@ FLAT = ClaimsModel({h: 0.1 for h in HEADS}, "v-test")  # every head a 10% base r
 
 
 def test_stored_claim_with_an_unreferenced_approval(claims_world, claims_sessions, issues):
-    service = ClaimsService(claims_sessions, None, SECRET, model=FLAT)
+    service = ClaimsService(claims_sessions, None, SECRET, model=FLAT, show_risk=True)  # as once trained on real claims
     ref, seq = next(k for k, (m, _kn) in issues.items() if m == "pa_unlinked")
     claim = next(c for c in claims_world.claims if c.claim_ref == ref)
     report = service.check(EVAL_TENANT, ref)
@@ -119,3 +119,13 @@ def test_history_cache_follows_new_answers(real_sessions):
     ingest.ingest_claims(real_sessions, "h1", "u1", ingest.read_table(text.encode(), "c.csv"), SECRET)
     second = service.history(tools)
     assert second is not first and second.counts[("BUPA", "LAB1")] == [1, 1, 0]
+
+
+def test_a_synthetic_risk_model_shows_no_number_only_the_rules(claims_sessions, issues):
+    service = ClaimsService(claims_sessions, None, SECRET, model=FLAT)  # the default: the heads are synthetic
+    ref, seq = next(k for k, (m, _kn) in issues.items() if m == "pa_unlinked")
+    report = service.check(EVAL_TENANT, ref)
+    assert all(i["risk"] is None for i in report["items"]) and report["summary"]["expected_cut"] is None
+    assert report["model"]["numbers_shown"] is False and {n["key"] for n in report["notes"]} >= {"risk_hidden"}
+    item = next(i for i in report["items"] if i["seq"] == seq)
+    assert item["problems"][0]["code"] == "BE-1-4" and report["verdict"] == "fix"  # the rules still answer

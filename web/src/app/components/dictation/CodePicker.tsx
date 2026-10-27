@@ -54,7 +54,8 @@ export function CodePicker({ title, system, groups, picked, onToggle, withAmount
       {groups.length === 0 && <p className="muted small">{t("dict.codes.none")}</p>}
       {groups.map((g) => (
         <div key={g.phrase} className="code-group">
-          <p className="small"><span className="muted">{t("dict.codes.said")}</span> <bdi lang="en">{g.phrase}</bdi></p>
+          <p className="small"><span className="muted">{t(g.source === "history" ? "dict.codes.history" : "dict.codes.said")}</span> <bdi lang="en">{g.phrase}</bdi></p>
+          {g.confidence === "low" && g.suggestions.length > 0 && <p className="muted small" data-testid="codes-low">{t("dict.codes.lowNote")}</p>}
           <ul className="code-list">{g.suggestions.map((s) => row(s, `${g.phrase}|${s.code}`))}</ul>
         </div>
       ))}
