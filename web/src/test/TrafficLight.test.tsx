@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
-import { TrafficLight } from "../components/TrafficLight";
-import { LanguageProvider, DICTS } from "../i18n";
-import type { Light } from "../api/client";
+import { TrafficLight } from "../app/components/TrafficLight";
+import { LanguageProvider, DICTS } from "../shared/i18n";
+import type { Light } from "../shared/api/client";
 
 const LIGHTS: Light[] = ["green", "yellow", "red", "grey"];
 

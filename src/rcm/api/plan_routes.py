@@ -1,0 +1,169 @@
+"""What a customer bought and how it is priced (docs/access_model.md).
+
+| Method & path | Who | Notes |
+|---|---|---|
+| GET /v1/owner/pricing; PUT /v1/owner/pricing | owner | the price book: "from" prices per service per branch, discounts |
+| POST /v1/owner/pricing/quote | owner | {selection: {service: branches}, billing}: the smart price of a selection |
+| PUT /v1/owner/tenants/{id} | owner | {name?, kind?}: the organization's name and kind |
+| GET /v1/admin/subscription | admin, branch admin | each service: state, dates, branches bought and covered, seats, price |
+| PUT /v1/admin/subscription/{service}/sites | admin | {site_ids}: which branches the service covers (within what was bought) |
+| PUT /v1/admin/settings/recovery | admin | {four_eyes}: the preparer of a package may not approve it |
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Literal
+
+from fastapi import Depends, FastAPI, Request
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
+
+from rcm.admin import branches
+from rcm.api.owner_routes import Kind, require_owner
+from rcm.api.security import ApiError, User, require_manager, require_role
+from rcm.db.models import AuditLog, Site, Subscription, Tenant, UserAccount
+from rcm.jsonutil import json_safe
+from rcm.subscriptions import pricing, roles
+from rcm.subscriptions.access import clear_cache, tenant_access
+
+Service = Literal["recovery", "prior_auth", "claims", "documentation", "insights"]
+
+
+class QuoteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    selection: dict[str, int] = Field(min_length=1)
+    billing: Literal["monthly", "annual"] = "monthly"
+
+
+class TenantPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    kind: Kind | None = None
+
+
+class SitesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    site_ids: list[int] = Field(max_length=1000)
+
+
+class RecoverySettingsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    four_eyes: bool
+
+
+def four_eyes_on(db, tenant_id: str) -> bool:
+    tenant = db.get(Tenant, tenant_id)
+    return bool(((tenant.config_json or {}).get("recovery") or {}).get("four_eyes")) if tenant is not None else False
+
+
+def subscription_view(db, tenant_id: str) -> dict:
+    """What the organization bought, service by service, with the branches each covers now."""
+    access = tenant_access(db, tenant_id)
+    rows = {r.service: r for r in db.scalars(select(Subscription).where(Subscription.tenant_id == tenant_id))}
+    sites = db.scalars(select(Site).where(Site.tenant_id == tenant_id).order_by(Site.id)).all()
+    people = db.scalars(select(UserAccount).where(UserAccount.tenant_id == tenant_id, UserAccount.active.is_(True))).all()
+    services = []
+    for service, a in access.items():
+        row = rows.get(service)
+        covered = branches.covered(db, tenant_id, [service])
+        users = sum(1 for p in people if (mine := roles.services_of(p.role, p.service_roles, p.services)) is None
+                    or service in mine)
+        services.append(json_safe({
+            **a.as_dict(date.today()), "sites_limit": row.sites_limit if row else None, "site_ids": row.site_ids if row else None,
+            "covered": None if covered is None else sorted(covered), "people": users,
+            "monthly_price": row.monthly_price if row else None, "billing": row.billing if row else None}))
+    tenant = db.get(Tenant, tenant_id)
+    return {"services": services, "sites": [{"id": s.id, "name": s.name, "active": s.active} for s in sites],
+            "recovery": {"four_eyes": four_eyes_on(db, tenant_id)},
+            "kind": tenant.kind if tenant is not None else "hospital"}
+
+
+def register_plan_routes(app: FastAPI) -> None:
+    # ---- the owner: the price book, quotes, the organization itself ---------------------------------------------
+
+    @app.get("/v1/owner/pricing")
+    def get_pricing(request: Request, user: User = Depends(require_owner)):
+        with request.app.state.sessions() as db:
+            return pricing.load(db).as_dict()
+
+    @app.put("/v1/owner/pricing")
+    def put_pricing(body: dict, request: Request, user: User = Depends(require_owner)):
+        try:
+            book = pricing.PriceBook.from_dict(body)
+        except pricing.PricingError as exc:
+            raise ApiError(422, "invalid_pricing", str(exc)) from exc
+        with request.app.state.sessions() as db:
+            pricing.save(db, book, f"teriaq:{user.user_id}")
+            db.add(AuditLog(tenant_id=user.tenant_id, user_id=f"teriaq:{user.user_id}", action="pricing_set",
+                            object_type="pricing", object_id="book"))
+            db.commit()
+            return book.as_dict()
+
+    @app.post("/v1/owner/pricing/quote")
+    def quote(body: QuoteIn, request: Request, user: User = Depends(require_owner)):
+        with request.app.state.sessions() as db:
+            book = pricing.load(db)
+        try:
+            return pricing.quote(book, body.selection, body.billing)
+        except pricing.PricingError as exc:
+            raise ApiError(422, "invalid_pricing", str(exc)) from exc
+
+    @app.put("/v1/owner/tenants/{tenant_id}")
+    def change_tenant(tenant_id: str, body: TenantPatch, request: Request, user: User = Depends(require_owner)):
+        with request.app.state.sessions() as db:
+            tenant = db.get(Tenant, tenant_id)
+            if tenant is None:
+                raise ApiError(404, "not_found", "Organization not found")
+            if body.name is not None:
+                tenant.name = body.name.strip()
+            if body.kind is not None:
+                tenant.kind = body.kind
+            db.add(AuditLog(tenant_id=tenant_id, user_id=f"teriaq:{user.user_id}", action="tenant_changed",
+                            object_type="tenant", object_id=tenant_id))
+            db.commit()
+            return {"id": tenant.id, "name": tenant.name, "kind": tenant.kind}
+
+    # ---- the organization's admin: what was bought, and which branches each service covers -------------------
+
+    @app.get("/v1/admin/subscription")
+    def my_subscription(request: Request, user: User = Depends(require_manager)):
+        with request.app.state.sessions() as db:
+            return subscription_view(db, user.tenant_id)
+
+    @app.put("/v1/admin/subscription/{service}/sites")
+    def choose_sites(service: Service, body: SitesIn, request: Request, user: User = Depends(require_role("admin"))):
+        with request.app.state.sessions() as db:
+            row = db.scalar(select(Subscription).where(Subscription.tenant_id == user.tenant_id,
+                                                       Subscription.service == service))
+            if row is None:
+                raise ApiError(404, "not_found", "Your organization does not subscribe to this service")
+            chosen = list(dict.fromkeys(int(s) for s in body.site_ids))
+            active = set(db.scalars(select(Site.id).where(Site.tenant_id == user.tenant_id, Site.active.is_(True))))
+            if any(s not in active for s in chosen):
+                raise ApiError(422, "invalid_site", "One of those is not an open branch of this organization")
+            if row.sites_limit is None:
+                raise ApiError(409, "sites_all", "This service covers every branch already")
+            if len(chosen) > row.sites_limit:
+                raise ApiError(409, "sites_limit", f"Your subscription covers {row.sites_limit} branches",
+                               [{"sites_limit": row.sites_limit}])
+            row.site_ids = chosen
+            db.add(AuditLog(tenant_id=user.tenant_id, user_id=user.user_id, action="subscription_sites",
+                            object_type="subscription", object_id=service, detail={"sites": len(chosen)}))
+            db.commit()
+            clear_cache()
+            return subscription_view(db, user.tenant_id)
+
+    @app.put("/v1/admin/settings/recovery")
+    def recovery_settings(body: RecoverySettingsIn, request: Request, user: User = Depends(require_role("admin"))):
+        with request.app.state.sessions() as db:
+            tenant = db.get(Tenant, user.tenant_id)
+            if tenant is None:
+                raise ApiError(404, "not_found", "Organization not found")
+            config = dict(tenant.config_json or {})
+            config["recovery"] = {**(config.get("recovery") or {}), "four_eyes": body.four_eyes}
+            tenant.config_json = config
+            db.add(AuditLog(tenant_id=user.tenant_id, user_id=user.user_id, action="four_eyes",
+                            object_type="tenant", object_id=user.tenant_id, detail={"four_eyes": body.four_eyes}))
+            db.commit()
+            return {"four_eyes": body.four_eyes}

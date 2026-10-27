@@ -97,7 +97,11 @@ PAYER_RULES: tuple[tuple[str, str], ...] = (
     (r"GULF\s+UNION", "GULF UNION"),
     (r"\bASICO\b", "ASICO"),
     (r"^MOH$|MINISTRY OF HEALTH", "MOH"),
-    (r"^NCCI$", "NCCI"),
+    # "NCCI - SGH STAFF POLICY" is the hospital's staff policy insured by Tawuniya (NCCI is Tawuniya's former name; its
+    # company names read "TAWNIYA - SGH ...", Tawuniya's own label ends in "- NCCI", and the label stops in 2025-10
+    # when the same policy is billed as TAWUNIYA). One payer (user decision 2026-10-23); `is_staff_policy` keeps the
+    # staff-policy signal.
+    (r"^NCCI$", "TAWUNIYA"),
     (r"\bAXA\b", "AXA"),
     (r"GULF\s+INSURANCE\s+GROUP|\bGIG\b", "GULF INSURANCE GROUP"),
     (r"NEXTCARE", "SAUDI NEXTCARE"),
@@ -673,11 +677,23 @@ def outcome_from_status(status: pd.Series) -> pd.Series:
     return map_unique(status, _status_to_outcome)
 
 
-def outcome_from_amounts(request_amount: pd.Series, approved_amount: pd.Series) -> pd.Series:
-    """Outcome implied by money alone; 'unknown' when the request amount is not positive."""
+def outcome_from_amounts(
+    request_amount: pd.Series, approved_amount: pd.Series,
+    request_qty: pd.Series | None = None, approved_qty: pd.Series | None = None,
+) -> pd.Series:
+    """Outcome implied by money alone (the fallback when the status is missing); 'unknown' when the request amount is not positive.
+
+    A lower approved amount is NOT a partial approval by itself: co-pay and contracted prices lower it too.
+    A line counts as partial only when the approved quantity is lower than the requested one. Without quantities,
+    a shortfall is read as a fully approved line with an adjusted amount (see `approved_reduced`).
+    """
     usable = request_amount.gt(0) & approved_amount.notna()
     rejected = usable & approved_amount.le(AMOUNT_TOL / 2)
-    partial = usable & ~rejected & (approved_amount + AMOUNT_TOL < request_amount)
+    if request_qty is None or approved_qty is None:
+        qty_cut = pd.Series(False, index=request_amount.index)
+    else:
+        qty_cut = approved_qty.notna() & request_qty.gt(0) & (approved_qty < request_qty - 1e-9)
+    partial = usable & ~rejected & qty_cut
     full = usable & ~rejected & ~partial
     values = np.select(
         [rejected, partial, full], ["rejected", "approved_partial", "approved_full"], default="unknown"
@@ -837,7 +853,9 @@ def clean_claims(
     out["status"] = map_unique(raw["LastStatus"], lambda v: normalize_text(v).upper())
     issues["empty_status_rows"] = int(out["status"].eq("").sum())
     out["outcome_from_status"] = outcome_from_status(raw["LastStatus"])
-    out["outcome_from_amounts"] = outcome_from_amounts(out["request_amount"], out["approved_amount"])
+    out["outcome_from_amounts"] = outcome_from_amounts(
+        out["request_amount"], out["approved_amount"], out["request_qty"], out["approved_qty"]
+    )
     # The label comes from the status. Approved < requested is NOT a conflict by itself: co-pay and
     # contracted prices reduce the approved amount of fully approved lines (see `approved_reduced`).
     # Only real contradictions are flagged and kept out of training.
@@ -855,10 +873,11 @@ def clean_claims(
     )
     out["status_amount_conflict"] = out["conflict_type"].ne("")
     out["approved_ratio"] = (approved / requested).where(requested.gt(0))
-    out["approved_reduced"] = (
-        from_status.eq("approved_full") & priced & approved.gt(AMOUNT_TOL / 2) & (approved + AMOUNT_TOL < requested)
-    )
     out["outcome"] = combine_outcomes(out["outcome_from_status"], out["outcome_from_amounts"], outcome_priority)
+    # Fully approved, but the approved amount is lower: co-pay or a contracted price, not a denial.
+    out["approved_reduced"] = (
+        out["outcome"].eq("approved_full") & priced & approved.gt(AMOUNT_TOL / 2) & (approved + AMOUNT_TOL < requested)
+    )
     out["target_reject"] = out["outcome"].eq("rejected")
     out["target_any_cut"] = out["outcome"].isin(["rejected", "approved_partial"])
 

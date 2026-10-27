@@ -1,0 +1,171 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, vi } from "vitest";
+import { AuthContext } from "../app/auth";
+import { LanguageProvider } from "../shared/i18n";
+import { ClaimsPage } from "../app/pages/ClaimsPage";
+
+const auth = (role = "operator") => ({
+  token: "tok", me: { user: "op", role, tenant_id: "h1" }, status: "ready" as const, error: null, ended: null, signIn: async () => {}, signInDemo: async () => {}, signOut: () => {},
+});
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+const ACTION = {
+  item_seq: 2, action: "appeal", route: "corrected_resubmission", reason_code: "BE-1-4", confidence: 0.9, at_stake: 108.41,
+  note: "Approval PA-1 covers the service; resubmit with it referenced.", note_ar: "الموافقة PA-1 تغطي الخدمة: أعد رفع المطالبة مع ذكر رقمها.",
+};
+const PACKAGE = {
+  id: 7, claim_ref: "CLM-1", round: 1, status: "draft", agent: "playbook-v1", payer: "BUPA", at_stake: 108.41, priority: 97.57,
+  deadline: "2026-04-30", sending: true, created_at: "2026-04-15T10:00:00Z", reviewed_by: null, sent_on: null, actions: [ACTION],
+  tasks: [{ kind: "document", owner: "clinician", item_seq: 3, text: "Provide the lab result.", text_ar: "قدّم نتيجة التحليل." }],
+};
+const DETAIL = {
+  ...PACKAGE,
+  body: {
+    letter_en: "Dear claims team,\nApproval PA-1 [1] covers item 2.", letter_ar: "السادة فريق المطالبات،\nالموافقة PA-1 [1] تغطي البند 2.",
+    citations: ["pa:PA-1#P09"], evidence: [{ id: "pa:PA-1#P09", kind: "approval", summary: "Approval PA-1 for P09, valid to 2026-04-30." }],
+    attachments: [], corrections: { pa_refs: ["PA-1"] }, usage: { tool_calls: 12, llm_calls: 0 },
+  },
+};
+const CLAIM = {
+  claim_ref: "CLM-1", payer: "BUPA", encounter_type: "outpatient", department: "", service_date: "2026-03-31", submitted_on: "2026-04-02",
+  diagnoses: [], pa_refs: [], documents: [],
+  items: [{ seq: 2, service_code: "P09", service_name: "PRIMA-D3", service_category: "PHARMACY", quantity: 1, unit_price: 108.41, amount: 108.41,
+    decisions: [{ round: 1, outcome: "denied", approved_qty: null, approved_amount: 0, reason_codes: ["BE-1-4"], remark: null, info_request: null, decided_on: "2026-04-15" }] }],
+};
+const QUEUE = {
+  claims: [{ claim_ref: "CLM-1", payer: "BUPA", service_date: "2026-03-31", denied_items: 1, at_stake: 108.41, decided_on: "2026-04-15",
+    deadline: "2026-04-30", payer_due: null, package: PACKAGE }],
+  total: 1638, at_stake: 838667, payers: ["BUPA", "TAWUNIYA"],
+};
+const SUMMARY = { packages: { draft: 1 }, expected_recovery: 97.57, recovered: 0 };
+const REPORT = {
+  claim_ref: "DRAFT", stored: false, payer: "BUPA", service_date: "2026-03-01", encounter_type: "outpatient", as_of: "2026-03-03", contract: null,
+  verdict: "fix", summary: { items: 1, billed: 120, problems: { high: 1, medium: 0, info: 0 }, amount_blocked: 120, expected_cut: null },
+  fix_first: [{ seq: 1, code: "BE-1-4", severity: "high", amount: 120, text_en: "An approval covers this service but the claim does not reference it: add PA-7.", text_ar: "أضف PA-7." }],
+  items: [{ seq: 1, service_code: "LAB1", service_name: "HBA1C", quantity: 1, unit_price: 120, amount: 120, blocking: true,
+    problems: [{ code: "BE-1-4", severity: "high", text_en: "An approval covers this service but the claim does not reference it: add PA-7.", text_ar: "أضف PA-7." }],
+    risk: null, facts: {}, outcome: null }],
+  notes: [{ key: "no_contract", text_en: "No contract with this payer is on file for the service date.", text_ar: "لا يوجد عقد." }],
+  model: null,
+};
+
+function route(url: string, init?: RequestInit) {
+  if (url.startsWith("/v1/recovery/queue")) return json(QUEUE);
+  if (url === "/v1/recovery/summary") return json(SUMMARY);
+  if (url.startsWith("/v1/recovery/patterns")) return json({ patterns: [{ payer: "BUPA", reason_code: "BE-1-4", at_stake: 5400 }] });
+  if (url === "/v1/recovery/packages/7") return json(DETAIL);
+  if (url === "/v1/recovery/packages/7/approve") return json({ ...PACKAGE, status: "approved" });
+  if (url === "/v1/claims/CLM-1") return json(CLAIM);
+  if (url.startsWith("/v1/claims?")) return json({ total: 0, claims: [] });
+  if (url === "/v1/claims/check" && init?.method === "POST") return json(REPORT);
+  return json({ error: { code: "not_found", message: `unexpected ${url}` } }, 404);
+}
+
+afterEach(() => { vi.unstubAllGlobals(); window.localStorage.clear(); });
+
+const mount = (path = "/claims", role = "operator") =>
+  render(<MemoryRouter initialEntries={[path]}><AuthContext.Provider value={auth(role)}><LanguageProvider><ClaimsPage /></LanguageProvider></AuthContext.Provider></MemoryRouter>);
+
+describe("ClaimsPage", () => {
+  it("lists denied claims and opens the agent's package for review", async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => route(url, init));
+    vi.stubGlobal("fetch", fetchMock);
+    mount();
+    const kpis = await screen.findByTestId("agent-kpis");
+    expect(kpis).toHaveTextContent("1,638"); // the server's total, not the length of the page
+    expect(kpis).toHaveTextContent("838,667");
+    expect(kpis).toHaveTextContent("1 package(s) await review");
+    expect(screen.getByTestId("agent-row")).toHaveTextContent("passed"); // the deadline is in the past
+    expect(String(fetchMock.mock.calls.find(([u]) => String(u).startsWith("/v1/recovery/queue"))?.[0])).toContain("limit=25");
+    expect(screen.getByTestId("agent-patterns")).toHaveTextContent("Same payer, same reason");
+    const row = screen.getByTestId("agent-row");
+    expect(row).toHaveTextContent("CLM-1");
+    expect(row).toHaveTextContent("Draft");
+    await userEvent.click(within(row).getByRole("button", { name: "Open claim CLM-1" }));
+    const drawer = await screen.findByTestId("package-drawer");
+    const action = await within(drawer).findByTestId("pkg-action");
+    expect(action).toHaveTextContent("Appeal");
+    expect(action).toHaveTextContent("Corrected resubmission");
+    expect(action).toHaveTextContent("PRIMA-D3");
+    expect(action).toHaveTextContent("Chance 90%");
+    expect(within(drawer).getByTestId("pkg-tasks")).toHaveTextContent("Treating clinician");
+    expect(within(drawer).getByTestId("pkg-letter")).toHaveTextContent("Correct the claim: add approval PA-1");
+
+    const letter = within(drawer).getByRole("textbox", { name: /Letter to the payer \(English\)/ });
+    await userEvent.type(letter, " Thank you.");
+    await userEvent.click(within(drawer).getByTestId("pkg-approve"));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => u === "/v1/recovery/packages/7/approve")).toBe(true));
+    const call = fetchMock.mock.calls.find(([u]) => u === "/v1/recovery/packages/7/approve");
+    const body = JSON.parse(String(call?.[1]?.body));
+    expect(body.letter_en).toContain("Thank you.");
+    expect(body.letter_ar).toBeUndefined(); // only the edited letter is sent back for checking
+  });
+
+  it("shows the agent's notes in Arabic", async () => {
+    window.localStorage.setItem("rcm.lang", "ar");
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => route(url, init)));
+    mount();
+    await userEvent.click(await screen.findByRole("button", { name: /CLM-1/ }));
+    const action = await screen.findByTestId("pkg-action");
+    expect(action).toHaveTextContent("أعد رفع المطالبة مع ذكر رقمها");
+    expect(action).toHaveTextContent("اعتراض");
+  });
+
+  it("checks a typed claim without storing it", async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => route(url, init));
+    vi.stubGlobal("fetch", fetchMock);
+    mount("/claims?tab=check");
+    expect(await screen.findByTestId("check-no-drafts")).toBeInTheDocument();
+    const form = screen.getByTestId("check-form");
+    await userEvent.type(within(form).getByLabelText("Payer"), "Bupa");
+    await userEvent.type(within(form).getByLabelText("Member ID"), "M-1");
+    await userEvent.type(within(form).getByLabelText("Code"), "LAB1");
+    await userEvent.type(within(form).getByLabelText("Unit price"), "120");
+    await userEvent.click(within(form).getByRole("button", { name: "Check this claim" }));
+    expect(await screen.findByTestId("check-verdict")).toHaveTextContent("Fix before sending: 1 problem(s) the payer will deny");
+    expect(screen.getByTestId("check-fix-first")).toHaveTextContent("add PA-7");
+    expect(screen.getByTestId("check-notes")).toHaveTextContent("No contract");
+    const sent = JSON.parse(String(fetchMock.mock.calls.find(([u]) => u === "/v1/claims/check")?.[1]?.body));
+    expect(sent).toMatchObject({ payer: "Bupa", member_id: "M-1", items: [{ service_code: "LAB1", quantity: 1, unit_price: 120 }] });
+  });
+
+  it("lets viewers look but not load data", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => route(url, init)));
+    mount("/claims?tab=data", "viewer");
+    expect(await screen.findByText("Your role can look but not load data.")).toBeInTheDocument();
+    for (const button of screen.getAllByRole("button", { name: "Load" })) expect(button).toBeDisabled();
+  });
+
+  it("reviews a proposed SBS code and confirms the chosen ones", async () => {
+    const mappings = {
+      total: 1, by_status: { suggested: 1, confirmed: 4 },
+      mappings: [{ internal_code: "LAB-1", internal_name: "SGPT (ALT)", category: "INVESTIGATIONS", lines: 900, status: "suggested",
+        standard_codes: ["73050-36-00"], confidence: "high", method: "matcher", updated_by: "u1", updated_at: "2026-10-23T10:00:00Z",
+        candidates: [
+          { code: "73050-36-00", description: "Measurement of alanine amino transferase", block_title: "Liver function", chapter: 21, score: 9, coverage: 1, partial: false, conflict: false },
+          { code: "73050-35-90", description: "Measurement of aspartate amino transferase", block_title: "Liver function", chapter: 21, score: 4, coverage: 0.5, partial: false, conflict: false },
+        ] }],
+    };
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/v1/codes/mappings?")) return json(mappings);
+      if (url === "/v1/codes/mappings/LAB-1" && init?.method === "PUT") return json({ ...mappings.mappings[0], status: "confirmed" });
+      return route(url, init);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    mount("/claims?tab=codes");
+    expect(await screen.findByTestId("codes-kpis")).toHaveTextContent("Confirmed4");
+    const row = screen.getByTestId("codes-row");
+    expect(row).toHaveTextContent("SGPT (ALT)");
+    expect(row).toHaveTextContent("73050-36-00");
+    expect(row).toHaveTextContent("high match");
+    await userEvent.click(within(row).getByRole("button", { name: "Review" }));
+    const review = await screen.findByTestId("mapping-review");
+    await userEvent.click(within(review).getByRole("checkbox", { name: /73050-35-90/ }));
+    await userEvent.click(within(review).getByRole("button", { name: "Confirm the selected codes" }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u, i]) => u === "/v1/codes/mappings/LAB-1" && i?.method === "PUT")).toBe(true));
+    const put = fetchMock.mock.calls.find(([u, i]) => u === "/v1/codes/mappings/LAB-1" && i?.method === "PUT");
+    expect(JSON.parse(String(put?.[1]?.body))).toEqual({ status: "confirmed", codes: ["73050-36-00", "73050-35-90"] });
+  });
+});

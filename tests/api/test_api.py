@@ -151,3 +151,66 @@ def test_review_queue_collects_unseen_names_per_tenant(client, token, service, s
 def test_review_queue_limit_is_bounded(client, token):
     assert client.get("/v1/review/names?limit=0", headers=token()).status_code == 200
     assert client.get("/v1/review/names?limit=100000", headers=token()).status_code == 200
+
+
+def test_me_lists_the_tenants_products(client, token):
+    from rcm.db.models import Tenant
+
+    all_products = ["recovery", "prior_auth", "claims", "documentation", "insights"]
+    assert client.get("/v1/me", headers=token("viewer")).json()["products"] == all_products
+    with client.app.state.sessions() as db:
+        tenant = db.get(Tenant, "demo") or Tenant(id="demo", name="Demo hospital")
+        tenant.config_json = {"products": ["claims", "unknown"]}
+        db.merge(tenant)
+        db.commit()
+    me = client.get("/v1/me", headers=token("viewer")).json()
+    assert me["products"] == ["recovery", "claims"] and me["tenant_name"]  # recovery was part of claims
+
+
+def test_a_second_call_sees_the_same_patients_earlier_request(client, token):
+    from datetime import date
+
+    from rcm.db.member_history import MemberHistory
+    from rcm.db.models import MemberEvent
+
+    service = client.app.state.service
+    service.member_history = MemberHistory(client.app.state.sessions, "s" * 32)
+    today = date.today().isoformat()
+
+    def call(request_id: str, patient: str = "MRN-778812"):
+        payload = body(n=1)
+        payload["lines"][0].update(request_id=request_id, patient_id=patient, request_datetime=f"{today}T10:00:00")
+        return client.post("/v1/score", json=payload, headers=token()).json()["lines"][0]
+
+    try:
+        first, second = call("REQ-1"), call("REQ-2")
+        again = call("REQ-2")
+        stranger = call("REQ-3", patient="MRN-1")
+        fired = lambda line: {r["id"] for r in line["rules_fired"]}  # noqa: E731
+        assert "AD-REPEAT-SAME-DAY" not in fired(first)
+        assert "AD-REPEAT-SAME-DAY" in fired(second) and "AD-REPEAT-SAME-DAY" in fired(again)
+        assert "AD-REPEAT-SAME-DAY" not in fired(stranger)
+        with client.app.state.sessions() as db:
+            stored = db.scalars(select(MemberEvent)).all()
+        assert len(stored) == 3 and all("778812" not in e.member_key for e in stored)
+    finally:
+        service.member_history = None
+
+
+def test_admins_see_and_delete_the_member_history(client, token):
+    from datetime import date
+
+    from rcm.db.models import MemberEvent
+
+    with client.app.state.sessions() as db:
+        db.add_all([MemberEvent(tenant_id="demo", member_key=f"p:{i}", key_source="patient_id", service_key="CBC",
+                                event_date=date.today(), request_hash=f"r{i}") for i in range(3)]
+                   + [MemberEvent(tenant_id="other", member_key="p:x", key_source="pseudo", service_key="CBC",
+                                  event_date=date.today(), request_hash="r")])
+        db.commit()
+    assert client.get("/v1/admin/member-history", headers=token("operator")).status_code == 403
+    summary = client.get("/v1/admin/member-history", headers=token("admin")).json()
+    assert summary["rows"] == 3 and summary["members"] == 3 and summary["keep_days"] == 120
+    assert client.delete("/v1/admin/member-history", headers=token("admin")).json() == {"deleted": 3}
+    with client.app.state.sessions() as db:
+        assert [e.tenant_id for e in db.scalars(select(MemberEvent))] == ["other"]  # only this tenant's rows

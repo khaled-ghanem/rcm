@@ -90,6 +90,19 @@ class Registry:
         path = self._model_dir(name) / ALIASES_FILE
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
+    def aliases(self, name: str) -> dict[str, str]:
+        """A model's aliases (alias -> version); empty when it has none."""
+        return dict(self._read_aliases(name))
+
+    def remove_alias(self, name: str, alias: str) -> bool:
+        """Drop an alias (a hospital back on the general model); True when it existed."""
+        aliases = self._read_aliases(name)
+        if alias not in aliases:
+            return False
+        del aliases[alias]
+        (self._model_dir(name) / ALIASES_FILE).write_text(json.dumps(aliases, indent=2), encoding="utf-8")
+        return True
+
     def set_alias(self, name: str, version: str, alias: str) -> None:
         if not (self._model_dir(name) / version).is_dir():
             raise RegistryError(f"Unknown version {name}/{version}")

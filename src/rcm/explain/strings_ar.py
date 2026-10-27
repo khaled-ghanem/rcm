@@ -59,6 +59,7 @@ CATEGORY_NEXT_STEPS = {
 YES = "نعم"
 NO = "لا"
 MISSING = "غير موجود"
+CURRENCY = "ر.س"
 PRESENT = "موجود"
 
 FEATURE_LABELS: dict[str, str] = {
@@ -107,3 +108,40 @@ DATA_NOTE_TEXT = {
 }
 DID_YOU_MEAN = "هل تقصد: {options}؟"
 OPTION_SEPARATOR = "؛ "
+
+# The result workbook: sheet names, the columns this tool adds, and the words in them. Same keys in every language.
+WORKBOOK = {
+    "sheets": {"results": "نتائج الفحص", "summary": "الملخص", "unmapped": "أسماء غير معروفة"},
+    "summary_columns": {"light": "الحالة", "lines": "عدد الأسطر"},
+    "unmapped_columns": {"Field": "الحقل", "Name in the file": "الاسم في الملف", "Lines": "عدد الأسطر", "Did you mean": "هل تقصد"},
+    "columns": {
+        "RCM_Light": "الحالة", "RCM_Borderline": "قريب من حد المراجعة", "RCM_P_Cut": "احتمال الخصم", "RCM_P_Reject": "احتمال الرفض",
+        "RCM_Model": "النموذج المستخدم", "RCM_Confidence": "الثقة", "RCM_Reason_Family": "عائلة السبب", "RCM_Reason_Code": "كود السبب",
+        "RCM_Rules": "القواعد", "RCM_Advice": "النصيحة", "RCM_Data_Notes": "ملاحظات على البيانات",
+    },
+    "light": {"GREEN": "اجتازت الفحوصات", "YELLOW": "تحتاج إلى مراجعة", "RED": "يُرجَّح خصمها", "NOT ASSESSED": "لم يتم التقييم"},
+    "yes": "نعم",
+    "model": {"full": "كامل", "no_clinical": "بدون بيانات سريرية"},
+    "confidence": {"high": "عالية", "medium": "متوسطة", "low": "منخفضة"},
+    "light_summary": {"green": "اجتازت الفحوصات", "yellow": "تحتاج إلى مراجعة", "red": "يُرجَّح خصمها", "grey": "لم يتم التقييم"},
+}
+
+# قائمة التصحيح (rcm/batch/worklist.py): عنوان الملاحظة التي رفعها النموذج حسب سببها.
+WORKLIST_TITLES = {
+    "no_diagnosis": "لا يوجد تشخيص في الطلب",
+    "no_complaint": "لا توجد شكوى موثقة في الطلب",
+    "price": "السعر بعيد عن المعتاد لهذه الخدمة",
+    "amount": "المبلغ مرتفع لهذه الخدمة",
+    "duplicate": "الخدمة نفسها مكررة في الطلب",
+    "outlier": "قيمة أعلى بكثير من المعتاد لهذه الخدمة",
+    "family_MN": "قد تعترض شركة التأمين على الضرورة الطبية",
+    "family_SE": "قد تطلب شركة التأمين مستندات داعمة",
+    "family_CV": "قد تعترض شركة التأمين على التغطية",
+    "family_BE": "قد تعترض شركة التأمين على الفوترة",
+    "family_AD": "قد تذكر شركة التأمين سبباً إدارياً",
+    "review": "الرفض أو الخصم محتمل: راجع الطلب قبل الإرسال",
+}
+WORKLIST_FIX = {
+    "outlier": "راجع الكمية والسعر بحثاً عن خطأ في الإدخال.",
+    "review": "راجع الطلب مقابل ردود شركة التأمين المعتادة قبل الإرسال.",
+}

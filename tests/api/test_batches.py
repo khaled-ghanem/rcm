@@ -94,3 +94,61 @@ def test_stale_running_batches_are_requeued_but_fresh_ones_are_not(client, token
     assert requeue_stale(sessions, timedelta(minutes=30)) == 1
     with sessions() as db:
         assert db.get(Batch, ids[0]).status == "queued" and db.get(Batch, ids[1]).status == "running"
+
+
+def test_upload_is_deleted_and_result_encrypted_with_a_data_key(client, token, synthetic_csv, tmp_path, monkeypatch):
+    from cryptography.fernet import Fernet
+
+    from rcm.batch.storage import is_encrypted
+    from rcm.config import get_settings
+
+    monkeypatch.setattr(get_settings(), "data_key", Fernet.generate_key().decode())
+    batch_id = upload(client, token, synthetic_csv, tmp_path, n=40).json()["batch_id"]
+    folder = tmp_path / "batches"
+    assert not list(folder.glob(f"{batch_id}.input*"))  # nothing reads the upload once the batch ended
+    assert is_encrypted(folder / f"{batch_id}_result.xlsx")
+    res = client.get(f"/v1/batches/{batch_id}/result", headers=token("viewer"))
+    assert res.status_code == 200 and res.headers["content-type"].startswith("application/vnd.openxmlformats")
+    assert len(pd.read_excel(io.BytesIO(res.content), sheet_name="RCM results")) == 40
+    monkeypatch.setattr(get_settings(), "data_key", "")
+    res = client.get(f"/v1/batches/{batch_id}/result", headers=token("viewer"))
+    assert res.status_code == 503 and res.json()["error"]["code"] == "data_key"
+
+
+def test_failed_upload_is_deleted_too(client, token, tmp_path):
+    client.app.state.settings.data_dir = tmp_path
+    r = client.post("/v1/batches", files={"file": ("x.xlsx", b"junk", "application/octet-stream")}, headers=token())
+    assert client.get(f"/v1/batches/{r.json()['batch_id']}", headers=token("viewer")).json()["status"] == "failed"
+    assert not list((tmp_path / "batches").glob("*.input*"))
+
+
+def test_arabic_file_name_is_kept_in_the_download(client, token, synthetic_csv, tmp_path):
+    client.app.state.settings.data_dir = tmp_path
+    files = {"file": ("مطالبات.xlsx", make_xlsx(synthetic_csv, 20), "application/octet-stream")}
+    batch_id = client.post("/v1/batches", files=files, headers=token()).json()["batch_id"]
+    res = client.get(f"/v1/batches/{batch_id}/result", headers=token("viewer"))
+    assert "filename*=utf-8''rcm_%D9%85" in res.headers["content-disposition"]
+
+
+def test_worklist_groups_requests_and_keeps_marks(client, token, synthetic_csv, tmp_path):
+    batch_id = upload(client, token, synthetic_csv, tmp_path, n=200).json()["batch_id"]
+    res = client.get(f"/v1/batches/{batch_id}/requests?page_size=5", headers=token("viewer"))
+    assert res.status_code == 200
+    body = res.json()
+    assert body["total"] == body["summary"]["requests"] > 0 and len(body["requests"]) <= 5
+    first = body["requests"][0]
+    assert first["issues"] and first["lines"] and first["risk"] in ("high", "mid", "skip")
+    issue = first["issues"][0]
+    mark = {"issue_key": issue["key"], "request_id": first["request_id"], "status": "dismissed"}
+    url = f"/v1/batches/{batch_id}/marks"
+    assert client.put(url, json=mark, headers=token("viewer")).status_code == 403
+    assert client.put(url, json=mark, headers=token()).json()["error"]["code"] == "invalid_mark"  # a reason is needed
+    assert client.put(url, json={**mark, "reason": "intended"}, headers=token()).status_code == 200
+    again = client.get(f"/v1/batches/{batch_id}/requests?q={first['request_id']}", headers=token("viewer")).json()
+    marked = next(i for r in again["requests"] for i in r["issues"] if i["key"] == issue["key"])
+    assert marked["mark"] == "dismissed" and marked["mark_reason"] == "intended"
+    assert client.put(url, json={**mark, "status": "open"}, headers=token()).json()["status"] is None
+    assert client.put(url, json={**mark, "issue_key": "x"}, headers=token()).status_code == 422
+    assert client.get(f"/v1/batches/{batch_id}/requests", headers=token("viewer", tenant="other")).status_code == 404
+    arabic = client.get(f"/v1/batches/{batch_id}/requests?lang=ar&page_size=1", headers=token("viewer")).json()
+    assert arabic["total"] == body["total"]

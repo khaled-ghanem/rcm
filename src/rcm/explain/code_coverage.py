@@ -84,7 +84,8 @@ COVERAGE: dict[str, tuple[str, str]] = {
     "SE-1-1": ("needs_data", "vital-signs fields"),
     "SE-1-10": ("needs_data", "patient occupation field"),
     "SE-1-2": ("needs_data", "history-of-present-illness text"),
-    "SE-1-3": ("covered", "SE-NO-CLINICAL-DOCUMENTATION (partial: complaint and diagnosis both empty)"),
+    "SE-1-3": ("model", "the model reads diagnosis/complaint presence; rule SE-NO-CLINICAL-DOCUMENTATION is disabled "
+              "(precision 0.34, and 0.23 on the lines the model does not already alert)"),
     "SE-1-4": ("needs_data", "physical examination text"),
     "SE-1-5": ("needs_data", "past medical history text"),
     "SE-1-6": ("needs_data", "investigation results"),

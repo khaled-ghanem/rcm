@@ -331,11 +331,25 @@ class TestOutcome:
     def test_from_status(self, status, expected):
         assert cp.outcome_from_status(pd.Series([status], dtype=object)).iloc[0] == expected
 
-    def test_from_amounts(self):
+    def test_from_amounts_without_quantities_a_shortfall_is_not_a_partial(self):
         req = pd.Series([100.0, 100.0, 100.0, 100.0, 0.0, np.nan, 100.0])
         app = pd.Series([100.0, 50.0, 0.0, 99.995, 0.0, 10.0, np.nan])
         assert list(cp.outcome_from_amounts(req, app)) == [
-            "approved_full", "approved_partial", "rejected", "approved_full", "unknown", "unknown", "unknown"]
+            "approved_full", "approved_full", "rejected", "approved_full", "unknown", "unknown", "unknown"]
+
+    def test_from_amounts_partial_only_when_the_quantity_was_cut(self):
+        req = pd.Series([100.0, 100.0, 100.0, 100.0])
+        app = pd.Series([50.0, 50.0, 0.0, 80.0])
+        req_qty = pd.Series([2.0, 2.0, 2.0, 2.0])
+        app_qty = pd.Series([1.0, 2.0, 0.0, np.nan])
+        assert list(cp.outcome_from_amounts(req, app, req_qty, app_qty)) == [
+            "approved_partial", "approved_full", "rejected", "approved_full"]
+
+    def test_copay_reduction_without_status_is_not_a_cut(self):
+        out, _ = clean([{"LastStatus": "", "RequestQuantity": "1", "ApprovedQuantity": "1.0",
+                         "RequestAmount": "125", "ApprovedAmount": "100"}])
+        assert out["outcome"].iloc[0] == "approved_full"
+        assert bool(out["approved_reduced"].iloc[0]) and not bool(out["target_any_cut"].iloc[0])
 
     def test_combine_priority(self):
         by_status = s("approved_full", "unknown", "rejected")
@@ -587,6 +601,8 @@ class TestPayerTypes:
         ("EMERGENCY AND RED CRESCENT FOR UNKNOWN AND INELIGIBLE PATIENTS", "RED CRESCENT / EMERGENCY", "internal"),
         ("PRINCE CATEGORY-2", "PRINCE CATEGORY", "internal"),
         ("SOME NEW INSURER - NCCI", "SOME NEW INSURER", "commercial"),
+        ("NCCI - SGH STAFF POLICY", "TAWUNIYA", "commercial"),  # Tawuniya's former name: one payer
+        ("NCCI", "TAWUNIYA", "commercial"),
     ])
     def test_rules(self, category, canonical, kind):
         assert cp.normalize_payer(category) == canonical

@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pandas as pd
 import pytest
 
@@ -92,12 +94,27 @@ def test_operator_registry():
 
 
 def test_shipped_rules_file_is_valid_and_fires(clean_synth):
+    from rcm.rules.measure import prepare_lines
+
+    # prepare_lines adds what serving adds: file and national checks, repeat features
+    rs = RuleSet.from_yaml("rules/rules.yaml")
+    out = rs.evaluate(prepare_lines(clean_synth))
+    assert out.shape[0] == len(clean_synth) and out.dtypes.eq(bool).all()
+
+
+def test_no_clinical_documentation_rule_fires_on_cleaned_lab_lines(clean_synth):
+    """Rule values must match the cleaned frame (upper-cased categories), not the raw export."""
     from rcm.data.file_checks import add_file_checks
     from rcm.data.member_key import add_repeat_features
 
-    rs = RuleSet.from_yaml("rules/rules.yaml")
-    out = rs.evaluate(add_repeat_features(add_file_checks(clean_synth)))
-    assert out.shape[0] == len(clean_synth) and out.dtypes.eq(bool).all()
+    frame = clean_synth.copy()
+    frame[["has_icd", "has_text", "clinical_defect"]] = False
+    lab = frame["service_category"].eq("INVESTIGATIONS")
+    assert lab.any()
+    shipped = RuleSet.from_yaml("rules/rules.yaml").all_rules
+    rule = next(r for r in shipped if r.id == "SE-NO-CLINICAL-DOCUMENTATION")
+    out = RuleSet([replace(rule, enabled=True)]).evaluate(add_repeat_features(add_file_checks(frame)))  # checked even while disabled
+    assert out["SE-NO-CLINICAL-DOCUMENTATION"].tolist() == lab.tolist()
 
 
 def test_every_shipped_rule_has_both_languages_and_a_valid_chi_code():

@@ -74,7 +74,8 @@ def explain_line(
 
     for rule in rules_fired or []:
         bullets.append(rule["message"])
-        add_step(S.NEXT_STEPS.get(rule.get("family", "")))
+        if rule.get("action") != "info":  # an info rule's message is the whole note; its family step would not fit it
+            add_step(S.NEXT_STEPS.get(rule.get("family", "")))
     if reason_family is not None and reason_family in S.FAMILY_SENTENCES:
         bullets.append(_reason_bullet(S, reason_family, reason_code, lang))
         add_step(S.NEXT_STEPS[reason_family])

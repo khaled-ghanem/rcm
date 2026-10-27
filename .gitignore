@@ -18,3 +18,14 @@ web/dist/
 htmlcov/
 data/demo/
 data/batches/
+data/world/
+data/reference/
+# model weights (GGUF, CTranslate2) live outside git: scripts/aws_sync.py moves them
+models/*/
+*.gguf
+# everything under data/ is local: exports, worlds, batches, the booking database (prospects' contact details)
+data/*
+!data/.gitkeep
+# editor and build leftovers
+.vscode/
+*.tsbuildinfo

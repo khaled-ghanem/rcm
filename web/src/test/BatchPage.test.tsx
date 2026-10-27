@@ -2,10 +2,10 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, vi } from "vitest";
-import { AuthContext } from "../auth";
-import { LanguageProvider } from "../i18n";
-import { BatchPage } from "../pages/BatchPage";
-import { AUTH, json, linesPage, makeLine, makeSummary, mockApi } from "./mockBatch";
+import { AuthContext } from "../app/auth";
+import { LanguageProvider } from "../shared/i18n";
+import { BatchPage } from "../app/pages/BatchPage";
+import { AUTH, json, linesPage, makeLine, makeSummary, mockApi, type MockOpts } from "./mockBatch";
 
 function Where() {
   return <span data-testid="loc">{useLocation().pathname}</span>;
@@ -18,7 +18,7 @@ const show = () =>
         <MemoryRouter initialEntries={["/batches/b1"]}>
           <Routes>
             <Route path="/batches/:id" element={<BatchPage pollMs={10} />} />
-            <Route path="/" element={<Where />} />
+            <Route path="/upload" element={<Where />} />
           </Routes>
         </MemoryRouter>
       </LanguageProvider>
@@ -29,14 +29,14 @@ const lineCalls = (calls: string[]) => calls.filter((c) => c.includes("/lines?")
 
 const last = <T,>(a: T[]) => a[a.length - 1];
 
-beforeEach(() => window.localStorage.clear());
+beforeEach(() => { window.localStorage.clear(); window.localStorage.setItem("rcm.lang", "en"); });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("BatchPage", () => {
   it("renders the KPI numbers from the summary and the header", async () => {
     vi.stubGlobal("fetch", mockApi().fn);
     show();
-    expect(await screen.findByRole("heading", { level: 1, name: "claims_march.xlsx" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 2, name: "claims_march.xlsx" })).toBeInTheDocument();
     expect(screen.getByTestId("kpi-lines")).toHaveTextContent("1,200");
     expect(screen.getByTestId("kpi-action")).toHaveTextContent("300");
     expect(screen.getByTestId("kpi-action")).toHaveTextContent("25%");
@@ -173,6 +173,145 @@ describe("BatchPage", () => {
     expect(within(table).queryByText("Attach the previous report")).toBeNull();
   });
 
+  async function openFirstLine(opts: MockOpts = {}) {
+    const api = mockApi(opts);
+    vi.stubGlobal("fetch", api.fn);
+    show();
+    await screen.findAllByTestId("line-row");
+    await userEvent.click(screen.getByRole("button", { name: "Open details for row 1" }));
+    return { api, drawer: await screen.findByRole("dialog") };
+  }
+
+  it("separates what can be changed from the background in the drawer", async () => {
+    const { drawer } = await openFirstLine();
+    const changeable = within(drawer).getByTestId("why-changeable").nextElementSibling as HTMLElement;
+    expect(changeable).toHaveTextContent("Diagnosis (missing)");
+    expect(changeable).not.toHaveTextContent("Quantity"); // a factor that lowers the risk is not a thing to fix
+    expect(within(drawer).getByTestId("why-context").nextElementSibling).toHaveTextContent("Payer Bupa");
+  });
+
+  it("shows the model-worded advice above the standard steps, labelled as AI and checked", async () => {
+    const { api, drawer } = await openFirstLine({
+      advice: { source: "llm", headline: "Add the diagnosis first.", steps: ["Add a supporting diagnosis."], why: ["Diagnosis is missing."],
+                model: "m", cached: false, fallback_reason: null },
+    });
+    const box = await within(drawer).findByTestId("advice-llm");
+    expect(box).toHaveTextContent("Add the diagnosis first.");
+    expect(box).toHaveTextContent("Add a supporting diagnosis.");
+    expect(box).toHaveTextContent("checked before it was shown");
+    expect(within(drawer).getByText("Standard steps")).toBeInTheDocument();
+    expect(within(drawer).getAllByText("Attach the previous report").length).toBe(1); // the standard wording is still there
+    expect(api.calls.some((c) => /\/lines\/1\/advice\?lang=en$/.test(c))).toBe(true);
+  });
+
+  it("shows only the standard steps when the model is off, fails, or the line is green", async () => {
+    const { drawer } = await openFirstLine();
+    await waitFor(() => expect(within(drawer).queryByTestId("advice-loading")).toBeNull());
+    expect(within(drawer).queryByTestId("advice-llm")).toBeNull();
+    expect(within(drawer).getByText("Attach the previous report")).toBeInTheDocument();
+  });
+
+  it("keeps the standard steps when the advice request fails", async () => {
+    const { drawer } = await openFirstLine({ advice: () => json(500, { error: { code: "internal_error", message: "x" } }) });
+    await waitFor(() => expect(within(drawer).queryByTestId("advice-loading")).toBeNull());
+    expect(within(drawer).queryByTestId("advice-llm")).toBeNull();
+    expect(within(drawer).getByText("Attach the previous report")).toBeInTheDocument();
+  });
+
+  it("does not ask for advice on a green line", async () => {
+    const api = mockApi({ lines: () => linesPage([makeLine(1, { light: "green", p_cut: 0.05, factors: [] })]) });
+    vi.stubGlobal("fetch", api.fn);
+    show();
+    await screen.findAllByTestId("line-row");
+    await userEvent.click(screen.getByRole("button", { name: "Open details for row 1" }));
+    await screen.findByRole("dialog");
+    expect(api.calls.some((c) => c.includes("/advice"))).toBe(false);
+  });
+
+  it("tells the person when the file already holds the insurer's answers", async () => {
+    vi.stubGlobal("fetch", mockApi({ summary: makeSummary({ file: { kind: "adjudicated", response_columns: ["LastStatus"], status_share: 1 } }) }).fn);
+    show();
+    expect(await screen.findByTestId("file-kind-note")).toHaveTextContent("already has the insurer's answers");
+  });
+
+  it("names the clinical columns that are missing or mostly empty, and says age is not needed", async () => {
+    const file = {
+      kind: "submission" as const, response_columns: [], status_share: 0,
+      clinical_columns: { ICDCODE: { present: false, filled_share: 0 }, ChiefComplains: { present: true, filled_share: 0.1 }, Age: { present: false, filled_share: 0 } },
+    };
+    vi.stubGlobal("fetch", mockApi({ summary: makeSummary({ file }) }).fn);
+    show();
+    const card = await screen.findByTestId("quality-noClinical");
+    expect(card).toHaveTextContent("The column ICDCODE is not in this file.");
+    expect(card).toHaveTextContent("ChiefComplains has a value on only");
+    expect(card).toHaveTextContent("Age is not needed");
+    expect(card).not.toHaveTextContent("column Age");
+  });
+
+  it("shows no file note for a normal submission file", async () => {
+    vi.stubGlobal("fetch", mockApi({ summary: makeSummary({ file: { kind: "submission", response_columns: [], status_share: 0 } }) }).fn);
+    show();
+    await screen.findByTestId("verdict");
+    expect(screen.queryByTestId("file-kind-note")).toBeNull();
+  });
+
+  describe("Arabic interface", () => {
+    const arabicSummary = () => makeSummary({
+      labels: { Bupa: "بوبا العربية", Tawuniya: "التعاونية", Radiology: "الأشعة", "MRI Brain": "رنين الدماغ" },
+      rules: [{ id: "R-12", title: "Repeated imaging", title_ar: "تكرار الأشعة", family: "MN", lines: 44 }],
+    });
+    const arabicLine = (row: number) => makeLine(row, {
+      payer_label: "بوبا العربية", department_label: "الأشعة", service_label: "رنين مغناطيسي للدماغ", category_label: "الفحوصات",
+    });
+
+    it("shows names, filter options and rule titles in Arabic while the filter keeps sending the English key", async () => {
+      window.localStorage.setItem("rcm.lang", "ar");
+      const api = mockApi({ summary: arabicSummary(), lines: () => linesPage([arabicLine(1)]) });
+      vi.stubGlobal("fetch", api.fn);
+      show();
+      const table = await screen.findByTestId("lines-table");
+      expect(within(table).getByText("رنين مغناطيسي للدماغ")).toBeInTheDocument();
+      expect(within(table).getByText("بوبا العربية")).toBeInTheDocument();
+      expect(within(table).queryByText("MRI Brain")).toBeNull();
+      const payer = screen.getByLabelText("جهة الدفع");
+      expect(within(payer).getByRole("option", { name: "بوبا العربية" })).toHaveValue("Bupa");
+      await userEvent.selectOptions(payer, "Bupa");
+      await waitFor(() => expect(last(lineCalls(api.calls)).get("payer")).toBe("Bupa"));
+      expect(screen.getByTestId("filter-chip")).toHaveTextContent("بوبا العربية");
+    });
+
+    it("falls back to the English name when a name has no Arabic form", async () => {
+      window.localStorage.setItem("rcm.lang", "ar");
+      vi.stubGlobal("fetch", mockApi({ summary: makeSummary({ labels: {} }), lines: () => linesPage([makeLine(1, { payer_label: null })]) }).fn);
+      show();
+      const table = await screen.findByTestId("lines-table");
+      expect(within(table).getByText("Bupa")).toBeInTheDocument();
+    });
+
+    it("opens the drawer with Arabic names", async () => {
+      window.localStorage.setItem("rcm.lang", "ar");
+      vi.stubGlobal("fetch", mockApi({ summary: arabicSummary(), lines: () => linesPage([arabicLine(1)]) }).fn);
+      show();
+      await screen.findAllByTestId("line-row");
+      await userEvent.click(screen.getAllByRole("button", { name: /^فتح/ })[0]);
+      const facts = within(await screen.findByRole("dialog")).getByTestId("drawer-facts");
+      expect(facts).toHaveTextContent("رنين مغناطيسي للدماغ");
+      expect(facts).toHaveTextContent("الفحوصات");
+      expect(facts).not.toHaveTextContent("Imaging");
+    });
+
+    it("asks for the advice in Arabic and refetches when the language changes", async () => {
+      window.localStorage.setItem("rcm.lang", "ar");
+      const api = mockApi({ summary: arabicSummary(), lines: () => linesPage([arabicLine(1)]) });
+      vi.stubGlobal("fetch", api.fn);
+      show();
+      await screen.findAllByTestId("line-row");
+      await userEvent.click(screen.getAllByRole("button", { name: /^فتح/ })[0]);
+      await screen.findByRole("dialog");
+      await waitFor(() => expect(api.calls.some((c) => /\/lines\/1\/advice\?lang=ar$/.test(c))).toBe(true));
+    });
+  });
+
   it("opens a line from its Details button and splits the drawer into labelled sections", async () => {
     vi.stubGlobal("fetch", mockApi().fn);
     show();
@@ -221,7 +360,7 @@ describe("BatchPage", () => {
     const { fn, calls } = mockApi({ statuses: ["running", "running", "done"] });
     vi.stubGlobal("fetch", fn);
     show();
-    await screen.findByRole("heading", { level: 1, name: "claims_march.xlsx" });
+    await screen.findByRole("heading", { level: 2, name: "claims_march.xlsx" });
     expect(calls.filter((c) => /\/v1\/batches\/b1$/.test(c)).length).toBeGreaterThanOrEqual(3);
   });
 
@@ -299,7 +438,7 @@ describe("BatchPage", () => {
     expect(within(panel).getByText("Complete blood count")).toBeInTheDocument();
     expect(within(panel).getByText("30")).toBeInTheDocument();
     await userEvent.click(within(panel).getByRole("button", { name: "Upload the file again" }));
-    expect(await screen.findByTestId("loc")).toHaveTextContent("/");
+    expect(await screen.findByTestId("loc")).toHaveTextContent("/upload");
   });
 
   it("opens the drawer on row click, closes it with Esc and restores focus to the row", async () => {

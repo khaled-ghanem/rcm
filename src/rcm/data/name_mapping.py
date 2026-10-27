@@ -21,6 +21,7 @@ from dataclasses import dataclass
 import pandas as pd
 
 from rcm.data.claims_parser import payer_type
+from rcm.data.membership import is_in
 from rcm.models.reference import NAME_FIELDS, ReferenceProfile
 
 FIELDS = tuple(NAME_FIELDS)  # payer, department, service
@@ -72,6 +73,14 @@ def _present(values: pd.Series) -> pd.Series:
     return values.notna() & values.astype("string").str.strip().ne("").fillna(False)
 
 
+def _lookup(profile: ReferenceProfile, field: str) -> dict[str, str]:
+    """`normalized_lookup` of a field's known names, built once per loaded profile (thousands of names)."""
+    cache = profile.__dict__.setdefault("_name_lookups", {})
+    if field not in cache:
+        cache[field] = normalized_lookup(profile.known_set(field))
+    return cache[field]
+
+
 def apply_name_mapping(
     clean: pd.DataFrame, profile: ReferenceProfile | None, aliases: Mapping[str, Mapping[str, str]] | None = None
 ) -> pd.DataFrame:
@@ -87,14 +96,14 @@ def apply_name_mapping(
     if profile is None or len(out) == 0:
         return out
     for field, column in NAME_FIELDS.items():
-        known = set(profile.known.get(field, []))
+        known = profile.known_set(field)
         if not known:
             continue
         values = out[column]
-        candidates = values[_present(values) & ~values.astype("string").isin(known)].astype(str).unique()
+        candidates = values[_present(values) & ~is_in(values, known)].astype(str).unique()
         if len(candidates) == 0:
             continue
-        lookup, field_aliases = normalized_lookup(known), (aliases or {}).get(field, {})
+        lookup, field_aliases = _lookup(profile, field), (aliases or {}).get(field, {})
         replacement = {}
         for value in candidates:
             found = match_name(value, lookup, field_aliases, known)
@@ -102,7 +111,7 @@ def apply_name_mapping(
                 replacement[value] = found.target
         if not replacement:
             continue
-        hit = values.astype("string").isin(list(replacement))
+        hit = is_in(values, set(replacement))
         out.loc[hit, f"{MAPPED_FROM_PREFIX}{field}"] = values[hit].astype(str)
         out[column] = values.where(~hit, values.astype(str).map(replacement))
         if field == "payer":

@@ -69,9 +69,38 @@ def train_head(
     return train_booster(x_fit, y_fit, x_stop, y_stop, params, seed, BINARY_OBJECTIVE)
 
 
+def lgb_matrix(x: pd.DataFrame, booster: lgb.Booster) -> np.ndarray:
+    """The float matrix LightGBM builds from a DataFrame (columns in the booster's order, categories as the codes of
+    its training categories, missing as NaN), built once so that every bagged booster can reuse it: converting the
+    frame inside each `predict` call was most of the time of scoring a single line."""
+    data = x[booster.feature_name()]
+    categorical = [c for c in data.columns if isinstance(data[c].dtype, pd.CategoricalDtype)]
+    known = booster.pandas_categorical or []
+    if len(categorical) != len(known):
+        raise ValueError("the frame's categorical columns do not match the model's")
+    out = np.empty((len(data), data.shape[1]), dtype=np.float64)
+    numeric = [i for i, c in enumerate(data.columns) if c not in categorical]
+    if numeric:
+        block = data.iloc[:, numeric]
+        if any(pd.api.types.is_object_dtype(t) for t in block.dtypes):
+            block = block.apply(pd.to_numeric, errors="coerce")
+        out[:, numeric] = block.to_numpy(dtype=np.float64, na_value=np.nan)
+    for column, categories in zip(categorical, known, strict=True):
+        codes = pd.Categorical(data[column], categories=categories).codes.astype(np.float64)
+        codes[codes == -1] = np.nan
+        out[:, data.columns.get_loc(column)] = codes
+    return out
+
+
 def mean_predict(boosters: list[lgb.Booster], x: pd.DataFrame) -> np.ndarray:
     if not boosters:
         raise ValueError("No boosters to predict with")
     if len(x) == 0:
         return np.zeros(0)
-    return np.mean([b.predict(x, num_iteration=b.best_iteration) for b in boosters], axis=0)
+    first = boosters[0]
+    shared = lgb_matrix(x, first)  # bagged boosters were trained on the same frame: one matrix serves them all
+    out = []
+    for b in boosters:
+        same = b.pandas_categorical == first.pandas_categorical and b.feature_name() == first.feature_name()
+        out.append(b.predict(shared if same else lgb_matrix(x, b), num_iteration=b.best_iteration))
+    return np.mean(out, axis=0)

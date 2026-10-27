@@ -86,7 +86,7 @@ def register_mapping_routes(
                 raw = read_upload(path)
             except UploadError as exc:
                 raise ApiError(422, "bad_upload", str(exc)) from exc
-        return svc.mapping_report(raw, load_aliases(db, user.tenant_id))
+        return svc.mapping_report(raw, load_aliases(db, user.tenant_id), user.tenant_id)
 
     def _tmp_dir(request: Request) -> Path:
         folder = request.app.state.settings.data_dir / "tmp"

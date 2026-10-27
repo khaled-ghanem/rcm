@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import pandas as pd
 
+from rcm.data.membership import is_in
+
 OTHER = "OTHER"
 
 
@@ -23,8 +25,11 @@ class CategoryVocabulary:
 
     def transform_column(self, column: str, values: pd.Series) -> pd.Series:
         known = self.categories[column]
+        sets = self.__dict__.setdefault("_sets", {})
+        if column not in sets:
+            sets[column] = frozenset(known)
         as_text = values.astype("string")
-        mapped = as_text.where(as_text.isin(known) | as_text.isna(), OTHER)
+        mapped = as_text.where(is_in(as_text, sets[column]) | as_text.isna(), OTHER)
         return pd.Series(pd.Categorical(mapped.astype(object), categories=known), index=values.index)
 
     def get_state(self) -> dict:

@@ -1,0 +1,58 @@
+import { lazy, Suspense, type ReactNode } from "react";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Boot, ScrollTop } from "../shared/components/PageFrame";
+import { inAdminConsole, useAuth } from "./auth";
+import { InvitePage, SupportStartPage } from "./pages/InvitePage";
+import { SsoReturnPage } from "./components/sso/Sso";
+import { LoginPage } from "./pages/LoginPage";
+
+const AppRoutes = lazy(() => import("./SignedInRoutes").then((m) => ({ default: m.AppRoutes })));
+const AdminRoutes = lazy(() => import("./SignedInRoutes").then((m) => ({ default: m.AdminRoutes })));
+const OwnerRoutes = lazy(() => import("./SignedInRoutes").then((m) => ({ default: m.OwnerRoutes })));
+
+function RequireSignIn({ children }: { children: ReactNode }) {
+  const { status } = useAuth();
+  const { pathname, search } = useLocation();
+  if (status !== "ready") return <Navigate to={`/login?next=${encodeURIComponent(pathname + search)}`} replace />;
+  return <>{children}</>;
+}
+
+function RequireAdmin({ children }: { children: ReactNode }) {
+  const { status, me } = useAuth();
+  const { pathname, search } = useLocation();
+  if (status !== "ready" || !inAdminConsole(me)) return <Navigate to={`/admin/login?next=${encodeURIComponent(pathname + search)}`} replace />;
+  return <>{children}</>;
+}
+
+/** Teriaq's owner console: the platform owner through the admin sign-in; a hospital's admin lands on their console. */
+function RequireOwner({ children }: { children: ReactNode }) {
+  const { status, me } = useAuth();
+  const { pathname, search } = useLocation();
+  if (status !== "ready" || !inAdminConsole(me)) return <Navigate to={`/admin/login?next=${encodeURIComponent(pathname + search)}`} replace />;
+  if (!me?.platform_owner) return <Navigate to="/admin" replace />;
+  return <>{children}</>;
+}
+
+/**
+ * The platform (the subscribers' services): two sign-in doors, the owner console, the admin console, and the services. No marketing
+ * here: the site is its own build (src/site), and "/" is the person's workspace.
+ */
+export default function App() {
+  const { status } = useAuth();
+  if (status === "loading") return <Boot />;
+  return (
+    <>
+      <ScrollTop />
+      <Routes>
+        <Route path="/login" element={<LoginPage console="app" />} />
+        <Route path="/admin/login" element={<LoginPage console="admin" />} />
+        <Route path="/invite/:token" element={<InvitePage />} />
+        <Route path="/support" element={<SupportStartPage />} />
+        <Route path="/sso" element={<SsoReturnPage />} />
+        <Route path="/owner/*" element={<RequireOwner><Suspense fallback={<Boot />}><OwnerRoutes /></Suspense></RequireOwner>} />
+        <Route path="/admin/*" element={<RequireAdmin><Suspense fallback={<Boot />}><AdminRoutes /></Suspense></RequireAdmin>} />
+        <Route path="*" element={<RequireSignIn><Suspense fallback={<Boot />}><AppRoutes /></Suspense></RequireSignIn>} />
+      </Routes>
+    </>
+  );
+}

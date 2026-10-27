@@ -31,7 +31,11 @@ def test_summary_is_consistent_and_has_no_patient_fields(client, token, done, tm
     assert len(s["by_payer"]) <= 10 and s["by_payer"] == sorted(s["by_payer"], key=lambda g: -g["flagged_amount"])
     assert all(0 <= g["flagged_share"] <= 1 for g in s["by_payer"])
     assert t["not_assessed"] > 0 and any(u["name"] == "SOME BRAND NEW PAYER" for u in s["unmapped"])
-    assert s["quality"]["unmapped_names"] == len(s["unmapped"]) and s["quality"]["unmapped_lines"] >= t["not_assessed"] > 0
+    # not assessed = an unseen payer/service (to be mapped) or a hospital internal account (never mapped, never scored)
+    assert s["quality"]["unmapped_names"] == len(s["unmapped"])
+    assert s["quality"]["unmapped_lines"] + t["internal_account"] >= t["not_assessed"] > 0
+    internal = {"CHARITY", "DIRECT ACCOUNT", "EXPENSE ACCOUNT", "RED CRESCENT / EMERGENCY", "PRINCE CATEGORY"}
+    assert not internal & {u["name"] for u in s["unmapped"]}
     assert s["period"]["from"] <= s["period"]["to"]
     summary_path, lines_path = report_paths(tmp_path / "batches", done)
     stored = pd.read_parquet(lines_path)

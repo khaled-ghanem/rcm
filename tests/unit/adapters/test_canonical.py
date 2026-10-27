@@ -43,7 +43,9 @@ def test_control_characters_stripped():
 def test_raw_frame_layout_and_request_numbers():
     r = req(line(line_id="1", request_id="X"), line(line_id="2", request_id="Y"), line(line_id="3", request_id="X"))
     raw, numbers = to_raw_frame(r)
-    assert list(raw.columns) == list(RAW_COLUMNS) and numbers == {"X": 1, "Y": 2}
+    # the export layout, then the patient id (for the member history) and the caller's request id (its identity there)
+    assert list(raw.columns) == [*RAW_COLUMNS, "PatientID", "RequestRef"] and numbers == {"X": 1, "Y": 2}
+    assert raw["RequestRef"].tolist() == ["X", "Y", "X"] and (raw["PatientID"] == "").all()
     assert raw["SubRequest"].tolist() == ["1-INV", "2-INV", "1-INV"]
     assert (raw["LastStatus"] == "").all()
 

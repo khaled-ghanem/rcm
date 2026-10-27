@@ -54,7 +54,7 @@ FEATURES: tuple[FeatureSpec, ...] = tuple(
         "icd_category": ("icd_category",), "icd_block": ("icd_category",),
     })
     + _specs(GROUP_CLINICAL, "num", {
-        "age": ("age",), "n_icd": ("n_icd", "clinical_defect"), "chief_len": ("chief_len",),
+        "age": ("age", "department", "clinical_defect"), "n_icd": ("n_icd", "clinical_defect"), "chief_len": ("chief_len",),
     })
     + [FeatureSpec(f"icd_top_{i:02d}", "bool", GROUP_CLINICAL, ("icd_categories", "clinical_defect"))
        for i in range(1, TOP_ICD_SLOTS + 1)]

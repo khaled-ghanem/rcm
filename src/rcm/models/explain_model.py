@@ -23,6 +23,14 @@ DISPLAY_FEATURES = (
     "price_ratio_service", "price_ratio_payer_service", "te_service", "te_payer_service", "te_icd_service", "te_icd_any_min", "te_payer",
 )
 
+# What a clerk can change before sending, versus what only describes the situation (who the payer is, how often
+# this service was cut in the past). The advice is built from the first kind; the second is shown as context.
+ACTIONABLE_FEATURES = frozenset({
+    "icd_present", "text_present", "request_amount", "unit_price", "dup_service_in_request", "dup_position",
+    "price_ratio_service", "price_ratio_payer_service",
+})
+KIND_ACTIONABLE, KIND_CONTEXT = "actionable", "context"
+
 _Detail = Callable[[pd.Series, pd.Series, object], str | None]
 
 
@@ -35,7 +43,8 @@ def _ratio(feature: str) -> _Detail:
 
 
 def _number(feature: str, template: str) -> _Detail:
-    return lambda feats, ctx, S: None if pd.isna(feats[feature]) else template.format(feats[feature])
+    """`{currency}` in the template is the language's currency name."""
+    return lambda feats, ctx, S: None if pd.isna(feats[feature]) else template.format(feats[feature], currency=S.CURRENCY)
 
 
 def _context(column: str) -> _Detail:
@@ -51,7 +60,7 @@ DETAIL_BUILDERS: dict[str, _Detail] = {
     "department": _context("department"), "icd_category": _context("icd_category"),
     "icd_present": _present("icd_present"), "text_present": _present("text_present"),
     "age": _number("age", "{:.0f}"), "copay_pct": _number("copay_pct", "{:.0f}%"),
-    "request_amount": _number("request_amount", "{:,.0f} SAR"), "unit_price": _number("unit_price", "{:,.0f} SAR"),
+    "request_amount": _number("request_amount", "{:,.0f} {currency}"), "unit_price": _number("unit_price", "{:,.0f} {currency}"),
     "price_ratio_service": _ratio("price_ratio_service"), "price_ratio_payer_service": _ratio("price_ratio_payer_service"),
     "te_service": _percent("te_service"), "te_payer_service": _percent("te_payer_service"),
     "te_icd_service": _percent("te_icd_service"), "te_icd_any_min": _percent("te_icd_any_min"),
@@ -100,6 +109,7 @@ def top_factors(
             items.append({
                 "feature": name, "label": S.FEATURE_LABELS.get(name, UNLABELLED), "detail": detail,
                 "direction": "up" if value > 0 else "down", "value": float(value),
+                "kind": KIND_ACTIONABLE if name in ACTIONABLE_FEATURES else KIND_CONTEXT,
             })
             if len(items) == k:
                 break
@@ -107,4 +117,4 @@ def top_factors(
     return result
 
 
-__all__ = ["FEATURE_LABELS", "DISPLAY_FEATURES", "label_for", "missing_labels", "contributions", "top_factors"]
+__all__ = ["FEATURE_LABELS", "DISPLAY_FEATURES", "ACTIONABLE_FEATURES", "label_for", "missing_labels", "contributions", "top_factors"]

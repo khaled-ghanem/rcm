@@ -1,14 +1,30 @@
 FROM python:3.12-slim
+# CPU wheels of llama-cpp-python; for a GPU image build with
+#   --build-arg LLAMA_CPP_INDEX=https://abetlen.github.io/llama-cpp-python/whl/cu124
+# or run the model in the `llm` service (llama.cpp server) and set RCM_LOCAL_LLM_BASE_URL.
+ARG LLAMA_CPP_INDEX=https://abetlen.github.io/llama-cpp-python/whl/cpu
+# the API image on a server that runs the model in its own llama.cpp container needs no local-llm extra
+ARG EXTRAS=postgres,aws,local-llm,dictation
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY pyproject.toml ./
 COPY src ./src
-RUN pip install --no-cache-dir -e ".[postgres]"
+RUN pip install --no-cache-dir --prefer-binary --extra-index-url "${LLAMA_CPP_INDEX}" \
+        -e ".[${EXTRAS}]"
 COPY rules ./rules
 COPY alembic.ini ./
 COPY alembic ./alembic
-RUN useradd -m rcm && mkdir -p /app/data /app/models && chown -R rcm /app/data /app/models
+COPY scripts ./scripts
+COPY ml/__init__.py ml/build_icd10am.py ml/build_world.py ml/make_demo_export.py ml/reset_demo.py ml/train_tenant.py ./ml/
+# a hospital's own model is trained in the API container (rcm/admin/training.py runs ml/train_tenant.py)
+COPY ml/configs/costs.yaml ./ml/configs/
+COPY docker/entrypoint.sh /entrypoint.sh
+# the folders named volumes mount on exist in the image, so a new volume starts owned by rcm (not root)
+RUN chmod +x /entrypoint.sh && useradd -m rcm && mkdir -p /app/data/db /app/data/batches /app/data/demo /app/data/booking /app/models \
+    && chown -R rcm /app/data /app/models
 USER rcm
 EXPOSE 8000
+# models are not baked into the image: the entrypoint pulls them from S3 when a bucket is set (EC2), else mount models/
+ENTRYPOINT ["/entrypoint.sh"]
 CMD ["uvicorn", "rcm.api.app:create_app", "--factory", "--host", "0.0.0.0", "--port", "8000"]

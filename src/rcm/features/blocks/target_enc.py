@@ -49,8 +49,10 @@ class _Table:
         return self
 
     def encode(self, keys: pd.Series, prior: float) -> tuple[pd.Series, pd.Series]:
-        n = keys.map(self.count).fillna(0.0).astype(float)
-        s = keys.map(self.sum_y).fillna(0.0).astype(float)
+        # plain dict lookups: Series.map(dict) turns the whole table into an index on every call, which made scoring
+        # one line take about half a second; a missing or NaN key counts 0, as before
+        n = pd.Series([self.count.get(k, 0.0) for k in keys], index=keys.index, dtype=float)
+        s = pd.Series([self.sum_y.get(k, 0.0) for k in keys], index=keys.index, dtype=float)
         return smoothed_rate(s, n, prior), n
 
 

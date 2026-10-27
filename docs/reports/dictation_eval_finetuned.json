@@ -1,0 +1,415 @@
+{
+  "model": "fine-tuned (saudi_rcm_qwen_gguf)",
+  "samples_source": "synthetic",
+  "summary": {
+    "samples": 18,
+    "missing_ok": 1.0,
+    "documented_ok": 0.889,
+    "facts_kept": 1.0,
+    "icd_hit1": 0.5,
+    "icd_recall3": 0.444,
+    "gaps_found": 0.667,
+    "flags": {
+      "unsupported_number": 9,
+      "boilerplate_removed": 7,
+      "not_english": 5
+    },
+    "mean_seconds": 62.5
+  },
+  "rows": [
+    {
+      "ref": "SYN-DICT-acs-complete",
+      "variant": "complete",
+      "missing_ok": true,
+      "documented_ok": true,
+      "facts_kept": 1.0,
+      "flags": [
+        "unsupported_number"
+      ],
+      "icd_hit1": true,
+      "icd_recall3": 0.6666666666666666,
+      "gaps_found": true,
+      "seconds": 112.0,
+      "structured_by": "local-qwen2.5-7b",
+      "form": {
+        "chief_complaint": "Severe retrosternal chest pain for 2 hours with diaphoresis",
+        "history_of_present_illness": "45-year-old male with history of hypertension and Type 2 Diabetes presented to the emergency department with acute onset severe retrosternal chest pain associated with profuse diaphoresis lasting for 2 hours.",
+        "physical_examination": "BP: 160/95 mmHg, HR: 108",
+        "investigations_and_labs": "12-lead ECG requested; STAT Troponin ordered",
+        "treatment_plan": "Unstable Angina suspected; Aspirin 300 mg PO STAT; Admission to CCU facilitated."
+      }
+    },
+    {
+      "ref": "SYN-DICT-acs-no_exam",
+      "variant": "no_exam",
+      "missing_ok": true,
+      "documented_ok": false,
+      "facts_kept": 1.0,
+      "flags": [
+        "boilerplate_removed",
+        "boilerplate_removed"
+      ],
+      "icd_hit1": true,
+      "icd_recall3": 0.6666666666666666,
+      "gaps_found": true,
+      "seconds": 71.6,
+      "structured_by": "local-qwen2.5-7b",
+      "form": {
+        "chief_complaint": "severe retrosternal chest pain of 2 hours duration with diaphoresis",
+        "history_of_present_illness": "54-year-old male with history of hypertension and type 2 diabetes presented to the emergency department with acute onset severe retrosternal chest pain of 2 hours duration associated with profuse diaphoresis",
+        "physical_examination": "Not documented",
+        "investigations_and_labs": "Not documented",
+        "treatment_plan": "Aspirin 300 mg PO STAT; admission to the Coronary Care Unit (CCU) ordered."
+      }
+    },
+    {
+      "ref": "SYN-DICT-acs-no_duration",
+      "variant": "no_duration",
+      "missing_ok": true,
+      "documented_ok": true,
+      "facts_kept": 1.0,
+      "flags": [
+        "unsupported_number",
+        "unsupported_number"
+      ],
+      "icd_hit1": true,
+      "icd_recall3": 0.6666666666666666,
+      "gaps_found": false,
+      "seconds": 93.9,
+      "structured_by": "local-qwen2.5-7b",
+      "form": {
+        "chief_complaint": "Severe chest pain radiating to the left arm for 1 hour",
+        "history_of_present_illness": "54-year-old male with known history of hypertension and type 2 diabetes presented to the emergency department with acute onset severe chest pain of 1 hour duration, radiating to the left shoulder and arm, associated with profuse sweating.",
+        "physical_examination": "BP: 160/95 mmHg, HR: 108 bpm",
+        "investigations_and_labs": "12-lead ECG performed; Troponin ordered",
+        "treatment_plan": "Unstable angina diagnosed; Aspirin 300 mg PO STAT; Admission to CCU for further evaluation and management."
+      }
+    },
+    {
+      "ref": "SYN-DICT-disc-complete",
+      "variant": "complete",
+      "missing_ok": true,
+      "documented_ok": true,
+      "facts_kept": 1.0,
+      "flags": [],
+      "icd_hit1": true,
+      "icd_recall3": 1.0,
+      "gaps_found": true,
+      "seconds": 82.4,
+      "structured_by": "local-qwen2.5-7b",
+      "form": {
+        "chief_complaint": "45-year-old male with severe low back pain radiating to the left lower extremity for 2 weeks",
+        "history_of_present_illness": "Not documented",
+        "physical_examination": "Straight leg raise test positive on the left at 35 degrees, bilateral motor power 5/5",
+        "investigations_and_labs": "Magnetic Resonance Imaging (MRI) of the lumbar spine ordered",
+        "treatment_plan": "Celecoxib 200 mg PO OD, physical therapy referral"
+      }
+    },
+    {
+      "ref": "SYN-DICT-disc-no_exam",
+      "variant": "no_exam",
+      "missing_ok": true,
+      "documented_ok": true,
+      "facts_kept": 1.0,
+      "flags": [],
+      "icd_hit1": true,
+      "icd_recall3": 1.0,
+      "gaps_found": true,
+      "seconds": 81.4,
+      "structured_by": "local-qwen2.5-7b",
+      "form": {
+        "chief_complaint": "45-year-old male with 2-week history of severe low back pain radiating to the left lower extremity",
+        "history_of_present_illness": "Not documented",
+        "physical_examination": "Not documented",
+        "investigations_and_labs": "Magnetic Resonance Imaging (MRI) of the lumbar spine performed",
+        "treatment_plan": "Celecoxib 200 mg orally, physical therapy referral"
+      }
+    },
+    {
+      "ref": "SYN-DICT-disc-no_duration",
+      "variant": "no_duration",
+      "missing_ok": true,
+      "documented_ok": true,
+      "facts_kept": 1.0,
+      "flags": [],
+      "icd_hit1": true,
+      "icd_recall3": 1.0,
+      "gaps_found": false,
+      "seconds": 73.3,
+      "structured_by": "local-qwen2.5-7b",
+      "form": {
+        "chief_complaint": "45-year-old male with severe low back pain radiating to the left lower extremity",
+        "history_of_present_illness": "Not documented",
+        "physical_examination": "Straight leg raise test positive on the left at 35 degrees, left lower extremity motor power 5/5",
+        "investigations_and_labs": "Magnetic Resonance Imaging (MRI) of the lumbar spine ordered",
+        "treatment_plan": "Celecoxib 200 mg orally, physical therapy referral"
+      }
+    },
+    {
+      "ref": "SYN-DICT-otitis-complete",
+      "variant": "complete",
+      "missing_ok": true,
+      "documented_ok": true,
+      "facts_kept": 1.0,
+      "flags": [
+        "boilerplate_removed"
+      ],
+      "icd_hit1": false,
+      "icd_recall3": 0.0,
+      "gaps_found": true,
+      "seconds": 53.5,
+      "structured_by": "local-qwen2.5-7b",
+      "form": {
+        "chief_complaint": "4-year-old female: 2-day history of right ear pain associated with fever",
+        "history_of_present_illness": "Not documented",
+        "physical_examination": "Mild bulging and erythema of the right tympanic membrane",
+        "investigations_and_labs": "Not documented",
+        "treatment_plan": "Amoxicillin 400 mg PO BD, Paracetamol for fever"
+      }
+    },
+    {
+      "ref": "SYN-DICT-otitis-no_exam",
+      "variant": "no_exam",
+      "missing_ok": true,
+      "documented_ok": true,
+      "facts_kept": 1.0,
+      "flags": [],
+      "icd_hit1": false,
+      "icd_recall3": 0.0,
+      "gaps_found": true,
+      "seconds": 39.1,
+      "structured_by": "local-qwen2.5-7b",
+      "form": {
+        "chief_complaint": "right ear pain, fever for 2 days",
+        "history_of_present_illness": "Not documented",
+        "physical_examination": "Not documented",
+        "investigations_and_labs": "Not documented",
+        "treatment_plan": "Amoxicillin 400 mg PO BD, Paracetamol"
+      }
+    },
+    {
+      "ref": "SYN-DICT-otitis-no_duration",
+      "variant": "no_duration",
+      "missing_ok": true,
+      "documented_ok": true,
+      "facts_kept": 1.0,
+      "flags": [
+        "unsupported_number",
+        "unsupported_number",
+        "boilerplate_removed"
+      ],
+      "icd_hit1": false,
+      "icd_recall3": 0.0,
+      "gaps_found": false,
+      "seconds": 54.2,
+      "structured_by": "local-qwen2.5-7b",
+      "form": {
+        "chief_complaint": "Rapid onset painful right ear with fever for 1 day",
+        "history_of_present_illness": "4-year-old female child with acute onset right ear pain and fever for 1 day",
+        "physical_examination": "Tympanic membrane bulging and erythema noted on right ear examination",
+        "investigations_and_labs": "Not documented",
+        "treatment_plan": "Amoxicillin 400 mg PO BD and Paracetamol ordered"
+      }
+    },
+    {
+      "ref": "SYN-DICT-gastroenteritis-complete",
+      "variant": "complete",
+      "missing_ok": true,
+      "documented_ok": true,
+      "facts_kept": 1.0,
+      "flags": [
+        "not_english",
+        "not_english",
+        "not_english"
+      ],
+      "icd_hit1": false,
+      "icd_recall3": 0.0,
+      "gaps_found": true,
+      "seconds": 60.2,
+      "structured_by": "local-qwen2.5-7b",
+      "form": {
+        "chief_complaint": "3 يعنى呕吐和腹泻一天了",
+        "history_of_present_illness": "3岁男童，1天前开始出现呕吐和腹泻，伴有轻度脱水",
+        "physical_examination": "口唇干燥，眼窝凹陷，皮肤弹性差，Cap refill < 2秒",
+        "investigations_and_labs": "Stool analysis ordered",
+        "treatment_plan": "ORS (Oral Rehydration Solution) administered; Ondansetron 2 mg given"
+      }
+    },
+    {
+      "ref": "SYN-DICT-gastroenteritis-no_exam",
+      "variant": "no_exam",
+      "missing_ok": true,
+      "documented_ok": true,
+      "facts_kept": 1.0,
+      "flags": [
+        "not_english",
+        "boilerplate_removed"
+      ],
+      "icd_hit1": false,
+      "icd_recall3": 0.0,
+      "gaps_found": true,
+      "seconds": 48.0,
+      "structured_by": "local-qwen2.5-7b",
+      "form": {
+        "chief_complaint": "3 يعنى acute gastroenteritis بـ vomiting و diarrhea لـ 1 يوم",
+        "history_of_present_illness": "Not documented",
+        "physical_examination": "Not documented",
+        "investigations_and_labs": "Stool analysis ordered.",
+        "treatment_plan": "ORS administration. Ondansetron 2 mg dose given."
+      }
+    },
+    {
+      "ref": "SYN-DICT-gastroenteritis-no_duration",
+      "variant": "no_duration",
+      "missing_ok": true,
+      "documented_ok": true,
+      "facts_kept": 1.0,
+      "flags": [
+        "not_english",
+        "unsupported_number"
+      ],
+      "icd_hit1": false,
+      "icd_recall3": 0.0,
+      "gaps_found": false,
+      "seconds": 49.3,
+      "structured_by": "local-qwen2.5-7b",
+      "form": {
+        "chief_complaint": "3 يعنى child with vomiting and diarrhea",
+        "history_of_present_illness": "Vomiting and diarrhea for 6 hours, mild dehydration",
+        "physical_examination": "Capillary refill less than 2 seconds",
+        "investigations_and_labs": "Stool analysis ordered",
+        "treatment_plan": "ORS and Ondansetron 2 mg"
+      }
+    },
+    {
+      "ref": "SYN-DICT-urti-complete",
+      "variant": "complete",
+      "missing_ok": true,
+      "documented_ok": true,
+      "facts_kept": 1.0,
+      "flags": [
+        "boilerplate_removed"
+      ],
+      "icd_hit1": false,
+      "icd_recall3": 0.0,
+      "gaps_found": true,
+      "seconds": 44.9,
+      "structured_by": "local-qwen2.5-7b",
+      "form": {
+        "chief_complaint": "30-year-old male with 2-day history of runny nose, sore throat, and mild cough",
+        "history_of_present_illness": "Not documented",
+        "physical_examination": "Temperature 37.8 C, chest auscultation clear",
+        "investigations_and_labs": "Not documented",
+        "treatment_plan": "Paracetamol 500 mg PRN for fever; encourage increased oral hydration"
+      }
+    },
+    {
+      "ref": "SYN-DICT-urti-no_exam",
+      "variant": "no_exam",
+      "missing_ok": true,
+      "documented_ok": true,
+      "facts_kept": 1.0,
+      "flags": [],
+      "icd_hit1": false,
+      "icd_recall3": 0.0,
+      "gaps_found": true,
+      "seconds": 35.0,
+      "structured_by": "local-qwen2.5-7b",
+      "form": {
+        "chief_complaint": "30-year-old male with 2-day history of runny nose, sore throat, and mild cough",
+        "history_of_present_illness": "Not documented",
+        "physical_examination": "Not documented",
+        "investigations_and_labs": "Not documented",
+        "treatment_plan": "Paracetamol 500mg PRN, fluids ordered"
+      }
+    },
+    {
+      "ref": "SYN-DICT-urti-no_duration",
+      "variant": "no_duration",
+      "missing_ok": true,
+      "documented_ok": true,
+      "facts_kept": 1.0,
+      "flags": [
+        "boilerplate_removed"
+      ],
+      "icd_hit1": false,
+      "icd_recall3": 0.0,
+      "gaps_found": false,
+      "seconds": 37.0,
+      "structured_by": "local-qwen2.5-7b",
+      "form": {
+        "chief_complaint": "30-year-old male with runny nose, sore throat, and mild cough",
+        "history_of_present_illness": "Not documented",
+        "physical_examination": "Temperature 37.8 C, chest clear",
+        "investigations_and_labs": "Not documented",
+        "treatment_plan": "Paracetamol 500 mg PRN for fever; hydration encouraged"
+      }
+    },
+    {
+      "ref": "SYN-DICT-pneumonia-complete",
+      "variant": "complete",
+      "missing_ok": true,
+      "documented_ok": true,
+      "facts_kept": 1.0,
+      "flags": [
+        "unsupported_number"
+      ],
+      "icd_hit1": true,
+      "icd_recall3": 1.0,
+      "gaps_found": true,
+      "seconds": 68.6,
+      "structured_by": "local-qwen2.5-7b",
+      "form": {
+        "chief_complaint": "67-year-old male presented to emergency with 5-day history of productive cough, fever, and dyspnea",
+        "history_of_present_illness": "Not documented",
+        "physical_examination": "Temperature 39.1 C, respiratory rate 26",
+        "investigations_and_labs": "CXR requested; WBC count ordered",
+        "treatment_plan": "Diagnostic workup and empirical antibiotic therapy (Ceftriaxone 1g IV q24h) initiated for suspected Community-Acquired Pneumonia (CAP)"
+      }
+    },
+    {
+      "ref": "SYN-DICT-pneumonia-no_exam",
+      "variant": "no_exam",
+      "missing_ok": true,
+      "documented_ok": false,
+      "facts_kept": 1.0,
+      "flags": [
+        "unsupported_number"
+      ],
+      "icd_hit1": true,
+      "icd_recall3": 1.0,
+      "gaps_found": true,
+      "seconds": 56.9,
+      "structured_by": "local-qwen2.5-7b",
+      "form": {
+        "chief_complaint": "67-year-old male presented to the emergency department with 5-day history of productive cough, fever, and shortness of breath",
+        "history_of_present_illness": "Not documented",
+        "physical_examination": "Not documented",
+        "investigations_and_labs": "Not documented",
+        "treatment_plan": "Diagnostic workup: chest x-ray, CBC Plan of action: empirical antibiotic therapy with Ceftriaxone 1g IV q24h for suspected community-acquired pneumonia (CAP)"
+      }
+    },
+    {
+      "ref": "SYN-DICT-pneumonia-no_duration",
+      "variant": "no_duration",
+      "missing_ok": true,
+      "documented_ok": true,
+      "facts_kept": 1.0,
+      "flags": [
+        "unsupported_number"
+      ],
+      "icd_hit1": true,
+      "icd_recall3": 1.0,
+      "gaps_found": false,
+      "seconds": 64.3,
+      "structured_by": "local-qwen2.5-7b",
+      "form": {
+        "chief_complaint": "67-year-old male presented to the emergency department with productive cough, fever, and shortness of breath.",
+        "history_of_present_illness": "Not documented",
+        "physical_examination": "Temperature 39.1 C, respiratory rate 26, oxygen saturation 91% on room air (per pulse oximeter). Expiratory wheezes heard bilaterally, more prominent in the right lower lung field.",
+        "investigations_and_labs": "Complete blood count (CBC) and chest radiograph ordered.",
+        "treatment_plan": "Source control: N/A. Antibiotics: Ceftriaxone 1 gram intravenous (IV) once daily. Supportive care: oxygen therapy as tolerated."
+      }
+    }
+  ]
+}

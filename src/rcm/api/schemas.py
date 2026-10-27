@@ -20,6 +20,7 @@ class Factor(BaseModel):
     label: str
     detail: str | None = None
     direction: Literal["up", "down"]
+    kind: Literal["actionable", "context"] = "context"  # actionable: something to change before sending
 
 
 class DataNoteOut(BaseModel):
@@ -76,3 +77,15 @@ class ScoreResponse(BaseModel):
     batch_warning: str | None = None
     latency_ms: float
     lines: list[LineResult]
+
+
+class AdviceOut(BaseModel):
+    """`source` "llm": wording written by a language model and checked against the evidence; "template": the standard wording."""
+
+    source: Literal["llm", "template"]
+    headline: str = ""
+    steps: list[str] = Field(default_factory=list)
+    why: list[str] = Field(default_factory=list)
+    model: str | None = None
+    cached: bool = False
+    fallback_reason: str | None = None
