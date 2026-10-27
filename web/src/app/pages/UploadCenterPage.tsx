@@ -12,7 +12,7 @@ import { useT, useTitle, type MsgKey } from "../../shared/i18n";
 import { productsOf, SERVICES, type Product } from "../../shared/products";
 import { RecentFiles, UploadPage } from "./UploadPage";
 
-type FileType = "claims" | "approvals" | "coverage" | "requests" | "answers";
+type FileType = "claims" | "approvals" | "coverage" | "nphies" | "requests" | "answers";
 
 interface TypeInfo {
   id: FileType;
@@ -21,6 +21,8 @@ interface TypeInfo {
   /** The header of the template a person can download and fill. */
   columns: string[];
   required: number; // the first `required` columns must be there
+  /** FHIR JSON, not a table: no template, the resources it reads instead of columns */
+  json?: boolean;
 }
 
 // the files that belong to a branch (approvals and coverage are the member's, hospital-wide)
@@ -32,6 +34,7 @@ const TYPES: TypeInfo[] = [
   { id: "approvals", service: "recovery", icon: "ready", required: 7,
     columns: ["pa_ref", "member_id", "payer", "service_code", "approved_qty", "decided_on", "valid_until"] },
   { id: "coverage", service: "recovery", icon: "users", required: 4, columns: ["member_id", "payer", "policy_start", "policy_end", "policy_class"] },
+  { id: "nphies", service: "recovery", icon: "link", required: 2, columns: ["ClaimResponse", "CommunicationRequest"], json: true },
   { id: "requests", service: "prior_auth", icon: "review", required: 8,
     columns: ["VisitDateTime", "CategoryName", "ServiceCategory", "SubRequest", "ServiceCode", "ServiceDate", "RequestQuantity",
       "RequestAmount", "ServiceName", "DoctorDepartmentName", "Grade", "CompanyName", "ICDCODE", "ChiefComplains", "Age", "PatientID"] },
@@ -65,8 +68,8 @@ function ClaimsDataUpload({ kind }: { kind: UploadKind }) {
 
   async function load(file: File | undefined) {
     if (!token || !file) return;
-    if (!/\.(xlsx|csv)$/i.test(file.name)) {
-      setError(new LocalError("upload.badType"));
+    if (kind === "nphies" ? !/\.(json|ndjson)$/i.test(file.name) : !/\.(xlsx|csv)$/i.test(file.name)) {
+      setError(new LocalError(kind === "nphies" ? "upload.badJson" : "upload.badType"));
       return;
     }
     setBusy(true);
@@ -84,7 +87,8 @@ function ClaimsDataUpload({ kind }: { kind: UploadKind }) {
 
   return (
     <div className="answers-upload" data-testid={`data-${kind}`}>
-      <Dropzone onFile={(f) => void load(f)} disabled={busy || !token} hint={t("up.dates")} title={t("up.drop")} />
+      <Dropzone onFile={(f) => void load(f)} disabled={busy || !token} hint={t(kind === "nphies" ? "up.nphiesFormat" : "up.dates")} title={t("up.drop")}
+        accept={kind === "nphies" ? ".json,.ndjson,application/json,application/fhir+json" : undefined} />
       {kind === "claims" && (
         <label className="check-inline"><input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} /> {t("data.replace")}</label>
       )}
@@ -168,9 +172,11 @@ export function UploadCenterPage() {
                   </div>
                   <div style={{ display: "flex", flexDirection: "column", gap: "var(--s-2)", alignItems: "flex-start" }}>
                     <span className="used-by"><Icon name={SERVICES[picked.service].icon} size={14} />{t("up.usedBy", { service: t(`svc.${picked.service}.name` as MsgKey) })}</span>
-                    <button type="button" className="btn btn-sm" onClick={() => downloadTemplate(picked)}>
-                      <Icon name="download" size={16} />{t("up.template")}
-                    </button>
+                    {!picked.json && (
+                      <button type="button" className="btn btn-sm" onClick={() => downloadTemplate(picked)}>
+                        <Icon name="download" size={16} />{t("up.template")}
+                      </button>
+                    )}
                   </div>
                 </div>
                 {picked.id === "requests" && <UploadPage embedded />}
@@ -180,7 +186,7 @@ export function UploadCenterPage() {
                     {t("up.answersDone")} <Link to="/insights">{t("up.toInsights")}</Link> · <Link to="/recovery/cases">{t("up.toCases")}</Link>
                   </div>
                 )}
-                {(picked.id === "claims" || picked.id === "approvals" || picked.id === "coverage") && <ClaimsDataUpload kind={picked.id} />}
+                {(picked.id === "claims" || picked.id === "approvals" || picked.id === "coverage" || picked.id === "nphies") && <ClaimsDataUpload kind={picked.id} />}
               </div>
             )}
           </section>

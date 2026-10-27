@@ -99,3 +99,40 @@ def test_bad_files_and_the_sandbox(app_client, token):
     ref = app_client.get("/v1/claims?state=cut&limit=1", headers=token("viewer", "sandbox")).json()["claims"][0]["claim_ref"]
     assert app_client.post(f"/v1/claims/{ref}/check", headers=token("viewer", "sandbox")).status_code == 200
     assert app_client.delete(f"/v1/claims/{ref}", headers=token("admin", "sandbox")).status_code == 409
+
+
+def test_nphies_answers_and_information_requests_land_on_the_claims_on_file(app_client, token):
+    """The payers' FHIR messages (tests/data/nphies, the published IG examples) instead of a CSV of answers."""
+    import json
+
+    from unit.adapters.test_nphies import denied_variant, raw
+
+    operator = token("operator", "h1")
+    claims = ("claim_ref,payer,member_id,service_date,service_code,service_name,quantity,unit_price,item_seq,outcome,"
+              "approved_amount,reason_codes,decided_on\n"
+              "req_3085,BUPA,M-9,2023-12-01,S1,ADMISSION,1,5000,1,,,,\nreq_3085,BUPA,M-9,2023-12-01,S2,CBC,1,300,2,,,,\n"
+              "req_1188070,BUPA,M-9,2023-12-02,S3,MRI,1,900,1,denied,0,SE-1-6,2023-12-05\n")
+    assert upload(app_client, operator, "claims", claims).status_code == 201
+
+    def nphies(content: bytes, who=operator):
+        return app_client.post("/v1/claims/upload", params={"kind": "nphies"}, headers=who,
+                               files={"file": ("answers.json", content, "application/fhir+json")})
+
+    assert nphies(raw("claim-response.json"), token("viewer", "h1")).status_code == 403
+    first = nphies(json.dumps(denied_variant()).encode()).json()
+    assert first["answers"] == 2 and first["claims_not_on_file"] == 0
+    claim = app_client.get("/v1/claims/req_3085", headers=operator).json()
+    decision = claim["items"][1]["decisions"][0]
+    assert (decision["outcome"], decision["approved_amount"], decision["reason_codes"]) == ("denied", 0.0, ["MN-1-1"])
+    assert decision["remark"] == "Not medically justified as documented." and decision["decided_on"] == "2023-12-06"
+    again = nphies(json.dumps(denied_variant()).encode()).json()
+    assert again["answers"] == 0 and again["already_stored"] == 2  # the same file twice stores nothing twice
+    # the payer asks for information about req_1188070, whose item it denied: the request lands on that item
+    held = nphies(raw("communication-request.json")).json()
+    assert held["information_requests"] == 1 and held["not_answers"] == {}
+    item = app_client.get("/v1/claims/req_1188070", headers=operator).json()["items"][0]
+    assert item["decisions"][0]["info_request"].startswith("Please provide an updated lab report")
+    unknown = nphies(raw("claim-response.json").replace(b"req_3085", b"req_unknown")).json()
+    assert unknown["claims_not_on_file"] == 1 and unknown["examples_not_on_file"] == ["req_unknown"]
+    bad = nphies(b"not json")
+    assert bad.status_code == 422 and bad.json()["error"]["code"] == "invalid_upload"

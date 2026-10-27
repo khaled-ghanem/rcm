@@ -15,6 +15,7 @@ from fastapi import Depends, FastAPI, File, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from starlette.concurrency import run_in_threadpool
 
+from rcm.adapters import nphies
 from rcm.admin import branches
 from rcm.api.security import ApiError, User, require_role
 from rcm.claims import ingest
@@ -114,9 +115,10 @@ def register_claims_routes(app: FastAPI) -> None:
         return guarded(lambda: service(request).check_payload(user.tenant_id, body.model_dump(), as_of))
 
     @app.post("/v1/claims/upload", status_code=201)
-    async def upload(request: Request, kind: Literal["claims", "approvals", "coverage"], file: UploadFile = File(...),
+    async def upload(request: Request, kind: Literal["claims", "approvals", "coverage", "nphies"], file: UploadFile = File(...),
                      replace: bool = False, site_id: int | None = None, user: User = Depends(require_role("operator"))):
-        """Claims (one row per item, answers optional), approvals or coverage, as Excel or CSV with ISO dates."""
+        """Claims (one row per item, answers optional), approvals or coverage, as Excel or CSV with ISO dates; or
+        `nphies`: the payers' answers and information requests as NPHIES FHIR JSON (rcm.adapters.nphies)."""
         content = await file.read(MAX_CLAIMS_FILE + 1)
         if len(content) > MAX_CLAIMS_FILE:
             raise ApiError(413, "payload_too_large", "The file is larger than 50 MB")
@@ -128,6 +130,8 @@ def register_claims_routes(app: FastAPI) -> None:
                 site = branches.upload_site(db, user.tenant_id, scope, site_id)
 
         def run() -> dict:
+            if kind == "nphies":
+                return nphies.import_messages(sessions, user.tenant_id, user.user_id, content, scope)
             frame = ingest.read_table(content, file.filename or "")
             if kind == "claims":
                 return ingest.ingest_claims(sessions, user.tenant_id, user.user_id, frame, secret, replace, site, scope)

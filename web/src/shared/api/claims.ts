@@ -10,7 +10,8 @@ export type PackageStatus = "draft" | "approved" | "sent" | "rejected" | "supers
 export type AgentAction =
   | "appeal" | "not_recoverable" | "clinician_task" | "obtain_knowledge" | "request_reason" | "accept" | "human_review";
 export type Outcome = "approved" | "partial" | "denied";
-export type UploadKind = "claims" | "approvals" | "coverage";
+/** nphies: the payers' answers and information requests as NPHIES FHIR JSON (ClaimResponse, CommunicationRequest) */
+export type UploadKind = "claims" | "approvals" | "coverage" | "nphies";
 export const PACKAGE_STATUSES: PackageStatus[] = ["draft", "approved", "sent", "rejected"];
 export const OUTCOMES: Outcome[] = ["approved", "partial", "denied"];
 

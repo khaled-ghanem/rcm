@@ -2,7 +2,9 @@ import { useRef, useState, type DragEvent } from "react";
 import { useT } from "../../shared/i18n";
 
 /** The drop area every upload screen uses. Hands the chosen file to `onFile`; checking it is the caller's job. */
-export function Dropzone({ onFile, disabled, hint, title }: { onFile: (file: File | undefined) => void; disabled?: boolean; hint?: string; title?: string }) {
+export function Dropzone({ onFile, disabled, hint, title, accept = ".xlsx,.csv" }: {
+  onFile: (file: File | undefined) => void; disabled?: boolean; hint?: string; title?: string; accept?: string;
+}) {
   const t = useT();
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -38,7 +40,7 @@ export function Dropzone({ onFile, disabled, hint, title }: { onFile: (file: Fil
         ref={input}
         type="file"
         hidden
-        accept=".xlsx,.csv"
+        accept={accept}
         aria-label={t("upload.fileLabel")}
         data-testid="file-input"
         onChange={(e) => {
