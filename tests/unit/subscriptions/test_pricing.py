@@ -44,3 +44,23 @@ def test_the_book_is_checked():
             PriceBook.from_dict(bad)
     custom = PriceBook.from_dict({"prices": {"claims": 1000}, "branches": [[3, 50]], "bundle": [], "annual": 0})
     assert quote(custom, {"claims": 3})["net_monthly"] == 1000 + 1000 + 500
+
+
+def test_the_two_offers_are_selections_with_their_own_extra_percentage():
+    from rcm.subscriptions.pricing import offer_of, offer_selection
+
+    assert offer_selection("recover", 2) == {"recovery": 2, "insights": 2}
+    assert offer_selection("prevent") == {"prior_auth": 1, "claims": 1, "documentation": 1}
+    assert offer_of(["insights", "recovery"]) == "recover" and offer_of(["recovery"]) is None
+    plain = quote(BOOK, {"recovery": 1, "insights": 1})
+    assert plain["offer"] == "recover" and plain["offer_pct"] == 0 and plain["net_monthly"] == 3600  # the bundle only
+    book = PriceBook.from_dict({"prices": {"recovery": 3000, "insights": 1000, "claims": 2000}, "offers": {"recover": 10}})
+    offered = quote(book, offer_selection("recover"))
+    assert offered["offer_pct"] == 10 and offered["net_monthly"] == round(3000 * 0.9 * 0.9) + round(1000 * 0.9 * 0.9)
+    near = quote(book, {"recovery": 1, "insights": 1, "claims": 1})  # more than the offer: the bundle, not the offer
+    assert near["offer"] is None and near["offer_pct"] == 0
+    assert book.as_dict()["offers"] == {"recover": 10.0, "prevent": 0.0}
+    with pytest.raises(PricingError):
+        offer_selection("everything")
+    with pytest.raises(PricingError):
+        PriceBook.from_dict({"offers": {"prevent": 150}})

@@ -14,13 +14,19 @@ export interface PriceBook {
   /** [from this branch on, % off that branch] */
   branches: [number, number][];
   annual: number;
+  /** Extra % off for a selection that is exactly one of the two offers (absent in a book saved before offers). */
+  offers?: Partial<Record<OfferId, number>>;
 }
+export type OfferId = "recover" | "prevent";
 export interface QuoteLine { service: ServiceId; branches: number; price_from: number; list_monthly: number; branches_saving: number; net_monthly: number }
 export interface Quote {
   currency: string;
   billing: "monthly" | "annual";
   lines: QuoteLine[];
   bundle_pct: number;
+  /** The offer the selection is exactly, with its extra discount. */
+  offer?: OfferId | null;
+  offer_pct?: number;
   annual_pct: number;
   list_monthly: number;
   net_monthly: number;

@@ -142,4 +142,31 @@ describe("the owner's prices", () => {
     expect(within(quote).getByText(/Yearly payment: 15% off/)).toBeInTheDocument();
     expect(within(quote).getByText(/Due for the year: 58,140 SAR/)).toBeInTheDocument();
   });
+
+  it("keeps an extra discount per offer and prices an offer in one click", async () => {
+    const book = { currency: "SAR", prices: { recovery: 3000, insights: 1000 }, bundle: [[2, 10]], branches: [[2, 10]], annual: 15,
+      offers: { recover: 10, prevent: 0 } };
+    const calls = server({
+      "GET /v1/owner/pricing": () => json(book),
+      "PUT /v1/owner/pricing": (b) => json(b),
+      "POST /v1/owner/pricing/quote": () => json({ currency: "SAR", billing: "monthly", bundle_pct: 10, offer: "recover", offer_pct: 10,
+        annual_pct: 0, list_monthly: 4000, net_monthly: 3240, saving_monthly: 760, due_per_period: 3240,
+        lines: [{ service: "recovery", branches: 1, price_from: 3000, list_monthly: 3000, branches_saving: 0, net_monthly: 2430 },
+          { service: "insights", branches: 1, price_from: 1000, list_monthly: 1000, branches_saving: 0, net_monthly: 810 }] }),
+    });
+    mount(<OwnerPricingPage />, { tenant_id: "teriaq", platform_owner: true });
+    const prevent = await screen.findByLabelText(/Prevent: extra % off/);
+    expect(screen.getByLabelText(/Recover: extra % off/)).toHaveValue(10);
+    await userEvent.clear(prevent);
+    await userEvent.type(prevent, "5");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect((calls.find((c) => c.key === "PUT /v1/owner/pricing")?.body as { offers: Record<string, number> }).offers)
+      .toEqual({ recover: 10, prevent: 5 }));
+    await userEvent.click(screen.getByRole("button", { name: "Price the Recover offer" }));
+    expect(screen.getByLabelText("Branches for Denial Recovery")).toHaveValue(1);
+    expect(screen.getByLabelText("Branches for Denial Insights")).toHaveValue(1);
+    const quote = await screen.findByTestId("quote");
+    expect(within(quote).getByText("Recover offer: 10% more")).toBeInTheDocument();
+    expect(within(quote).getByText("Bundle discount: 10%")).toBeInTheDocument();
+  });
 });

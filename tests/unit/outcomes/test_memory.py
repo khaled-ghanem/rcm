@@ -1,10 +1,10 @@
 """Payer memory: what each payer did with each service at this organization, from its own answers."""
 
 import pandas as pd
-from unit.outcomes.test_outcome_sections import lines
 
 from rcm.outcomes.intelligence import MIN_CELL
 from rcm.outcomes.memory import build_memory
+from unit.outcomes.test_outcome_sections import lines
 
 
 def history():

@@ -1,16 +1,17 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { ServiceId } from "../../../shared/api/client";
-import { getPriceBook, getQuote, savePriceBook, type PriceBook, type Quote } from "../../../shared/api/plan";
+import { getPriceBook, getQuote, savePriceBook, type OfferId, type PriceBook, type Quote } from "../../../shared/api/plan";
 import { ErrorBanner, Spinner } from "../../../shared/components/Common";
 import { Icon } from "../../../shared/components/Icon";
 import { ServiceGlyph } from "../../../shared/components/ServiceGlyph";
 import { useT, useTitle, type MsgKey } from "../../../shared/i18n";
 import { useFmt } from "../../../shared/i18n/format";
-import { PRODUCT_ORDER } from "../../../shared/products";
+import { OFFERS, PRODUCT_ORDER } from "../../../shared/products";
 import { useAuth } from "../../auth";
 import { useFailure } from "../../components/admin/AdminPanels";
 
 const SERVICES = PRODUCT_ORDER as ServiceId[];
+const OFFER_IDS: OfferId[] = ["recover", "prevent"];
 
 /** Bands as "from:percent" pairs, one per line, for editing. */
 const bandsText = (bands: [number, number][]) => bands.map(([n, p]) => `${n}: ${p}`).join("\n");
@@ -29,6 +30,8 @@ function BookEditor({ book, onSaved }: { book: PriceBook; onSaved: (b: PriceBook
   const [branches, setBranches] = useState(bandsText(book.branches));
   const [annual, setAnnual] = useState(String(book.annual));
   const [currency, setCurrency] = useState(book.currency);
+  const [offers, setOffers] = useState<Record<OfferId, string>>(
+    { recover: String(book.offers?.recover ?? 0), prevent: String(book.offers?.prevent ?? 0) });
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   async function save(e: FormEvent) {
@@ -40,6 +43,7 @@ function BookEditor({ book, onSaved }: { book: PriceBook; onSaved: (b: PriceBook
     try {
       onSaved(await savePriceBook(token, {
         currency: currency.trim().toUpperCase() || "SAR", annual: Number(annual) || 0, bundle: parseBands(bundle), branches: parseBands(branches),
+        offers: { recover: Number(offers.recover) || 0, prevent: Number(offers.prevent) || 0 },
         prices: Object.fromEntries(SERVICES.map((s) => [s, prices[s] === "" ? null : Number(prices[s])])),
       }));
       setSaved(true);
@@ -83,6 +87,15 @@ function BookEditor({ book, onSaved }: { book: PriceBook; onSaved: (b: PriceBook
           <label htmlFor="book-currency" style={{ marginTop: "var(--s-2)" }}>{t("pricing.currency")}</label>
           <input id="book-currency" dir="ltr" maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value)} />
         </div>
+        <fieldset className="field" aria-describedby="book-offers-hint">
+          <legend>{t("pricing.offers")}</legend>
+          {OFFER_IDS.map((o) => (
+            <label key={o} htmlFor={`book-offer-${o}`} className="small">{t("pricing.offerPct", { offer: t(`offer.${o}.name` as MsgKey) })}
+              <input id={`book-offer-${o}`} type="number" min={0} max={99} value={offers[o]} onChange={(e) => setOffers({ ...offers, [o]: e.target.value })} />
+            </label>
+          ))}
+          <small id="book-offers-hint" className="muted">{t("pricing.offersHint")}</small>
+        </fieldset>
       </div>
       <span className="row-actions">
         <button type="submit" className="btn btn-primary" disabled={busy}>{t("users.save")}</button>
@@ -115,6 +128,13 @@ function QuoteCard({ book }: { book: PriceBook }) {
     <section className="card adm-card" aria-labelledby="quote-h">
       <h2 id="quote-h" className="card-title"><Icon name="chart" />{t("pricing.quote")}</h2>
       <p className="muted small">{t("pricing.quoteLede")}</p>
+      <div className="row-actions" role="group" aria-label={t("pricing.offers")}>
+        {OFFER_IDS.map((o) => (
+          <button key={o} type="button" className="btn btn-sm" onClick={() => setSelection(Object.fromEntries(OFFERS[o].map((s) => [s, 1])))}>
+            {t("pricing.useOffer", { offer: t(`offer.${o}.name` as MsgKey) })}
+          </button>
+        ))}
+      </div>
       <div className="price-rows">
         {SERVICES.map((s) => (
           <label key={s} className="price-row">
@@ -152,6 +172,7 @@ function QuoteCard({ book }: { book: PriceBook }) {
           <ul className="quote-discounts">
             {quote.lines.some((l) => l.branches_saving > 0) && <li>{t("pricing.savedBranches", { amount: money(quote.lines.reduce((a, l) => a + l.branches_saving, 0)) })}</li>}
             {quote.bundle_pct > 0 && <li>{t("pricing.savedBundle", { pct: quote.bundle_pct })}</li>}
+            {quote.offer && (quote.offer_pct ?? 0) > 0 && <li>{t("pricing.savedOffer", { offer: t(`offer.${quote.offer}.name` as MsgKey), pct: quote.offer_pct ?? 0 })}</li>}
             {quote.annual_pct > 0 && <li>{t("pricing.savedAnnual", { pct: quote.annual_pct })}</li>}
           </ul>
           <p className="quote-total">

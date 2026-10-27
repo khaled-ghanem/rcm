@@ -3,7 +3,7 @@
 | Method & path | Who | Notes |
 |---|---|---|
 | GET /v1/owner/pricing; PUT /v1/owner/pricing | owner | the price book: "from" prices per service per branch, discounts |
-| POST /v1/owner/pricing/quote | owner | {selection: {service: branches}, billing}: the smart price of a selection |
+| POST /v1/owner/pricing/quote | owner | {selection: {service: branches}, billing} or {offer, branches, billing}: the smart price |
 | PUT /v1/owner/tenants/{id} | owner | {name?, kind?}: the organization's name and kind |
 | GET /v1/admin/subscription | admin, branch admin | each service: state, dates, branches bought and covered, seats, price |
 | PUT /v1/admin/subscription/{service}/sites | admin | {site_ids}: which branches the service covers (within what was bought) |
@@ -31,8 +31,12 @@ Service = Literal["recovery", "prior_auth", "claims", "documentation", "insights
 
 
 class QuoteIn(BaseModel):
+    """A selection of services with their branches, or one of the two offers for a number of branches."""
+
     model_config = ConfigDict(extra="forbid")
-    selection: dict[str, int] = Field(min_length=1)
+    selection: dict[str, int] = Field(default_factory=dict)
+    offer: Literal["recover", "prevent"] | None = None
+    branches: int = Field(default=1, ge=1, le=500)
     billing: Literal["monthly", "annual"] = "monthly"
 
 
@@ -105,7 +109,8 @@ def register_plan_routes(app: FastAPI) -> None:
         with request.app.state.sessions() as db:
             book = pricing.load(db)
         try:
-            return pricing.quote(book, body.selection, body.billing)
+            selection = pricing.offer_selection(body.offer, body.branches) if body.offer else body.selection
+            return pricing.quote(book, selection, body.billing)
         except pricing.PricingError as exc:
             raise ApiError(422, "invalid_pricing", str(exc)) from exc
 

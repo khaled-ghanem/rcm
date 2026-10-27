@@ -162,6 +162,12 @@ def test_the_owner_prices_a_selection_and_names_the_kind(org):
     assert q["net_monthly"] == pytest.approx((3000 + 2700 + 2000) * 0.9) and q["bundle_pct"] == 10
     assert client.post("/v1/owner/pricing/quote", headers=owner,
                        json={"selection": {"documentation": 1}}).json()["error"]["code"] == "invalid_pricing"
+    client.put("/v1/owner/pricing", headers=owner,
+               json={"prices": {"recovery": 3000, "claims": 2000, "insights": 1000}, "offers": {"recover": 10}})
+    offer = client.post("/v1/owner/pricing/quote", headers=owner, json={"offer": "recover", "branches": 1}).json()
+    assert offer["offer"] == "recover" and [line["service"] for line in offer["lines"]] == ["recovery", "insights"]
+    assert offer["net_monthly"] == round(3000 * 0.9 * 0.9) + round(1000 * 0.9 * 0.9)  # bundle 10%, then the offer's 10%
+    assert client.post("/v1/owner/pricing/quote", headers=owner, json={}).json()["error"]["code"] == "invalid_pricing"
     changed = client.put("/v1/owner/tenants/noor", headers=owner, json={"kind": "medical_complex"})
     assert changed.json()["kind"] == "medical_complex"
     assert client.get("/v1/owner/pricing", headers={"Authorization": org[2]("boss")["Authorization"]}).status_code == 403
