@@ -3,6 +3,8 @@
 Project memory for Claude. Read this first; it was written from a full read of the code (2026-10-22).
 The user (Khaled) writes in Egyptian Arabic; answer in Arabic unless asked otherwise. Code, comments and docs are English.
 
+**How a human denial specialist works and how the agent copies it: [docs/denial_specialist.md](docs/denial_specialist.md)**
+(2026-10-28; the plan: shadow specialists, triage card, clinical reviewer for medical necessity, talk-to-payer kit).
 **Decisions record: [docs/decisions.md](docs/decisions.md)** (what was decided, when, why; open questions). The
 2026-10-27 service review and what came of it: [docs/service_review.md](docs/service_review.md); hosting in the Kingdom:
 [docs/hosting_ksa.md](docs/hosting_ksa.md) (estimate only, nothing provisioned).
@@ -664,7 +666,8 @@ sentences about intent and edge cases. Tests: pytest, synthetic data from `tests
   (`PlaybookAgent` in the request), the model-assisted agent (`factory.refiner_factory`, None without a model) refines it
   in BackgroundTasks and replaces it only while it is a draft nobody reviewed; the drawer polls and takes it (or offers it
   when letters were edited). `sheet.action_sheet` adds `Package.sheet`: NPHIES steps per route (new Claim related to the
-  original as "prior", `insurance.preAuthRef`, `supportingInfo` attachments; Communication answering a CommunicationRequest;
+  original as "prior" with ALL its services, approved ones too, per the IG; a cancel-request first when content changes;
+  `insurance.preAuthRef`, `supportingInfo` attachments; Communication answering a CommunicationRequest;
   dispute / settlement / ask-reason outside NPHIES), every value from the package. Letters: `drafting.summary_ar` writes
   Arabic evidence lines, `payer_ar` the glossary name; `_reason` quotes the payer's words when the code was read from
   them (the verifier used to drop those item lines: 32 of 300 claims, now 0). Queue, patterns and packages carry `payer_ar`.

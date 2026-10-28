@@ -116,7 +116,9 @@ tokens and cost. Before real patient documents, the plan is a local model behind
   the package only while it is still a draft nobody reviewed; the reviewer's screen picks up the refined version, or
   offers it when the letters were already edited. A failing model changes nothing.
 - `Package.sheet` (`sheet.action_sheet`): what to key, per route, in NPHIES terms: a new Claim related to the original
-  with relationship "prior" (NPHIES codes: extend, associated, prior, appealing), approvals in `Claim.insurance.preAuthRef`,
+  with relationship "prior" (NPHIES codes: extend, associated, prior, appealing) carrying ALL the original's services,
+  approved ones too (the IG's "Resubmitting Claims"; fixed 2026-10-28, it said "denied items only"), a cancel-request
+  first when the claim's content changes, approvals in `Claim.insurance.preAuthRef`,
   documents as `supportingInfo` attachments, the justification in `supportingInfo`; a Communication answering the payer's
   CommunicationRequest with the documents as payload; the letter itself for a dispute, the settlement center and a
   request for the reason. Every value on the sheet comes from the package.

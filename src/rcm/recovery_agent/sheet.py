@@ -1,9 +1,11 @@
 """The action sheet: what the biller does in NPHIES, or outside it, for each route of a package, in NPHIES terms.
 
-A letter tells the payer why; the biller still has to know what to key. NPHIES claims are immutable, so a denied item
-comes back as a NEW claim that points at the original one (`Claim.related`: the original claim, relationship "prior"),
-corrected where the denial says (an approval number goes in `Claim.insurance.preAuthRef`) and carrying its documents as
-`supportingInfo` attachments. A payer's request for information (a CommunicationRequest) is answered with a
+A letter tells the payer why; the biller still has to know what to key. NPHIES claims are immutable. The IG's claim
+use case (portal.nphies.sa/ig/usecase-claims.html, "Resubmitting Claims"): a partially approved or rejected claim is
+resubmitted as a NEW claim that points at the original one (`Claim.related`: the original claim, relationship "prior")
+and carries all its services, the approved ones too ("re-evaluation of the full set of services"), with the supporting
+information as `supportingInfo` attachments. When the claim's own content must change (an approval number in
+`Claim.insurance.preAuthRef`, a code), the same page asks for a cancel-request of the original first. A payer's request for information (a CommunicationRequest) is answered with a
 Communication whose payload carries the documents. A dispute under the provider agreement and a referral to the CHI
 Conciliation and Settlement Center are outside NPHIES: there the letter is what is sent.
 
@@ -74,13 +76,19 @@ def action_sheet(case: CaseView, entries: list[tuple[DeniedItem, Finding]]) -> l
         seqs = [d.item.seq for d, _f in resubmit]
         refs = list(dict.fromkeys(r for _d, f in resubmit for r in f.corrections.get("pa_refs", [])))
         docs = list(dict.fromkeys(a for _d, f in resubmit for a in f.attachments))
-        lines = [_line(f"Claim.related: claim {case.claim_ref}, relationship \"prior\". The original claim is not edited; "
-                       "the new one carries the denied items only.",
-                       f"Claim.related: المطالبة {case.claim_ref} بعلاقة «prior». لا تُعدَّل المطالبة الأصلية، والجديدة "
-                       "تحمل البنود المرفوضة فقط.")]
+        lines = [_line(f"Claim.related: claim {case.claim_ref}, relationship \"prior\". The new claim carries all "
+                       f"{len(case.items)} services of the original, the approved ones too: NPHIES re-evaluates the full set.",
+                       f"Claim.related: المطالبة {case.claim_ref} بعلاقة «prior». تحمل المطالبة الجديدة كل خدمات الأصلية "
+                       f"({len(case.items)}) بما فيها الموافق عليها: تعيد نفيس تقييمها كلها.")]
+        if by_route.get(ROUTE_CORRECTED):
+            lines.append(_line(f"The claim's content changes, so first send a cancel-request for claim {case.claim_ref} "
+                               "(Task.focus = its identifier), then the new claim.",
+                               f"محتوى المطالبة يتغير: أرسل أولًا طلب إلغاء (cancel-request) للمطالبة {case.claim_ref} "
+                               "(Task.focus = معرّفها)، ثم المطالبة الجديدة."))
         if refs:
             lines.append(_line(f"Claim.insurance.preAuthRef: add {', '.join(refs)}.",
                                f"Claim.insurance.preAuthRef: أضف {'، '.join(refs)}."))
+        lines.append(_line("Contested:", "البنود محل الاعتراض:"))
         lines += _items(case, seqs)
         lines += _attachments(docs, kinds, "supportingInfo (attachment)", "supportingInfo (مرفق)")
         if by_route.get(ROUTE_JUSTIFIED):

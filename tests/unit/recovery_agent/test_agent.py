@@ -229,8 +229,10 @@ def test_the_action_sheet_says_what_to_key_in_nphies_from_the_package_only(agent
             text = " ".join(line["en"] for line in step["lines"])
             assert set(re.findall(r"DOC-[\w-]+", text)) <= set(package.attachments)
             assert set(step["items"]) <= {a.item_seq for a in package.sending()}
-            if step["kind"] == "resubmission":
-                assert f"claim {case['claim_ref']}, relationship \"prior\"" in text
+            if step["kind"] == "resubmission":  # the IG: all services again, a cancel first when content changes
+                assert f"claim {case['claim_ref']}, relationship \"prior\"" in text and "all" in text
+                corrected = any(a.route == "corrected_resubmission" for a in package.sending())
+                assert ("cancel-request" in text) == corrected
                 for ref in package.corrections.get("pa_refs", []):
                     assert f"Claim.insurance.preAuthRef: add {ref}" in text or ref in text
             if step["kind"] == "communication":
