@@ -96,3 +96,11 @@ An organization may require that the person who prepared a recovery package is n
 - Maker-checker: Wikipedia "Maker-checker"; xtrm "Maker-checker workflow mistakes".
 - Pricing benchmarks: Monetizely (RCM and multi-location pricing), IntuitionLabs (claim scrubbing), Mobius / JAMA
   Health Forum (AI scribes), Sprypt (multi-location), AHA (recovery contingency fees).
+
+
+## 2026-10-27: the two offers in the price book
+
+Recover (Denial Recovery + Denial Insights) and Prevent (Claim Auditor + Claim Check + Documentation & coding) are
+named in the book. A selection that is exactly one offer takes that offer's extra percentage after the bundle discount
+(the owner sets it; default 0). `POST /v1/owner/pricing/quote` accepts `{offer, branches}` and every quote says which
+offer it is. The owner's pricing page edits both percentages and prices an offer in one click.

@@ -69,3 +69,13 @@ documented"), then completeness, facts kept and coding. Results: [local_ai.md](l
 | POST /v1/dictation/encounters/{id}/approve-and-predict | operator |
 | GET /v1/dictation/samples; POST /v1/dictation/samples/upload | operator; admin |
 | GET /v1/codes/search?q=&system=icd10am\|sbs; GET /v1/codes/icd/{code} | viewer (also an API key) |
+
+
+## 2026-10-27: vital signs and known conditions without a model
+
+`rcm.dictation.facts` reads what plain patterns can read for sure, after the model (or without one): the dictated
+blood pressure, pulse, temperature, SpO2 and respiratory rate (Arabic or Latin digits, sane ranges) are added to the
+examination when it lacks them, so no false "document the examination" gap; the patient's known conditions
+(hypertension, diabetes and its type, asthma, dyslipidaemia, hypothyroidism, chronic kidney disease; negations
+respected) are offered for ICD-10-AM coding as `source: "history"`, shown as "From the history", and are not the working
+diagnosis the gap asks for. The code picker warns under a low-confidence group.

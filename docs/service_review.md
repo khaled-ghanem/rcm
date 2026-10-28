@@ -252,6 +252,24 @@ Later (months, with a pilot hospital):
     ICD-10-AM list; a Gulf speech test set before any dictation claim.
 12. In-Kingdom hosting for real data and a data processing agreement; a GPU or in-Kingdom model service.
 
+### Done on 2026-10-27 (the owner: "all the quick fixes and the ones below them")
+
+| Item | State | Where |
+|---|---|---|
+| 1 Demo numbers | done: synthetic tenants see the real hold-out with its source | rcm/models/measured.py, MeasuredCard |
+| 2 Recovery at once | done: rules at once, the model refines in the background; a package is usable in seconds | RecoveryService.refine |
+| 3 Arabic pass | done: Arabic letters and payer names, verb agreement, document names, the amount sentence gone, 87 department spellings | drafting.py, glossary.py |
+| 4 Claim Check | done: no synthetic risk number; the rules' problems stay | ClaimsService(show_risk) |
+| 5 Codes | done: ECG "lead" fixed; inclusion-only matches never "high"; low-confidence groups warned (they are right 46 of 57 times, so not hidden) | codes/matcher.py |
+| 6 Imports | NPHIES ClaimResponse and CommunicationRequest done (the IG's own examples as fixtures); payer statements and scheduled drops not yet | rcm/adapters/nphies.py |
+| 7 Pilot kit | the Denial X-ray v1 done (synthetic sample); the Auditor back-test on a hospital's own six months needs its data | rcm/outcomes/xray.py |
+| 8 Auditor | payer memory done (rates and codes per payer and service from the organization's own answers, codes only); the approvals-desk panel not yet | rcm/outcomes/memory.py |
+| 9 Action sheets | done: NPHIES steps per package | rcm/recovery_agent/sheet.py |
+| 11 (part) | vitals and comorbidities from dictation done | rcm/dictation/facts.py |
+| 12 (part) | hosting estimate done, nothing provisioned | docs/hosting_ksa.md |
+
+Also: Recover and Prevent as offers in the price book; the decisions record (docs/decisions.md).
+
 ## 5. Sources
 
 - NPHIES implementation guide: claims, prior authorization, information request / submission, polling

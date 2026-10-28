@@ -105,7 +105,7 @@ def test_nphies_answers_and_information_requests_land_on_the_claims_on_file(app_
     """The payers' FHIR messages (tests/data/nphies, the published IG examples) instead of a CSV of answers."""
     import json
 
-    from unit.adapters.test_nphies import denied_variant, raw
+    from unit.adapters.test_nphies_messages import denied_variant, raw
 
     operator = token("operator", "h1")
     claims = ("claim_ref,payer,member_id,service_date,service_code,service_name,quantity,unit_price,item_seq,outcome,"

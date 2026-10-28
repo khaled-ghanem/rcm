@@ -292,17 +292,17 @@
  "final": {
   "names": 53,
   "lines": 39405,
-  "top1": 37,
+  "top1": 38,
   "top5": 48,
-  "top1_lines": 27743,
+  "top1_lines": 28451,
   "top5_lines": 35807,
   "confidence": {
    "medium": {
-    "names": 35,
-    "top1": 24
+    "names": 36,
+    "top1": 25
    },
    "low": {
-    "names": 14,
+    "names": 13,
     "top1": 10
    },
    "none": {
@@ -385,18 +385,6 @@
     ],
     "expected": [
      "73050-35-20"
-    ]
-   },
-   {
-    "name": "12 LEADS E.C.G.",
-    "confidence": "low",
-    "ranked": [
-     "73050-22-40",
-     "11700-00-00",
-     "96186-00-00"
-    ],
-    "expected": [
-     "11700-00-00"
     ]
    },
    {

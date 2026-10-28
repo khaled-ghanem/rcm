@@ -27,3 +27,13 @@ no patient data) and build the appeal history over time.
 ## Appeal letters (`POST /v1/outcomes/recovery/letter`)
 Evidence (case facts only) -> Gemini JSON -> the same verifier as the advice (language, numbers and codes only from the
 evidence, no promises, no links) -> otherwise a fixed template. Always a draft for a person to review and sign.
+
+
+## 2026-10-27: the Denial X-ray and payer memory
+
+- `rcm.outcomes.xray` + `ml/denial_xray.py`: one printable page (Arabic or English) from a payers' answers file:
+  what is denied (with a Wilson interval), why (reason groups with owner, fixability and action), where (payer,
+  department, service), the payers' first reason codes with the usual way back, the opportunities and the months.
+  Aggregates only, groups of 20 lines or more, a banner when the data are synthetic.
+- `rcm.outcomes.memory`: from the same answer files, per payer and service, how many lines were answered and denied,
+  with the first reason codes; shown beside each Auditor line and returned by `/v1/score`. Codes and counts only.

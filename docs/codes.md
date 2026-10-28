@@ -64,3 +64,13 @@ problem `NPHIES-VALIDATION` naming active siblings; a malformed one too; an acti
 contradicts (the matcher is sure of another code and the given one explains clearly less of the name) is a **medium**
 `CODING` problem. Items with no known SBS code on services from 2026 add a note ("confirm the mappings"), never a
 problem.
+
+
+## 2026-10-27: ECG leads and inclusion terms
+
+From the dictation review: "12-lead ECG" matched the blood lead measurement. In names, "12 / 15 / 18 lead" means an ECG
+and "lead" beside an ECG is an electrode (pacemakers have 1 to 3 leads, so other counts are left alone). A candidate
+whose own description shares no word with the name, reached only through its inclusion terms ("Resting ECG" is listed
+under the cardiovascular stress test), is never "high". On the labelled sets nothing else moved; `final` went from
+69.8% to 71.7% top-1 because one of its names is "12 LEADS E.C.G." (the rule came from the review, not from `final`).
+Low-confidence suggestions stay visible: the first one is right 46 times in 57.

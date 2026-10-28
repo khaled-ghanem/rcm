@@ -3,6 +3,9 @@
 Project memory for Claude. Read this first; it was written from a full read of the code (2026-10-22).
 The user (Khaled) writes in Egyptian Arabic; answer in Arabic unless asked otherwise. Code, comments and docs are English.
 
+**Decisions record: [docs/decisions.md](docs/decisions.md)** (what was decided, when, why; open questions). The
+2026-10-27 service review and what came of it: [docs/service_review.md](docs/service_review.md); hosting in the Kingdom:
+[docs/hosting_ksa.md](docs/hosting_ksa.md) (estimate only, nothing provisioned).
 **Business shape (2026-10-26): [docs/platform.md](docs/platform.md)** (static site + cheap demo + the subscribers'
 platform; subscriptions; models per hospital; work order). **Product direction lives in [docs/roadmap.md](docs/roadmap.md)** (brand Teriaq | ترياق, two rule layers, phases,
 decisions). Read it before planning any feature. The SGH file is most likely prior-authorization data, not claims.
@@ -62,6 +65,7 @@ make tune | mine-rules | tradeoff | text-experiment | text-supervised | pseudo-m
 make world [WORLD_ARGS="--claims 20000 --no-db"]   # synthetic claims world -> data/world/<id>/ + tenant "sandbox" (~40 s, ~3 GB)
 python ml/build_world.py --hard --no-db           # hard variant (30% shorthand records, 30% approvals off the hospital system)
 python ml/evaluate_agent.py [--agents playbook,appeal-all,no-action,hybrid]   # docs/reports/agent_evaluation.{md,json}
+python ml/denial_xray.py --raw answers.csv --out xray.html [--lang ar|en] [--organization N] [--synthetic]   # Denial X-ray
 python ml/train_claims_model.py                   # decomposed claims model on the newest world -> models/registry/claims
 make demo                         # synthetic data + demo models (no real data needed)
 python ml/build_icd10am.py --from-package | --from-file <licensed list>   # data/reference/icd10am.json.gz
@@ -103,7 +107,8 @@ src/rcm/
                (partitions), file_checks.py (chk_* columns), member_key.py (repeat features), name_mapping.py (aliases),
                privacy.py (HMAC, small-cell suppression), clean_cli.py, eda_claims.py (offline EDA report),
                national_checks.py (PA category / payer threshold / SBS validity columns), membership.py (`is_in`)
-  adapters/    canonical.py  CanonicalRequest/Line -> raw export layout (so clean_claims stays the only normalizer)
+  adapters/    canonical.py  CanonicalRequest/Line -> raw export layout (so clean_claims stays the only normalizer);
+               nphies.py  NPHIES FHIR messages (ClaimResponse, CommunicationRequest) -> claim decisions + info requests
   features/    spec.py (single list of features), pipeline.py (FeaturePipeline), vocabulary.py, chunking.py,
                blocks/{core,clinical,request,price,target_enc,text}.py  (@register_block)
   models/      lgbm.py, train.py, calibrate.py, thresholds.py, build.py, registry.py, predict.py (Predictor/routing),
@@ -116,7 +121,8 @@ src/rcm/
   explain/     templates.py (explain_line), notes.py (data notes), strings_en.py / strings_ar.py (SAME names),
                lang.py, nphies.py + data/nphies_reasons.json (71 official codes EN/AR), code_coverage.py
   batch/       excel.py (read_upload, process_file, result workbook), report.py (summary json + lines parquet), jobs.py
-  outcomes/    ingest.py, store.py, intelligence.py, recovery.py, appeal.py, reasons.py, words.py   (untracked/new)
+  outcomes/    ingest.py, store.py, intelligence.py, recovery.py, appeal.py, reasons.py, words.py, xray.py (Denial X-ray
+               report), memory.py (payer memory: payer x service denial rate and codes from the org's own answers)
   advice/      evidence.py, prompt.py, llm.py (GeminiClient), verifier.py, service.py              (untracked/new)
   localize/    glossary.py, translator.py (NameLocalizer, deep_translator), factory.py              (untracked/new)
   world/       the claims world (section 19): base.py (what is taken from the export), contracts.py, documents.py,
@@ -609,6 +615,11 @@ sentences about intent and edge cases. Tests: pytest, synthetic data from `tests
   builds clean; headless Chrome QA of home, three service pages and booking (AR/EN, 1440/390, light/dark, no sideways
   overflow, no console errors).
 
+- 2026-10-28 after the service-review work (section 28: review fixes, NPHIES action sheet and importer, Denial X-ray,
+  payer memory, offers): ruff clean, mypy clean on the new modules, `1178 passed in 445s`; web 216 vitest tests, tsc and
+  both builds clean. Found by the full run: two test files named `test_nphies.py` (adapters, explain) broke collection;
+  the importer's is now `test_nphies_messages.py`. No headless-Chrome pass this time (only the X-ray page was shot).
+
 ## 19. Claims world and knowledge base (step A of the recovery plan; full doc docs/claims_world.md)
 
 - User decisions 2026-10-23: REAL payer names in the world; the admin uploads real contracts / prices / settings /
@@ -649,6 +660,15 @@ sentences about intent and edge cases. Tests: pytest, synthetic data from `tests
 - The queue dates every denial (Toolbox.resubmission_windows) and sorts: live deadlines, late payer answers (art.
   90-14), awaited answers, lapsed deadlines.
 
+- 2026-10-27 (service review, docs/service_review.md): `RecoveryService.refine` — the rules make the package at once
+  (`PlaybookAgent` in the request), the model-assisted agent (`factory.refiner_factory`, None without a model) refines it
+  in BackgroundTasks and replaces it only while it is a draft nobody reviewed; the drawer polls and takes it (or offers it
+  when letters were edited). `sheet.action_sheet` adds `Package.sheet`: NPHIES steps per route (new Claim related to the
+  original as "prior", `insurance.preAuthRef`, `supportingInfo` attachments; Communication answering a CommunicationRequest;
+  dispute / settlement / ask-reason outside NPHIES), every value from the package. Letters: `drafting.summary_ar` writes
+  Arabic evidence lines, `payer_ar` the glossary name; `_reason` quotes the payer's words when the code was read from
+  them (the verifier used to drop those item lines: 32 of 300 claims, now 0). Queue, patterns and packages carry `payer_ar`.
+
 ## 21. Claims data, check, model and workbench (steps F-H; full doc docs/claims.md)
 
 - Uploads (claims/ingest.py): ISO dates only, row-numbered errors, nothing half-loaded, replace=true to reload, member_id
@@ -659,7 +679,13 @@ sentences about intent and edge cases. Tests: pytest, synthetic data from `tests
   heads authorization 0.965, billing 0.894, coverage 0.735, administrative 0.925, documentation 0.876, necessity 0.856;
   scrubber high flags precision 0.87, recall 0.32. Synthetic: indicative only until retrained on a client's claims.
 - Not built: readiness gate per head (needs client data), underpayment detection (needs patient share), whole-item
-  BE-1-5 recovery of the approved quantity (no world variant yet), NPHIES message adapters.
+  BE-1-5 recovery of the approved quantity (no world variant yet).
+- 2026-10-27: the check shows NO risk number while `claims.model.trained_on_real_claims()` is False (every head's
+  PROVENANCE is synthetic today): `ClaimsService(show_risk=None)` hides `risk`/`expected_cut`, `model.numbers_shown`
+  false, note `risk_hidden`; the rules' problems stay. SE-1-6 names the missing documents (`ItemContext.missing_docs`,
+  `glossary.document_name`) in both languages. NPHIES messages in: `POST /v1/claims/upload?kind=nphies`
+  (`rcm.adapters.nphies`, tested on the IG's CC0 examples in tests/data/nphies; our 71 reason codes equal the official
+  CodeSystem); answers become claim decisions (new round when different, never twice), info requests land on held items.
 
 ## 22. Standard codes: SBS V3 (roadmap phase 2; full doc docs/codes.md)
 
@@ -671,7 +697,10 @@ sentences about intent and edge cases. Tests: pytest, synthetic data from `tests
   (`PHRASES`), name-only synonyms at half weight (`QUERY_PHRASES`, also short ambiguous ones: na/k/cl/ca/mg/ag/ab),
   penalties for specimen / setting / panel / modality / negation / Unlisted, views counted, `rerank()` (LLM, candidates
   only). Labelled sets tests/data/sbs_{gold,holdout,test,final}.csv; report docs/reports/sbs_mapping.md: untouched final
-  top-1 69.8%, top-5 90.6%; "high" right 21/22. Do not tune on `final` (it is the honest number).
+  top-1 71.7% (69.8% before the 2026-10-27 ECG fix, which came from the dictation review, not from `final`: one of its
+  names was "12 LEADS E.C.G."), top-5 90.6%; "high" right 21/22. Do not tune on `final` (it is the honest number).
+  2026-10-27: "12/15/18 lead" and "lead" beside an ECG are electrodes (QUERY_PHRASES, ECG_LEADS); a candidate reached only
+  through inclusion terms (`Candidate.by_inclusion_only`, e.g. "Resting ECG" under the stress test) is never "high".
 - Review queue table `code_mappings` (+ `claim_items.sbs_code`, alembic 0010): suggest never overwrites confirmed /
   rejected; confirm accepts only active V3 codes. API `/v1/codes/...` (section 12 list); UI tab "Service codes" in /claims.
 - Claim check: problems `NPHIES-VALIDATION` (retired / malformed, high) and `CODING` (name contradicts code, medium);
@@ -771,3 +800,35 @@ sentences about intent and edge cases. Tests: pytest, synthetic data from `tests
   scrollTo, and React called it as a clean-up: the whole app crashed on the first page change (dev crashed at once
   under StrictMode). Effects use block bodies; a test stubs scrollTo with a Promise. The headless-Chrome screenshot
   tool now prints console errors and exceptions, which is how it was found.
+
+## 28. After the service review (2026-10-27; docs/service_review.md, docs/decisions.md)
+
+- Demo honesty: `rcm.models.measured.holdout` reads the Auditor model's real hold-out from its registry metrics
+  (`valid.policy` precision / recall / alerts per 1000, `valid.cut.n` lines; NaN -> None); in a synthetic tenant
+  (`kb.is_sandbox`) the batch summary and Insights drop the back-test on drawn answers (`actual` / `backtest` None) and
+  return `measured` instead (web `MeasuredCard`).
+- Auditor wording: Arabic factor bullets are "label: عامل يرفع/يخفض احتمال الرفض" (a verb after the label cannot agree
+  with masculine and feminine labels); the borderline note no longer suggests changing the amount.
+- Names: `localize.glossary.arabic_name` (exact, else without a city prefix and a "clinic / dept / - NU" suffix, the city
+  kept: "JEDDAH ER - NU" -> "الطوارئ (جدة)"); 87 hospital department spellings and missing payers added (SGH departments
+  without Arabic: 628,666 lines -> 11); `NameLocalizer` uses it before memory and machine translation;
+  `document_name(doc_type, lang)` for letters, checks and the action sheet. Web `useNameIn()` shows `payer_ar` in Arabic.
+- Dictation: `rcm.dictation.facts` — `with_vitals` adds dictated BP / pulse / temperature / SpO2 / respiratory rate the
+  examination lacks (Arabic or Latin digits, sane ranges), so no false "examination" gap; `known_conditions`
+  (hypertension, diabetes types, asthma, dyslipidaemia, hypothyroidism, CKD; negation-aware, "عسكري" is not "سكري") as
+  `structured["conditions"]`, coded with `source: "history"` and left out of the working-diagnosis gap. Prompt (4) also
+  asks the model for known chronic conditions. Web: "From the history:" and a low-confidence warning in the code picker.
+- Denial X-ray (`rcm.outcomes.xray`, `ml/denial_xray.py`): Insights' numbers (KPIs with Wilson CI, reasons with owner /
+  fixability / action, payer / department / service breakdowns, the payers' first reason codes with the usual way back,
+  what-if opportunities, months) on one self-contained printable HTML page, AR/EN, aggregates only (MIN_CELL 20), a
+  "synthetic" banner with `--synthetic`. Sample: `python ml/make_demo_export.py --out x.csv` then the command (4 s).
+- Payer memory (`rcm.outcomes.memory`): per (payer, service code; else service name) at the organization: lines, denied,
+  Wilson interval, the first two codes and their share, months covered; groups >= MIN_CELL; built from the tenant's answer
+  files (`store.batch_files` is the cache key, LRU 64 tenants). Added at read time to `/v1/batches/{id}/lines`
+  (`payer_memory`) and to every `/v1/score` line (`LineResult.payer_memory`); shown in the line drawer. Organization-wide
+  by default (docs/decisions.md).
+- Offers in the price book: `pricing.OFFERS` recover / prevent; `PriceBook.offers` extra % per offer (default 0) applied
+  after the bundle when a selection is exactly an offer; `quote` returns `offer`, `offer_pct`; `QuoteIn` takes
+  `{offer, branches}`; the owner's pricing page edits the two percentages and prices an offer in one click.
+- Commits on `teriaq/platform-2026-10`: 3e7ac78 (review fixes, action sheet, X-ray), 1af06ee (NPHIES import), 8b85cef
+  (payer memory), 99574ee (offers), then docs. Not pushed.

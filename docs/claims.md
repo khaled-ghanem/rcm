@@ -101,3 +101,17 @@ codes are mapped through the review queue. Details: [codes.md](codes.md).
   models payers that pay the approved quantity, so the agent closes the excess. Add a world variant and a playbook branch
   when a client's data shows whole-item quantity denials.
 * NPHIES message adapters (ClaimResponse in, Claim/Communication out) and the API channel for the check.
+
+
+## 2026-10-27: no synthetic risk number, named documents, NPHIES answers in
+
+- While every head of the claims model learned from synthetic claims (`claims.model.trained_on_real_claims()` False),
+  the check returns no risk number and no expected cut (`model.numbers_shown` false, note `risk_hidden`); the
+  scrubber's problems, which come from approvals, contracts and coverage, stay.
+- SE-1-6 names the documents still missing (`ItemContext.missing_docs`), in English and Arabic.
+- `POST /v1/claims/upload?kind=nphies` (rcm.adapters.nphies) takes the payers' FHIR messages: ClaimResponse items become
+  claim decisions (adjudication-outcome; `eligible` as the approved amount; approved-quantity; adjudication-reason codes;
+  the notes an item points at) on the claims on file, a new round when the answer differs, never twice; a
+  CommunicationRequest's text lands on the items it holds up. Patient, Coverage and Organization resources are never
+  read; prior-authorization responses and pended items are counted, not stored. Tested on the NPHIES IG's examples
+  (tests/data/nphies).

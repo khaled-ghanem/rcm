@@ -107,3 +107,19 @@ tokens and cost. Before real patient documents, the plan is a local model behind
 * Not simulated yet: deemed approval (art. 90-6) needs approval request timestamps; partial reversals; bulk-dispute
   letters as one package across claims (patterns are computed and used for escalation decisions).
 * A learned recoverability model replaces the confidence priors once real outcomes exist (`playbooks.CONFIDENCE`).
+
+
+## 2026-10-27: packages at once, the action sheet, Arabic letters
+
+- The API prepares a package with the rules only (`PlaybookAgent`), so it is ready in seconds. When a model is
+  configured, `RecoveryService.refine` runs the model-assisted agent afterwards (FastAPI BackgroundTasks) and replaces
+  the package only while it is still a draft nobody reviewed; the reviewer's screen picks up the refined version, or
+  offers it when the letters were already edited. A failing model changes nothing.
+- `Package.sheet` (`sheet.action_sheet`): what to key, per route, in NPHIES terms: a new Claim related to the original
+  with relationship "prior" (NPHIES codes: extend, associated, prior, appealing), approvals in `Claim.insurance.preAuthRef`,
+  documents as `supportingInfo` attachments, the justification in `supportingInfo`; a Communication answering the payer's
+  CommunicationRequest with the documents as payload; the letter itself for a dispute, the settlement center and a
+  request for the reason. Every value on the sheet comes from the package.
+- The Arabic letter is Arabic throughout: the payer's Arabic name (`glossary.arabic_name`) and evidence lines written from
+  the same values as the English ones (`drafting.summary_ar`); quoted record and contract text stays as written. A
+  reason the agent read from the payer's words is quoted, not stated as a code (`drafting._reason`).
