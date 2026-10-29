@@ -165,3 +165,44 @@ describe("TriagePanel", () => {
     expect(await screen.findByTestId("tri-empty")).toHaveTextContent("No denied lines yet");
   });
 });
+
+describe("the demo's test cases", () => {
+  const CASE = {
+    key: "mn-scan-clinic", claim_ref: "T-1", item_seq: 1, title_en: "MRI in the clinic not justified (MN-1-1)", title_ar: "رنين",
+    lesson_en: "The doctor's note must say why.", lesson_ar: "يجب أن تذكر الملاحظة السبب.",
+    expected: { bucket: "document", pathway: "re_adjudication", doc_type: "opd_note" },
+    expected_paper: { en: "outpatient progress note of the visit", ar: "ملاحظة الطبيب" },
+    papers: [{ key: "mn-scan-clinic-enough", filename: "mn-scan-clinic-enough.pdf", kind: "pdf", title_en: "Clinic note that states the reason", title_ar: "ملاحظة", expected: "enough" }],
+  };
+
+  it("runs the cases and reads a sample paper in one click", async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/v1/recovery/triage")) return json({ ...PAGE, synthetic: true });
+      if (url === "/v1/recovery/bench") return json({ written: true, cases: [CASE], summary: null });
+      if (url === "/v1/recovery/bench?run=true") {
+        return json({ written: true, cases: [{ ...CASE, ok: true, got: CASE.expected, got_paper: CASE.expected_paper, papers: [{ ...CASE.papers[0], got: "enough", ok: true }] }],
+          summary: { lines: 1, lines_ok: 1, papers: 1, papers_ok: 1 } });
+      }
+      if (url === "/v1/recovery/bench/papers/mn-scan-clinic-enough") return new Response(new Blob(["%PDF-1.4"], { type: "application/pdf" }));
+      if (url === "/v1/recovery/claims/T-1/items/1/evaluate" && init?.method === "POST") return json(ENOUGH);
+      return json({}, 404);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    mount();
+    const bench = await screen.findByTestId("tri-bench");
+    await userEvent.click(within(bench).getByText("Test cases"));
+    expect(within(bench).getByTestId("bench-row")).toHaveTextContent("MRI in the clinic not justified");
+    await userEvent.click(within(bench).getByTestId("bench-run"));
+    expect(await within(bench).findByTestId("bench-summary")).toHaveTextContent("1 of 1 lines sorted as expected · 1 of 1 papers read as expected");
+    expect(within(bench).getByTestId("bench-row")).toHaveTextContent("As expected");
+
+    await userEvent.click(screen.getByRole("button", { name: "Open claim T-1 item 1" }));
+    const samples = await screen.findByTestId("tri-samples");
+    expect(samples).toHaveTextContent("Clinic note that states the reason");
+    expect(samples).toHaveTextContent("Should read as: enough");
+    await userEvent.click(within(samples).getByRole("button", { name: "Read it" }));
+    expect(await screen.findByTestId("tri-verdict")).toHaveTextContent("Enough to answer the payer");
+    const sent = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/evaluate"))?.[1]?.body as FormData;
+    expect((sent.get("file") as File).name).toBe("mn-scan-clinic-enough.pdf");
+  });
+});

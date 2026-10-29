@@ -431,3 +431,51 @@ export function readPaper(token: string, claimRef: string, seq: number,
   if (paper.docRef) form.append("doc_ref", paper.docRef);
   return json<PaperReading>(`/v1/recovery/claims/${ref(claimRef)}/items/${seq}/evaluate`, { method: "POST", body: form }, token);
 }
+
+// ---- the test bench (a demonstration organization only; rcm/recovery_agent/evaluation/bench.py) ----------------------
+export type PaperVerdict = "enough" | "not_enough" | "unreadable";
+
+export interface BenchPaper {
+  key: string;
+  filename: string;
+  kind: "pdf" | "docx" | "txt" | "scan";
+  title_en: string;
+  title_ar: string;
+  expected: PaperVerdict;
+  /** after a run */
+  got?: PaperVerdict;
+  ok?: boolean;
+}
+
+export interface BenchCase {
+  key: string;
+  claim_ref: string;
+  item_seq: number;
+  title_en: string;
+  title_ar: string;
+  /** what a denial specialist would do */
+  lesson_en: string;
+  lesson_ar: string;
+  expected: { bucket: Bucket; pathway: Pathway; doc_type: string | null };
+  expected_paper: Bilingual | null;
+  papers: BenchPaper[];
+  got?: { bucket: Bucket; pathway: Pathway; doc_type: string | null } | null;
+  got_paper?: Bilingual | null;
+  ok?: boolean;
+}
+
+export interface BenchPage {
+  /** the cases are in this organization's data (the nightly reset writes them) */
+  written: boolean;
+  cases: BenchCase[];
+  summary: { lines: number; lines_ok: number; papers: number; papers_ok: number } | null;
+}
+
+export const getBench = (token: string, run = false) =>
+  json<BenchPage>(`/v1/recovery/bench${qs({ run: run ? "true" : undefined })}`, ...auth(token));
+
+export async function benchPaper(token: string, paper: BenchPaper): Promise<File> {
+  const res = await request(`/v1/recovery/bench/papers/${encodeURIComponent(paper.key)}`, undefined, token);
+  const blob = await res.blob();
+  return new File([blob], paper.filename, { type: blob.type });
+}

@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
-import { readPaper, type FoundQuote, type PaperReading, type TriageLine } from "../../../shared/api/claims";
-import { ApiError, errorMessage } from "../../../shared/api/client";
+import {
+  benchPaper, readPaper, type BenchCase, type FoundQuote, type PaperReading, type TriageLine,
+} from "../../../shared/api/claims";
+import { ApiError, errorMessage, saveBlob } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
 import { enumLabel, useLang, useNameIn, useT } from "../../../shared/i18n";
 import { useFmt } from "../../../shared/i18n/format";
@@ -17,11 +19,13 @@ interface Props {
   onRead: (line: TriageLine, reading: PaperReading) => void;
   onOpenPackage: (line: TriageLine) => void;
   onClose: () => void;
+  /** a demo test case: its sample papers, to download or read in one click */
+  sample?: BenchCase;
 }
 
 /** One denied line: what the payer said, what to do, and, when it waits for one, the paper it needs, read on the spot
  * (stage 2 of the two-stage intake): the justification and the NPHIES message, or the question to the doctor. */
-export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose }: Props) {
+export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sample }: Props) {
   const { token } = useAuth();
   const { lang } = useLang();
   const t = useT();
@@ -55,6 +59,25 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose }: 
       setError(e);
     } finally {
       setBusy(null);
+    }
+  }
+
+  async function download(paper: BenchCase["papers"][number]) {
+    if (!token) return;
+    try {
+      const file = await benchPaper(token, paper);
+      saveBlob(file, file.name);
+    } catch (e) {
+      setError(e);
+    }
+  }
+
+  async function trySample(paper: BenchCase["papers"][number]) {
+    if (!token) return;
+    try {
+      await read(paper.key, { file: await benchPaper(token, paper) });
+    } catch (e) {
+      setError(e);
     }
   }
 
@@ -128,6 +151,29 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose }: 
             <p className="muted small" data-testid="tri-extras">
               {t("tri.paper.extras", { list: req.look_for.filter((x) => !x.required).map((x) => (ar ? x.ar : x.en)).join(ar ? "، " : "; ") })}
             </p>
+          )}
+          {sample && sample.papers.length > 0 && (
+            <div className="tri-samples" data-testid="tri-samples">
+              <p className="small"><strong>{t("bench.samples")}</strong></p>
+              <p className="muted small" dir="auto">{ar ? sample.lesson_ar : sample.lesson_en}</p>
+              <ul className="plain">
+                {sample.papers.map((p) => (
+                  <li key={p.key} data-testid="tri-sample">
+                    <span className="badge badge-sm">{enumLabel(t, "bench.kind", p.kind)}</span>{" "}
+                    <span dir="auto">{ar ? p.title_ar : p.title_en}</span>{" "}
+                    <span className="muted small">({t("bench.expect", { verdict: enumLabel(t, "bench.verdict", p.expected) })})</span>
+                    <span className="row-actions">
+                      <button type="button" className="link-btn" onClick={() => void download(p)}>{t("bench.download")}</button>
+                      {canEdit && (
+                        <button type="button" className="link-btn" disabled={busy != null} onClick={() => void trySample(p)}>
+                          {t("bench.tryIt")}
+                        </button>
+                      )}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           {contract ? <p className="muted">{t("tri.paper.contract")}</p> : !canEdit ? <p className="muted">{t("tri.paper.readOnly")}</p> : (
             <>

@@ -6,7 +6,9 @@
    marks, scored lines, the member history (the demo keys stay, so a prospect keeps access until the key expires);
 2. a fresh synthetic export is made (ml/make_demo_export.py: no real hospital's rows), cleaned, and the claims world
    is built from it into the demo tenant (ml/build_world.py);
-3. with --api (the demo's own API, which already holds the models), two sample files are sent the way a hospital
+3. the two-stage intake's test cases (rcm.recovery_agent.evaluation.bench) are written beside the world, dated from
+   today, so Denial Recovery always shows every bucket and has sample papers to read;
+4. with --api (the demo's own API, which already holds the models), two sample files are sent the way a hospital
    sends them, so every service has something to show: the last 45 days as a requests file to check (the upload
    blanks the payers' answers) and the last six months as a payer answers file (the insights).
 
@@ -40,6 +42,7 @@ from rcm.db.models import Batch, MemberEvent, ScoredLine, WorklistMark  # noqa: 
 from rcm.db.session import create_schema, make_engine, make_session_factory  # noqa: E402
 from rcm.db.world_models import ORIGIN_UPLOADED, RecoveryPackage  # noqa: E402
 from rcm.logging import configure_logging, get_logger  # noqa: E402
+from rcm.recovery_agent.evaluation.bench import write_bench  # noqa: E402
 from rcm.world.kb import origins  # noqa: E402
 
 log = get_logger("reset_demo")
@@ -128,6 +131,8 @@ def main(argv: list[str] | None = None) -> int:
     clean(["--raw", str(export), "--out", str(cleaned)])
     code = build_world(["--source", str(cleaned), "--tenant", args.tenant, "--claims", str(args.claims),
                         "--out", str(work / "world"), "--report-copy", str(work / "world_validation.md")])
+    if code == 0:
+        log.info("test cases written: %s", write_bench(sessions, args.tenant))
     if code == 0 and args.api:
         log.info("sample files sent: %s", send_files(args.api.rstrip("/"), s.jwt_secret, args.tenant, export))
     return code

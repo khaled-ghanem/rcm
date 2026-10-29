@@ -15,6 +15,8 @@ from xml.etree import ElementTree
 MAX_BYTES = 15 * 1024 * 1024
 MAX_PAGES = 60
 MIN_CHARS = 20  # less text than this in the whole paper: a scan or an empty page
+WRAP_MIN = 50  # a PDF line at least this long that does not end a sentence was wrapped by the page, not by the writer
+SENTENCE_END = re.compile(r"[.!?؟;:]$")
 TYPES = {".pdf": "application/pdf", ".txt": "text/plain",
          ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
 IMAGES = (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".heic", ".webp")
@@ -70,6 +72,19 @@ def sections_of(content: bytes, filename: str) -> list[tuple[str, str]]:
     return sections
 
 
+def _reflow(text: str) -> str:
+    """A PDF gives its text line by line as printed, so a sentence wraps over several lines: a long line that does not
+    end a sentence is joined to the next; short lines (headings, list items) stay on their own."""
+    out: list[str] = []
+    for line in text.split("\n"):
+        line = line.strip()
+        if out and out[-1] and line and len(out[-1]) >= WRAP_MIN and not SENTENCE_END.search(out[-1]):
+            out[-1] = f"{out[-1]} {line}"
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
 def _decode(content: bytes) -> str:
     """UTF-8 (with or without a byte-order mark), UTF-16 only with its mark (without one any even-length bytes would
     "decode"), else Windows Arabic (cp1256), the usual encoding of Arabic text files saved on Windows."""
@@ -91,7 +106,8 @@ def _pdf(content: bytes) -> list[tuple[str, str]]:
         reader = PdfReader(io.BytesIO(content))
         if reader.is_encrypted:
             raise Unreadable("The PDF is password-protected.", "ملف PDF محمي بكلمة سر.")
-        return [(f"p{i}", _clean(page.extract_text() or "")) for i, page in enumerate(reader.pages[:MAX_PAGES], start=1)]
+        return [(f"p{i}", _clean(_reflow(page.extract_text() or "")))
+                for i, page in enumerate(reader.pages[:MAX_PAGES], start=1)]
     except (PdfReadError, ValueError, KeyError, OSError) as exc:
         if isinstance(exc, Unreadable):
             raise

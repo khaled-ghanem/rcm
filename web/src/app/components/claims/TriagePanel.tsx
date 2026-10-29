@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   BUCKETS, downloadTriage, getTriage,
-  type Bucket, type DrawerRow, type PaperReading, type TriageLine, type TriagePage,
+  type BenchCase, type Bucket, type DrawerRow, type PaperReading, type TriageLine, type TriagePage,
 } from "../../../shared/api/claims";
 import { errorMessage, saveBlob } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
@@ -10,6 +10,7 @@ import { enumLabel, useLang, useNameIn, useT } from "../../../shared/i18n";
 import { useFmt } from "../../../shared/i18n/format";
 import { Disclosure, ErrorBanner, Ltr, Spinner } from "../../../shared/components/Common";
 import { Icon } from "../../../shared/components/Icon";
+import { BenchPanel } from "./BenchPanel";
 import { RowDeadline } from "./Deadline";
 import { PackageDrawer } from "./PackageDrawer";
 import { TriageDrawer } from "./TriageDrawer";
@@ -43,6 +44,7 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
   const [open, setOpen] = useState<TriageLine | null>(null);
   const [pkg, setPkg] = useState<DrawerRow | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [cases, setCases] = useState<BenchCase[]>([]); // the demo's test cases, for their sample papers
 
   useEffect(() => {
     const id = window.setTimeout(() => { setQ(query.trim()); setPage(1); }, 300);
@@ -144,6 +146,10 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
             </Disclosure>
           )}
 
+          {data.synthetic && (
+            <BenchPanel onCases={setCases} onShow={(ref) => { setBucket(""); setPayer(""); setQuery(ref); setPage(1); }} />
+          )}
+
           <div className="filter-row" data-testid="tri-filters">
             <label className="field">
               <span>{t("tri.filter.payer")}</span>
@@ -202,6 +208,7 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
       )}
       {open && !pkg && (
         <TriageDrawer line={open} canEdit={canEdit} onRead={onRead} onClose={() => setOpen(null)}
+          sample={cases.find((c) => c.claim_ref === open.claim_ref && c.item_seq === open.item_seq)}
           onOpenPackage={(l) => setPkg(packageRow(l))} />
       )}
       {pkg && <PackageDrawer row={pkg} canEdit={canEdit} canApprove={canApprove} onChanged={load} onClose={() => setPkg(null)} />}

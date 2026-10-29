@@ -877,3 +877,10 @@ sentences about intent and edge cases. Tests: pytest, synthetic data from `tests
   `error_name` / `is_error_code` (100 adjudication-error codes); pyproject adds `pypdf`.
 - Web: `/recovery` = TriagePanel (bucket cards, close owners, filters, Excel) + TriageDrawer (the paper, upload / paste /
   on file, the reading); `/recovery/queue` = RecoverPanel; PackageDrawer takes a `DrawerRow`; i18n `tri.*`.
+- Test bench `rcm/recovery_agent/evaluation/bench.py` (29 designed lines `SAMPLE-..`, 22 sample papers: PDF / Word /
+  text / Arabic / scan, each with the expected answer): `python -m rcm.recovery_agent.evaluation.bench --tenant sandbox
+  --write [--report docs/reports/intake_evaluation.md]`; written by the nightly demo reset; `GET /v1/recovery/bench[?run=
+  true]`, `/bench/papers/{key}` (synthetic tenant only, 409 `not_synthetic`); web BenchPanel + the drawer's sample papers
+  (i18n `bench.*`); CI runs it whole (test_bench.py). 29/29, 22/22. Also in `./rcm.db` tenant sandbox (2026-10-29).
+- Gate details since the bench: `NOT_NEGATION` ("without contrast"), `LOOK_BACK` 2 sentences, labels "Requested for:" are
+  not a need, `unsupported` knows the code's official meaning; `extract._reflow` joins PDF lines wrapped mid-sentence.

@@ -23,6 +23,7 @@ from rcm.api.security import ApiError, User, require_role
 from rcm.db.crypto import MissingKey
 from rcm.jsonutil import json_safe
 from rcm.recovery_agent import extract, triage
+from rcm.recovery_agent.evaluation import bench
 from rcm.recovery_agent.service import FourEyes, NotFound, RecoveryError, RecoveryService
 from rcm.world import kb
 
@@ -155,6 +156,32 @@ def register_recovery_routes(app: FastAPI) -> None:
                 raise ApiError(503, "data_key", str(exc)) from exc
 
         return json_safe(await run_in_threadpool(run))
+
+    # ---- the test bench (a demonstration organization only) -------------------------------------------------------
+    def synthetic_only(request: Request, user: User) -> bool:
+        with request.app.state.sessions() as db:
+            if not kb.is_sandbox(db, user.tenant_id):
+                raise ApiError(409, "not_synthetic", "The test cases live only in a demonstration organization")
+            return bench.written(db, user.tenant_id)
+
+    @app.get("/v1/recovery/bench")
+    def recovery_bench(request: Request, run: bool = False, user: User = Depends(require_role("viewer"))):
+        """The two-stage intake's test cases (rcm.recovery_agent.evaluation.bench): with `run`, every case sorted by
+        this organization's triage and every sample paper read, each compared with the expected answer."""
+        loaded = synthetic_only(request, user)
+        if not (loaded and run):
+            return {"written": loaded, "cases": bench.describe(), "summary": None}
+        return json_safe({"written": True, **bench.run_bench(triage_service(request), user.tenant_id, user.user_id)})
+
+    @app.get("/v1/recovery/bench/papers/{key}")
+    def recovery_bench_paper(key: str, request: Request, user: User = Depends(require_role("viewer"))):
+        """A sample paper as a hospital's system would print it (PDF, Word, text, or a scan)."""
+        synthetic_only(request, user)
+        found = bench.papers().get(key)
+        if found is None:
+            raise ApiError(404, "not_found", "No such sample paper")
+        content, name, media = bench.paper_file(found[1])
+        return Response(content, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
     @app.get("/v1/recovery/queue")
     def recovery_queue(request: Request, payer: str | None = None, status: str | None = None, limit: int = 200,

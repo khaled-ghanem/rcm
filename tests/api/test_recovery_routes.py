@@ -148,3 +148,21 @@ def test_two_stage_in_the_sandbox_reads_without_keeping(client, token, sandbox):
     assert r.status_code == 200 and r.json()["stored"] is False
     with client.app.state.sessions() as db:
         assert db.query(RecoveryResolution).count() == 0
+
+
+def test_the_demo_test_bench_runs_and_serves_its_papers(client, token, sandbox):
+    from rcm.recovery_agent.evaluation import bench
+
+    viewer = token("viewer", tenant="sandbox")
+    listed = client.get("/v1/recovery/bench", headers=viewer).json()
+    assert listed["written"] is False and listed["summary"] is None and len(listed["cases"]) == len(bench.CASES)
+    bench.write_bench(client.app.state.sessions, "sandbox")
+    ran = client.get("/v1/recovery/bench?run=true", headers=viewer).json()
+    s = ran["summary"]
+    assert ran["written"] and s["lines_ok"] == s["lines"] and s["papers_ok"] == s["papers"], ran["cases"]
+    paper = client.get("/v1/recovery/bench/papers/mn-scan-clinic-enough", headers=viewer)
+    assert paper.status_code == 200 and paper.content.startswith(b"%PDF")
+    assert "mn-scan-clinic-enough.pdf" in paper.headers["content-disposition"]
+    assert client.get("/v1/recovery/bench/papers/nope", headers=viewer).status_code == 404
+    real = client.get("/v1/recovery/bench", headers=token("viewer", "h1"))
+    assert real.status_code == 409 and real.json()["error"]["code"] == "not_synthetic"

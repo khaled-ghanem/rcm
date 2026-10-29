@@ -127,11 +127,38 @@ marked "needed", the rest are quoted when they are there.
   world has playbook codes only; real data has review lines). Papers asked: emergency note 183, lab result 169, approval
   notice 114, visit note 114, contract 87, operative report 22 ...; 440 of the 696 have a paper of that kind on file.
 - The gate against the world's answer key on the 263 medical-necessity lines with a paper on file: precision 1.000 (no
-  unjustified record called enough), recall 0.840. Before tightening it called 417 of 440 unjustified papers enough
+  unjustified record called enough), recall 0.840 (0.859 after the bench's fixes). Before tightening it called 417 of 440 unjustified papers enough
   (vital signs read as results, "Ordered: X" read as a reason, decimals splitting sentences, another service's reason).
 - Tests: tests/unit/recovery_agent/test_two_stage.py (router, gate, negatives, decoys, model quotes, texts, files,
   triage, workbook), tests/api/test_recovery_routes.py (a real organization's whole loop, errors, the sandbox),
   web/src/test/triage.test.tsx.
+
+## The test bench (2026-10-29, `rcm/recovery_agent/evaluation/bench.py`)
+
+29 designed denied lines (claims `SAMPLE-01` .. `SAMPLE-29`) with what a denial specialist would do, covering every
+bucket and path: an NPHIES error, coding (AD-1-2, SE-1-7, CV-1-3), an approval on file not linked, coverage on file, the
+need already documented, no reason; medical necessity in the clinic (scan, lab, medicine), the emergency, an admission
+and a surgery; SE-1-1 / SE-1-4 / SE-1-6 / SE-1-8; a payer asking for the ECG; service not performed; no approval on
+file; a free follow-up; no contract; a true duplicate, coverage ended, approval expired, quantity above the approval;
+CV-3-2 and CV-4-8 for a person. 22 sample papers as a hospital's system prints them (PDF wrapped over lines, Word,
+text, an Arabic note, a scan) with the reading each should get: enough, not enough (no reason, only negatives, only the
+order line, a reason written for another service, no vital signs, a vague aim) or unreadable.
+
+- `python -m rcm.recovery_agent.evaluation.bench --tenant sandbox --write [--report docs/reports/intake_evaluation.md]`
+  writes the cases into a synthetic tenant (dated from today, so they head each bucket) and measures them; the demo's
+  nightly reset (ml/reset_demo.py) writes them after the world. tests/unit/recovery_agent/test_bench.py runs the whole
+  bench in CI: a change that breaks one case fails the build.
+- In the demo: a "Test cases" panel on the denied lines (run all, expected vs the agent, per case), and in each sample
+  line's drawer its papers to download or read in one click. `GET /v1/recovery/bench[?run=true]`,
+  `GET /v1/recovery/bench/papers/{key}` (viewer, a synthetic organization only: 409 `not_synthetic`).
+- Result 2026-10-29: 29 of 29 lines, 22 of 22 papers (docs/reports/intake_evaluation.md). Building it found three real
+  faults, now fixed: "WITHOUT CONTRAST" in a service name read as a negation; an operative report's reason two sentences
+  before the statement of need (the gate now looks back two sentences, none about another service); a code's official
+  meaning (CV-1-9 "14-day") flagged as an invented number. And one in reading PDFs: a sentence wrapped over printed lines
+  was cut at each line (lines that do not end a sentence are joined now). The world check stays at precision 1.000,
+  recall now 0.859 (a lab paper's label "Requested for: X" is not a statement of need).
+- What it is not: designed cases show the agent does what a specialist would on these situations; how often real
+  denials look like them, and how well the agent does on them, needs real denials labelled by a specialist.
 
 ## API and web
 

@@ -56,6 +56,9 @@ PREFERRED: dict[str, re.Pattern] = {"exam": re.compile(
     r"\bO/E\b|\bon exam(ination)?\b|\bexam(ination)?\s*[:\-]|\bexamination (shows|showed|reveals|revealed|findings)\b|"
     r"بالفحص|الفحص السريري", re.I)}
 NEG_WORDS = 6  # how far back a negation reaches: "no fever, cough or vomiting" negates all three
+# words that look like a negation and are not one: a modality in a service's name ("CT BRAIN WITHOUT CONTRAST")
+NOT_NEGATION = re.compile(r"\bwith(out)?\s+contrast\b|\bwith or without\b|\bnon[- ]?contrast\b", re.I)
+LOOK_BACK = 2  # sentences before the statement of need where its clinical reason may sit ("Indication: ...")
 NEGATABLE = {"red_flags", "results", "admission"}  # pertinent negatives are common for these: "no red flags"
 DETECT: dict[str, re.Pattern] = {k: re.compile(p, re.I) for k, p in {
     "complaint": r"\b(c/o|complain(s|ed|ing)?|present(ed|s|ing)? with|chief complaint|symptoms?)\b|يشكو|يشتكي|الشكوى|يعاني|"
@@ -96,12 +99,12 @@ DETECT: dict[str, re.Pattern] = {k: re.compile(p, re.I) for k, p in {
                 r"الكمية|عدد",
 }.items()}
 # a statement of need about the service ("X is needed / indicated / repeated / the next step", "need X", "X to rule out
-# ...", "X requested for evaluation of ...", "due to ..."); an order line ("Ordered: MRI BRAIN"), "X requested." and "X
-# requested to rule out pathology" are not one
+# ...", "X requested for evaluation of ...", "due to ..."); an order line ("Ordered: MRI BRAIN"), a label ("Requested
+# for: X"), "X requested." and "X requested to rule out pathology" are not one
 NEED = re.compile(r"\b(is|are|was|were)\s+(needed|required|indicated|repeated|prescribed|planned|necessary|essential|"
                   r"advised|recommended)\b|\b(the\s+)?next step\b|\bneeds?\b|\bto (rule out|exclude|evaluate|assess|confirm|"
                   r"investigate|look for|check for|guide|adjust|monitor)\b|\br/o\b|\b(needed|required|indicated|necessary|"
-                  r"requested|ordered|advised|recommended|planned)\s+(for|to|because|due to|in view of|given|as)\b|"
+                  r"requested|ordered|advised|recommended|planned)\s+(for|to|because|due to|in view of|given|as)\b(?!\s*:)|"
                   r"\bfor (further )?(evaluation|assessment|investigation|work-?up) of\b|\bbecause of\b|\bdue to\b|"
                   r"\bin view of\b|\bsuspect(ed|ing)?\b|(^|\s)\?\s*[a-z]|->|→|لاستبعاد|لتقييم|للتأكد من|بسبب|نظرًا ل|نظرا ل|"
                   r"اشتباه|يحتاج|تحتاج|مطلوب|لازم", re.I)
@@ -208,7 +211,7 @@ def _names(sentence: str, name: Name, others: tuple[Name, ...]) -> bool:
 def _negated(sentence: str, start: int) -> bool:
     """A negation in the words just before a finding, in the same clause ("denies chest pain", "no fever, cough or
     vomiting"); a clause after "but" or "however" starts afresh."""
-    clause = TERMINATOR.split(sentence[:start])[-1]
+    clause = NOT_NEGATION.sub(" ", TERMINATOR.split(sentence[:start])[-1])
     return bool(NEGATION.search(" ".join(clause.split()[-NEG_WORDS:])))
 
 
@@ -233,16 +236,20 @@ def _reason(text: str) -> bool:
 
 def _indication(parts: list[tuple[str, str]], i: int, name: Name, others: tuple[Name, ...]) -> str | None:
     """Why the service was needed, the agent's own standard (rcm.recovery_agent.reader): a sentence that names this
-    service with a statement of need, and a clinical reason in it or in the sentence before it (same section). The
-    quote is both sentences, as written."""
+    service with a statement of need, and a clinical reason in it or in one of the two sentences before it (same
+    section, none of them about another service of the claim). The quote runs from the reason to the need, as written."""
     ref, sentence = parts[i]
     if not (_names(sentence, name, others) and _need(sentence)):
         return None
-    before = parts[i - 1][1] if i > 0 and parts[i - 1][0] == ref else ""
     if _reason(sentence):
         return sentence
-    if before and _reason(before) and not any(o.strength(_norm(before.upper())) >= 2 for o in others):
-        return f"{before} {sentence}"
+    before: list[str] = []
+    for j in range(i - 1, max(-1, i - 1 - LOOK_BACK), -1):
+        if parts[j][0] != ref or any(o.strength(_norm(parts[j][1].upper())) >= 2 for o in others):
+            break
+        before.insert(0, parts[j][1])
+        if _reason(parts[j][1]):
+            return " ".join([*before, sentence])
     return None
 
 
@@ -400,6 +407,7 @@ def justification(i: Item, request: DocRequest, a: Assessment, title: str, regul
 def unsupported(text: str, i: Item, a: Assessment, regulation: dict | None = None, title: str = "") -> list[str]:
     """Tokens of a note that neither the claim nor the paper contains (the agent's own rule: empty = fine)."""
     pool = " ".join([i.claim_ref, str(i.seq), i.service_code, i.service_name, i.sbs_code or "", i.code or "",
+                     reason_name(i.code, "en") or "", reason_name(i.code, "ar") or "",
                      f"{i.amount:.2f}", i.service_date, i.payer_note, title, *(q.text for q in a.found),
                      *(q.section for q in a.found), (regulation or {}).get("ref", "")])
     return [t for t in tokens(text) if t not in pool]
