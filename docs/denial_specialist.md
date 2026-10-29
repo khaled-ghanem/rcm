@@ -92,3 +92,47 @@ The action sheet followed "denied items only" until 2026-10-28; it now follows t
 - Hard vs soft denials and triage: https://www.revecore.com/insights/resources/soft-denials-vs-hard-denials , https://www.pgmbilling.com/blog/denial-management-faq-process-questions-billing-teams/
 - Denial workflow (vendor): https://www.moxo.com/process/medical-billing-denial
 - NPHIES rejection causes (vendor): https://saudicomplianceinstitute.com/en/blogs/news/reduce-nphies-claim-denials-saudi-rcm-guide
+
+## 2026-10-29: what to change in the Denial Recovery service
+
+A second round of research (courses: AAPC Denial Resolution, the AAPC Denials Management & Appeals guide, HFMA's
+denial courses and its Claim Integrity Task Force metrics; practitioner day-in-the-life accounts; how AI appeal agents
+are built) points to the same division of work: **the agent does the reading, checking, assembling and drafting; the
+person makes the judgment calls and talks to the payer.** The failure to design against is "the agent drafts
+borderline appeals and the reviewer rubber-stamps them".
+
+1. **Lanes, not one queue.** Each denied item lands in one of three lanes, shown everywhere:
+   - administrative (approval number, price, duplicate, filing date, coverage): the package is complete, one look and
+     approve;
+   - documents (SE): waiting on a document; the task says which one and from whom;
+   - clinical (MN and judgment calls): the clinician and the reviewer decide; the agent only assembles and drafts.
+2. **No rubber stamp on the clinical lane.** Before approving a clinical package the reviewer ticks the two or three
+   facts it rests on (each linked to its evidence); the agent says what it is unsure of.
+3. **The morning list.** What came in overnight (the NPHIES importer), sorted by money and days left, in buckets
+   (deadline this week / next week / later), with the day's count done.
+4. **Contact log and follow-up.** Every call or meeting with a payer: date, person, reference, what was agreed, the next
+   date; a package sent without an answer by its due date comes back to the top (art. 90-14 is already counted).
+5. **Recovery numbers that tell the truth (HFMA's definitions).** Overturn rate by payer x reason x round, days from
+   denial to sending, money recovered, money written off, and the denials nobody worked ("absorbed": where money is
+   usually lost); deadlines missed.
+6. **This month vs usual.** A payer suddenly denying one service far more than its normal rate is flagged as a systemic
+   issue for contracting, the way specialists raise it in their weekly meeting (the bulk patterns exist; the trend
+   does not).
+7. **Root cause to the owning team.** Each closed denial tagged registration / approvals / coding / documentation /
+   payer error; a monthly note per team with its own examples.
+8. **Clinical reviewer (medical necessity).** Criteria per frequent service, a criteria-to-record crosswalk, a precise
+   question to the doctor, a draft physician letter; a one-page brief when the case should be discussed with the
+   payer's doctor.
+9. **Learning from people.** A reason when a reviewer rejects or rewrites a package; win rates per payer and reason
+   from the answers; at a pilot, two weeks of shadowing and then the agent running beside the specialists.
+10. **Separation of duties.** A denial is worked by someone other than the person who entered the claim (four eyes is
+    already optional per organization).
+
+Sources: AAPC Denial Resolution https://aapc.com/training/denial-resolution.aspx ; AAPC Denials Management & Appeals
+guide https://www.aapc.com/medical-coding-books/master-denials-management-and-appeals-reference-guide/bundle/ ; HFMA
+https://www.hfma.org/course/strategies-to-prevent-claims-denials/ and
+https://www.hfma.org/industry-initiatives/standardizing-denial-metrics-revenue-cycle-benchmarking-process-improvement.html ;
+a denial specialist's day https://rcmjobs.com/roles/denial-management/ ; overturn rates by payer and level
+https://claimscurrent.com/posts/denial-overturn-rates-by-payer-and-appeal-level ; humans in RCM AI
+https://letsdatascience.com/news/healthcare-it-community-flags-rcm-tasks-requiring-humans-8d1b301c ; agentic AI in RCM
+https://www.latentview.com/blog/agentic-ai-in-revenue-cycle-management/ .
