@@ -884,3 +884,21 @@ sentences about intent and edge cases. Tests: pytest, synthetic data from `tests
   (i18n `bench.*`); CI runs it whole (test_bench.py). 29/29, 22/22. Also in `./rcm.db` tenant sandbox (2026-10-29).
 - Gate details since the bench: `NOT_NEGATION` ("without contrast"), `LOOK_BACK` 2 sentences, labels "Requested for:" are
   not a need, `unsupported` knows the code's official meaning; `extract._reflow` joins PDF lines wrapped mid-sentence.
+
+
+## Recovery Agent Two-Stage Intake & NPHIES Alignment (2026-10-29 Patch)
+
+Recent updates and invariants for Claude to keep in mind when working on `src/rcm/recovery_agent/`:
+
+1. **Two-Stage Conditional Document Intake (`router.py`, `triage.py`, `sufficiency.py`)**:
+   - **Stage 1 (Triage & Single-Paper Routing)**: Never ask the user to upload the full clinical record for every denied claim. Lines are sorted into `ready` (argue immediately from existing approvals/contracts/rules or fix coding via Cancel `WI` & Re-issue), `document` (request **one specific paper** via `DocumentRouter` based on payer note + NPHIES code `SE-1-*`/`BE-1-*`/`MN-1-*` + `SBS` service category + encounter class `AMB`/`EMER`/`IMP`), `close` (non-recoverable/duplicate/expired), or `review`.
+   - **Stage 2 (Sufficiency Gate & NPHIES Re-adjudication)**: When the requested paper is uploaded (`extract.py`), `sufficiency.py` checks that each criterion group requested by the router is evidenced verbatim in the text (supporting both English and Arabic clinical terms). If insufficient, it generates a bilingual `CDI Query` (`cdi_query`) for the treating physician requesting a dated addendum rather than guessing or hallucinating. If sufficient, it drafts a 4-part bilingual justification (`justification`) and builds an NPHIES `Communication` resource with `reasonCode = "re-adjudication"`.
+2. **Regex & NPHIES Code Alignment Fixes Applied**:
+   - `router.py`: `MEDICATION_NAME` regex uses `\b\d+(?:\.\d+)?\s?(?:MG|ML|MCG|GM|IU)\b` so dosage strings like `500MG` or `10ML` classify accurately as `medication`.
+   - `triage.py`: Official NPHIES code families (`AD-1-*`, `AD-3-*`, `BE-1-3`, `BE-1-6`, `BE-1-7`, `CV-1-*`, `CV-2-1`, `CV-3-*`, `SE-1-*`) are explicitly mapped alongside legacy codes.
+   - `llm_assist.py`: Strips Markdown code fences (` ```json `) before `json.loads()` to prevent silent LLM reader failures.
+   - `verify.py`: `PackageVerifier` enforces zero hallucination—every assertion must cite a tool-returned `evidence_id` and every token (date, code, number) in the drafted letter must exist in the case or cited evidence pool.
+3. **Deployment to Both AWS EC2 Servers (`Makefile`)**:
+   - `make server-deploy`: Builds the web app and deploys backend + frontend to the **Dev / Subscribers EC2 server** (`docker/ec2`).
+   - `make demo-deploy`: Builds the landing site + demo app and deploys to the **Demo EC2 server** (`docker/demo`).
+   - `make cloud-deploy`: Deploys sequentially to **both** `server` and `demo` EC2 instances (`make server-deploy && make demo-deploy`).
