@@ -94,6 +94,8 @@ def test_network_ranges_monitor_then_enforce_without_locking_the_admin_out(clien
     assert outside.get("/v1/admin/users", headers=admin).status_code == 200  # monitor refuses nothing ...
         import time
         time.sleep(1.5)
+        import time
+        time.sleep(1.5)
     events = inside.get("/v1/admin/audit?action=network_would_block", headers=admin).json()["events"]
     assert events and events[0]["ip"] == "203.0.113.9"  # ... and notes what it would have refused
     assert inside.put("/v1/admin/settings/network", headers=admin, json={"mode": "enforce"}).status_code == 200
