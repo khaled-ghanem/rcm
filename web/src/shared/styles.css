@@ -563,6 +563,34 @@ ul.plain, .notes { list-style: none; padding: 0; margin: 0; display: flex; flex-
 .mapping-review { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-2) 0; }
 .candidates code, td code { font-size: .85rem; }
 .kpis + .filter-row { margin-top: var(--s-5); }
+
+/* the denied lines, sorted into buckets (TriagePanel, TriageDrawer; docs/recovery_two_stage.md) */
+.tri-buckets { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--s-3); margin: var(--s-4) 0 var(--s-5); }
+.tri-bucket { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: var(--s-1); text-align: start; font: inherit; color: var(--ink); cursor: pointer; padding: var(--s-4) var(--s-5); border-radius: 18px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-sm); transition: border-color .15s var(--ease), box-shadow .15s var(--ease); }
+.tri-bucket::before { content: ""; position: absolute; inset-block: var(--s-4); inset-inline-start: 0; width: 3px; border-radius: 0 3px 3px 0; background: var(--line-strong); }
+.tri-bucket.kpi-green::before { background: var(--green); } .tri-bucket.kpi-yellow::before { background: var(--yellow); }
+.tri-bucket.kpi-grey::before { background: var(--grey); } .tri-bucket.kpi-accent::before { background: var(--accent); }
+.tri-bucket:hover { border-color: var(--line-strong); }
+.tri-bucket:focus-visible { outline: none; box-shadow: var(--ring); }
+.tri-bucket.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+.tri-bucket .kpi-value { font-family: var(--font-display); font-size: 1.5rem; }
+.tri-bucket .kpi-value small { font-family: var(--font); font-size: .85rem; font-weight: 500; color: var(--muted); }
+.tri-hint { font-size: .82rem; color: var(--muted); line-height: 1.45; }
+.tri-next { display: inline-block; max-width: 22rem; font-size: .9rem; }
+.tri-next.tri-document { font-weight: 600; }
+.status-chip.tri-ready { background: var(--green-bg); color: var(--green); }
+.status-chip.tri-document { background: var(--yellow-bg); color: var(--yellow); }
+.status-chip.tri-review { background: var(--accent-soft); color: var(--accent); }
+.tri-paper-label { margin: 0 0 var(--s-2); }
+.tri-look { margin: 0 0 var(--s-3); padding-inline-start: var(--s-5); }
+.tri-look li { margin-block: 2px; }
+.tri-look li.is-missing { color: var(--red); font-weight: 600; }
+.tri-onfile { margin-bottom: var(--s-3); }
+.tri-paste { margin-top: var(--s-3); }
+.tri-paste textarea { width: 100%; font: inherit; padding: var(--s-2) var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--ink); resize: vertical; }
+.tri-quotes { list-style: none; padding: 0; margin: 0 0 var(--s-3); display: grid; gap: var(--s-2); }
+.tri-quotes blockquote { margin: 2px 0; padding: var(--s-2) var(--s-3); border-inline-start: 3px solid var(--accent); background: var(--surface-2); border-radius: var(--radius-sm); overflow-wrap: anywhere; }
+pre.fhir { margin: 0 0 var(--s-3); padding: var(--s-3); max-height: 22rem; overflow: auto; direction: ltr; text-align: left; font-family: var(--mono); font-size: .78rem; line-height: 1.5; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); white-space: pre; }
 .gap-start { margin-inline-start: var(--s-2); }  /* a space between mixed-direction runs survives RTL */
 .code-area { width: 100%; font: .85rem/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: var(--surface-2); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--s-3); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink); }
 .console > * + * { margin-top: var(--s-3); }

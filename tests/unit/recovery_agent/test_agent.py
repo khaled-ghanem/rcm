@@ -211,8 +211,10 @@ def test_a_reason_read_from_the_payers_words_is_quoted_not_stated_as_the_payers_
 
 
 def test_the_action_sheet_says_what_to_key_in_nphies_from_the_package_only(agent_world, agent_sessions, tenant):
-    """A new claim related to the original as "prior" (with the approval in preAuthRef), a Communication for an
-    information request, and the letter only where NPHIES does not reach; nothing on it the package does not hold."""
+    """The NPHIES re-submission guide: a Communication "re-adjudication" for an appeal with supporting information, a
+    cancel (WI) and a corrected claim related to the original as "prior" (with the approval in preAuthRef) for wrong
+    information, a Communication about the payer's CommunicationRequest for an information request, and the letter
+    only where NPHIES does not reach; nothing on it the package does not hold."""
     agent = PlaybookAgent(agent_sessions, tenant)
     arabic = re.compile("[؀-ۿ]")
     seen = set()
@@ -229,12 +231,16 @@ def test_the_action_sheet_says_what_to_key_in_nphies_from_the_package_only(agent
             text = " ".join(line["en"] for line in step["lines"])
             assert set(re.findall(r"DOC-[\w-]+", text)) <= set(package.attachments)
             assert set(step["items"]) <= {a.item_seq for a in package.sending()}
-            if step["kind"] == "resubmission":  # the IG: all services again, a cancel first when content changes
-                assert f"claim {case['claim_ref']}, relationship \"prior\"" in text and "all" in text
-                corrected = any(a.route == "corrected_resubmission" for a in package.sending())
-                assert ("cancel-request" in text) == corrected
+            routes = {a.route for a in package.sending() if a.item_seq in step["items"]}
+            if step["kind"] == "resubmission":  # wrong information: cancel (WI), then all services again as "prior"
+                assert routes == {"corrected_resubmission"}
+                assert "reasonCode WI" in text and f"claim {case['claim_ref']}, relationship \"prior\"" in text
                 for ref in package.corrections.get("pa_refs", []):
                     assert f"Claim.insurance.preAuthRef: add {ref}" in text or ref in text
+            if step["kind"] == "re_adjudication":  # an appeal with supporting information
+                assert routes == {"justified_resubmission"}
+                assert "reasonCode: re-adjudication" in text and f"claim {case['claim_ref']}" in text
+                assert "contentString" in text and "ClaimItemSequence" in text and "cancel" not in text.lower()
             if step["kind"] == "communication":
                 assert "CommunicationRequest" in text and "Communication.payload" in text
-    assert {"resubmission", "communication", "dispute"} <= seen, seen
+    assert {"resubmission", "re_adjudication", "communication", "dispute"} <= seen, seen

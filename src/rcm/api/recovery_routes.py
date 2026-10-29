@@ -1,7 +1,9 @@
-"""Recovery workflow routes: the work queue of denied claims, the agent's packages, human review and payer answers.
+"""Recovery workflow routes: the work queue of denied claims, the agent's packages, human review and payer answers, and
+the two-stage intake (docs/recovery_two_stage.md): every denied line sorted into ready / one paper / close / review, and
+the one paper a line needs read when a person uploads it.
 
-Reading needs viewer; preparing, reviewing and recording answers need operator (the claims team). Nothing is sent to a
-payer from here: "sent" records that a person sent the approved package.
+Reading needs viewer; preparing, reviewing, recording answers and reading a paper need operator (the claims team).
+Nothing is sent to a payer from here: "sent" records that a person sent the approved package.
 """
 
 from __future__ import annotations
@@ -9,15 +11,23 @@ from __future__ import annotations
 from collections.abc import Callable
 from datetime import date
 from typing import Any, Literal
+from urllib.parse import quote
 
-from fastapi import BackgroundTasks, Depends, FastAPI, Request
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 
 from rcm.admin import branches
 from rcm.api.plan_routes import four_eyes_on
 from rcm.api.security import ApiError, User, require_role
+from rcm.db.crypto import MissingKey
 from rcm.jsonutil import json_safe
+from rcm.recovery_agent import extract, triage
 from rcm.recovery_agent.service import FourEyes, NotFound, RecoveryError, RecoveryService
+from rcm.world import kb
+
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+MAX_PASTED = 100_000  # characters of a pasted paper
 
 
 class ReviewIn(BaseModel):
@@ -58,6 +68,93 @@ def register_recovery_routes(app: FastAPI) -> None:
             raise ApiError(409, "four_eyes", str(exc)) from exc
         except RecoveryError as exc:
             raise ApiError(409, "recovery_state", str(exc)) from exc
+
+    # ---- the two-stage intake -----------------------------------------------------------------------------------
+    def triage_service(request: Request) -> triage.TriageService:
+        return request.app.state.triage
+
+    def triage_lines(request: Request, user: User, site: int | None) -> list[dict]:
+        sites = branches.narrow(branches.scope_of(request, user, ("recovery",)), site)
+        try:
+            return triage_service(request).items(user.tenant_id, sites)
+        except MissingKey as exc:
+            raise ApiError(503, "data_key", str(exc)) from exc
+
+    def matching(lines: list[dict], bucket: str | None, payer: str | None, owner: str | None, q: str | None) -> list[dict]:
+        needle = (q or "").strip().upper()
+        return [x for x in lines if (bucket is None or x["bucket"] == bucket) and (payer is None or x["payer"] == payer)
+                and (owner is None or x["owner"] == owner)
+                and (not needle or needle in f"{x['claim_ref']} {x['service_code']} {x['service_name']} {x['code'] or ''}"
+                     .upper())]
+
+    @app.get("/v1/recovery/triage")
+    def recovery_triage(request: Request, bucket: Literal["ready", "document", "close", "review"] | None = None,
+                        payer: str | None = None, owner: str | None = None, q: str | None = None, limit: int = 50,
+                        offset: int = 0, site: int | None = None, user: User = Depends(require_role("viewer"))):
+        """Every denied line sorted the way a denial specialist sorts it (stage 1): `summary` counts every line of
+        the branches in reach, `lines` / `total` the ones matching the filters, most urgent first."""
+        lines = triage_lines(request, user, site)
+        rows = matching(lines, bucket, payer, owner, q)
+        with request.app.state.sessions() as db:
+            synthetic = kb.is_sandbox(db, user.tenant_id)
+        start = max(0, offset)
+        return json_safe({"summary": triage.summarize(lines), "lines": rows[start:start + max(1, min(limit, 500))],
+                          "total": len(rows), "payers": sorted({x["payer"] for x in lines}), "synthetic": synthetic})
+
+    @app.get("/v1/recovery/triage.xlsx")
+    def recovery_triage_workbook(request: Request, lang: Literal["en", "ar"] = "en",
+                                 bucket: Literal["ready", "document", "close", "review"] | None = None,
+                                 payer: str | None = None, owner: str | None = None, q: str | None = None,
+                                 site: int | None = None, user: User = Depends(require_role("viewer"))):
+        """The triage as a workbook: the lines, then the justifications and the doctors' queries."""
+        rows = matching(triage_lines(request, user, site), bucket, payer, owner, q)
+        name = "فرز_المرفوضات.xlsx" if lang == "ar" else "denial_triage.xlsx"
+        quoted = quote(name)
+        disposition = f"attachment; filename*=utf-8''{quoted}" if quoted != name else f'attachment; filename="{name}"'
+        return Response(triage.export(rows, lang), media_type=XLSX_TYPE, headers={"Content-Disposition": disposition})
+
+    @app.post("/v1/recovery/claims/{claim_ref}/items/{seq}/evaluate")
+    async def evaluate_paper(claim_ref: str, seq: int, request: Request, file: UploadFile | None = File(default=None),
+                             text: str | None = Form(default=None), doc_ref: str | None = Form(default=None),
+                             user: User = Depends(require_role("operator"))):
+        """Stage 2: the one paper this line needs (an uploaded PDF, Word or text file, pasted text, or `doc_ref`, a
+        paper already on file) read against what the agent asked for: enough -> the justification and the NPHIES
+        Communication; not enough -> the question to the treating doctor. Kept (encrypted) only for a real
+        organization."""
+        branches.guard_claim(request, user, claim_ref, ("recovery",))
+        sections: list[tuple[str, str]] | None = None  # None with doc_ref: the paper on file is read
+        title, content_type = "", "text/plain"
+        if doc_ref:
+            sections = None
+        elif file is not None and file.filename:
+            content = await file.read(extract.MAX_BYTES + 1)
+            try:
+                sections = extract.sections_of(content, file.filename)
+            except extract.Unreadable as exc:
+                raise ApiError(422, "unreadable_document", str(exc), [{"ar": exc.ar}]) from exc
+            title, content_type = file.filename[:300], extract.content_type(file.filename)
+        elif text and text.strip():
+            if len(text) > MAX_PASTED:
+                raise ApiError(413, "payload_too_large", "The pasted text is longer than 100,000 characters")
+            sections, title = [("p1", text.strip())], "pasted text"
+        else:
+            raise ApiError(422, "invalid_request", "Upload the paper, paste its text, or name a paper on file")
+        svc = triage_service(request)
+
+        def run() -> dict:
+            try:
+                return svc.evaluate(user.tenant_id, claim_ref, seq, user.user_id, sections=sections, title=title,
+                                    content_type=content_type, doc_ref=doc_ref or None)
+            except triage.NotDenied as exc:
+                raise ApiError(404, "not_found", "No denied line with this claim and item") from exc
+            except triage.NoPaperNeeded as exc:
+                raise ApiError(409, "no_paper_needed", "This line does not wait for a paper") from exc
+            except MissingKey as exc:
+                raise ApiError(503, "data_key", str(exc)) from exc
+            except kb.KbError as exc:  # prod without RCM_DATA_KEY: clinical text is never kept in the clear
+                raise ApiError(503, "data_key", str(exc)) from exc
+
+        return json_safe(await run_in_threadpool(run))
 
     @app.get("/v1/recovery/queue")
     def recovery_queue(request: Request, payer: str | None = None, status: str | None = None, limit: int = 200,

@@ -46,7 +46,8 @@ export const SERVICES: Record<Product, Service> = {
     icon: "recover",
     action: { to: "/upload?type=claims", label: "svc.recovery.action", icon: "upload" },
     views: [
-      { to: "/recovery", label: "svc.recovery.view.queue", end: true },
+      { to: "/recovery", label: "svc.recovery.view.triage", end: true },
+      { to: "/recovery/queue", label: "svc.recovery.view.queue" },
       { to: "/recovery/cases", label: "svc.recovery.view.cases" },
     ],
   },

@@ -218,6 +218,24 @@ class ClaimDocument(Base):
 
 
 # ---- recovery work ----------------------------------------------------------------------------------------------------
+class RecoveryResolution(Base):
+    """Stage 2 of the two-stage intake (rcm.recovery_agent.sufficiency): what the agent made of the one paper a person
+    uploaded for a denied item. `body` holds the quotes, what is missing, the justification or the documentation query
+    and the NPHIES message, and is encrypted (the quotes are clinical text). Never written for a synthetic tenant."""
+
+    __tablename__ = "recovery_resolutions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    claim_ref: Mapped[str] = mapped_column(String(64), index=True)
+    item_seq: Mapped[int] = mapped_column(Integer)
+    doc_type: Mapped[str] = mapped_column(String(40))
+    doc_ref: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    sufficient: Mapped[bool] = mapped_column(default=False)
+    body: Mapped[dict] = mapped_column(EncryptedJSON, default=dict)
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class RecoveryPackage(Base):
     """What the recovery agent prepared for one claim and round, and what people did with it.
 

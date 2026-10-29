@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   OUTCOMES, getClaim, getPackage, preparePackage, recordAnswer, reviewPackage,
-  type AnswerItem, type ClaimDetail, type Outcome, type PackageDetail, type QueueRow,
+  type AnswerItem, type ClaimDetail, type DrawerRow, type Outcome, type PackageDetail,
 } from "../../../shared/api/claims";
 import { errorMessage } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
@@ -13,7 +13,7 @@ import { Icon } from "../../../shared/components/Icon";
 import { RowDeadline } from "./Deadline";
 
 interface Props {
-  row: QueueRow;
+  row: DrawerRow;
   canEdit: boolean;
   /** Approve, reject and mark sent: the recovery approver's (docs/access_model.md). */
   canApprove?: boolean;

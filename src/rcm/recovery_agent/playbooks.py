@@ -92,6 +92,10 @@ class Investigator:
             return self._duplicate(denied)
         if code == "CV-1-9":
             return self._followup(denied)
+        if family in ("SE", "MN"):
+            uploaded = self._uploaded(denied, code)
+            if uploaded is not None:
+                return uploaded
         if family == "SE":
             if code == denied.code and denied.code_source == "remark":  # free text never says which document for sure
                 return Finding(ACTION_ASK_REASON, label="document not named",
@@ -386,6 +390,38 @@ class Investigator:
                        note_ar=f"توجد استشارة مدفوعة في {prior.data['service_date']} للحالة نفسها خلال 14 يومًا.")
 
     # ---- documentation and medical necessity ---------------------------------------------------------------------------
+    def _uploaded(self, denied: DeniedItem, code: str) -> Finding | None:
+        """The paper a person uploaded for this item, when the agent read it and found what the payer needs (the
+        two-stage intake, rcm.recovery_agent.triage): its quoted sentences are the evidence."""
+        found = self.tools.resolution(self.case.claim_ref, denied.item.seq)
+        if not found or not found["sufficient"]:
+            return None
+        doc = next((d for d in self.case.documents if d.doc_ref == found["doc_ref"]), None)
+        if doc is None:
+            return None
+        necessity = code.startswith("MN")
+        refs = {s["ref"] for s in doc.sections}
+        if necessity:
+            evidence = []
+            for q in found["quotes"]:
+                if q["section"] in refs:
+                    section = self.tools.section(doc, q["section"])
+                    section.data["quote"] = q["quote"]
+                    evidence.append(section)
+            if not evidence:
+                return None
+            key, route = "necessity_documented", ROUTE_JUSTIFIED
+        else:
+            evidence = [self.tools.document(doc)]
+            key, route = "document_available", ROUTE_INFORMATION if denied.info_request else ROUTE_JUSTIFIED
+        name, name_ar = document_name(doc.doc_type), document_name(doc.doc_type, "ar")
+        return Finding(ACTION_APPEAL, route, [Assertion(key, denied.item.seq, [e.id for e in evidence])], evidence,
+                       attachments=[doc.doc_ref], confidence=CONFIDENCE["necessity_unseen" if necessity else "documents"],
+                       label="uploaded paper answers the payer",
+                       note=f"The {name} uploaded for this item ({doc.title}) states what the payer needs; it is sent now.",
+                       note_ar=f"المستند المرفوع لهذا البند ({name_ar}: {doc.title}) يذكر ما تحتاجه شركة التأمين، ويُرسل الآن.")
+
+
     def _documents(self, denied: DeniedItem, code: str) -> Finding:
         wanted = list(DOCS_FOR_CODE.get(code, ("clinical_note",)))
         asked = (denied.info_request or "").lower()
@@ -398,7 +434,8 @@ class Investigator:
         if found:
             docs = [self.tools.document(d) for d in found]
             unseen = any(not d.attached for d in found)
-            return Finding(ACTION_APPEAL, ROUTE_INFORMATION, [Assertion("document_available", denied.item.seq, [e.id for e in docs])],
+            route = ROUTE_INFORMATION if denied.info_request else ROUTE_JUSTIFIED  # no request: a re-adjudication
+            return Finding(ACTION_APPEAL, route, [Assertion("document_available", denied.item.seq, [e.id for e in docs])],
                            docs, attachments=[d.doc_ref for d in found], confidence=CONFIDENCE["documents"],
                            label="document on file" + (", not sent before" if unseen else ""),
                            note=f"The requested {', '.join(d.title.lower() for d in found)} is on file and is sent now.",

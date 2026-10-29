@@ -35,6 +35,7 @@ dependencies = [
     "httpx>=0.27",
     "segno>=1.6",  # the QR code an authenticator app scans (two-step sign-in; pure Python)
     "deep-translator>=1.11",
+    "pypdf>=4.2",  # the text of a document the recovery agent asked for (pure Python, no system tools)
 ]
 
 [project.optional-dependencies]

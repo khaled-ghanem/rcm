@@ -63,6 +63,7 @@ from rcm.outcomes.memory import tenant_memory
 from rcm.recovery_agent.agent import PlaybookAgent
 from rcm.recovery_agent.factory import refiner_factory
 from rcm.recovery_agent.service import RecoveryService
+from rcm.recovery_agent.triage import TriageService
 from rcm.rules.measure import RuleMeasurer
 from rcm.rules.store import RuleStore, seeds_from_yaml
 from rcm.services.llm_engine import clients as llm_clients
@@ -122,6 +123,7 @@ def create_app(
     app.state.rule_measurer = RuleMeasurer(settings.history_path, settings.data_dir / "cache")
     # the package comes from the rules while the person waits; a language model only refines it afterwards
     app.state.recovery = RecoveryService(app.state.sessions, PlaybookAgent, refiner_factory(settings))
+    app.state.triage = TriageService(app.state.sessions)  # papers are read by rules here: the API waits for no model
     app.state.claims = ClaimsService(app.state.sessions, settings.registry_dir, settings.hash_secret)
     app.state.store = configure_store(settings)  # S3 when a bucket is set (EC2), else data_dir
     app.state.dictation_limiter = RateLimiter(settings.dictation_per_minute, 60.0)

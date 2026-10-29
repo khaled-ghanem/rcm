@@ -21,9 +21,10 @@ from rcm.recovery_agent.types import ACTION_APPEAL, ACTION_ASK_REASON, ROUTE_SET
 from rcm.world.mechanisms import ROUTE_CORRECTED, ROUTE_DISPUTE, ROUTE_INFORMATION, ROUTE_JUSTIFIED
 
 ROUTE_TITLES = {
-    ROUTE_CORRECTED: ("Corrected resubmission (the new claim references the original one as prior)",
-                      "إعادة تقديم مصححة (المطالبة الجديدة تشير إلى المطالبة الأصلية)"),
-    ROUTE_JUSTIFIED: ("Resubmission with supporting information", "إعادة تقديم مع المعلومات الداعمة"),
+    ROUTE_CORRECTED: ("Corrected resubmission (the original is cancelled for wrong information and a new claim refers to "
+                      "it as prior)", "إعادة تقديم مصححة (تُلغى المطالبة الأصلية لخطأ في معلوماتها وتشير إليها المطالبة "
+                      "الجديدة)"),
+    ROUTE_JUSTIFIED: ("Re-adjudication request with supporting information", "طلب إعادة تقييم مع المعلومات الداعمة"),
     ROUTE_INFORMATION: ("Information submission in answer to the payer's request", "تقديم معلومات رداً على طلب الدافع"),
     ROUTE_DISPUTE: ("Dispute under the provider agreement", "اعتراض بموجب اتفاقية تقديم الخدمة"),
     ROUTE_SETTLEMENT: ("Request for referral to the CHI Conciliation and Settlement Center",

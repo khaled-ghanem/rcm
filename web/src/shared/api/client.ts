@@ -830,6 +830,8 @@ const API_CODE_KEYS: Record<string, MsgKey> = {
   mfa_self: "err.api.mfa_self", mfa_on: "err.api.mfa_on", mfa_off: "err.api.mfa_off", no_account: "err.api.no_account",
   sso_none: "err.api.sso_none", sso_required: "err.api.sso_required", sso_domain_taken: "err.api.sso_domain_taken",
   sso_discovery: "err.api.sso_discovery", invalid_sso: "err.api.invalid_sso",
+  unreadable_document: "err.api.unreadable_document", no_paper_needed: "err.api.no_paper_needed",
+  invalid_request: "err.api.invalid_request",
 };
 
 /** The localized wording of a server error code, when the interface has one (sign-in errors read better without the code). */

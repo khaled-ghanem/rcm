@@ -125,3 +125,14 @@ tokens and cost. Before real patient documents, the plan is a local model behind
 - The Arabic letter is Arabic throughout: the payer's Arabic name (`glossary.arabic_name`) and evidence lines written from
   the same values as the English ones (`drafting.summary_ar`); quoted record and contract text stays as written. A
   reason the agent read from the payer's words is quoted, not stated as a code (`drafting._reason`).
+
+## 2026-10-29: the two-stage intake
+
+Denial Recovery now opens on the agent's investigation read as a specialist's triage: every denied line in ready / one
+paper / close / review, with its NPHIES pathway, and the one paper a line needs read on the spot
+(docs/recovery_two_stage.md). Two changes inside the agent: a paper a person uploaded and the gate found enough is
+evidence for SE and MN denials (`Investigator._uploaded`, `Toolbox.resolution`), and a document found on file answers
+with a re-adjudication Communication unless the payer asked for it (ROUTE_JUSTIFIED instead of ROUTE_INFORMATION when
+there is no info request; the simulated payer accepts both, so the evaluation is unchanged in kind). The action sheet
+follows the NPHIES re-submission guide (sheet.py).
+

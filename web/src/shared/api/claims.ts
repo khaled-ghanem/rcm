@@ -1,7 +1,7 @@
 /** Claims: the hospital's stored claims, the check before sending, and the recovery agent's work (rcm/api/claims_routes.py,
  * rcm/api/recovery_routes.py). Nothing here sends anything to a payer: people do, after approving a package. */
 import { withBranch } from "./branchState";
-import { json } from "./client";
+import { json, request } from "./client";
 
 export type ClaimState = "draft" | "answered" | "cut";
 export type Severity = "high" | "medium" | "info";
@@ -175,7 +175,7 @@ export interface PackageEvidence {
 
 /** One step of the action sheet: what to key in NPHIES (or send outside it) for some of the package's items. */
 export interface SheetStep {
-  kind: "resubmission" | "communication" | "dispute" | "settlement" | "ask_reason";
+  kind: "resubmission" | "re_adjudication" | "communication" | "dispute" | "settlement" | "ask_reason";
   title_en: string;
   title_ar: string;
   items: number[];
@@ -194,6 +194,18 @@ export interface PackageDetail extends PackageRow {
     corrections: { pa_refs?: string[] };
     usage: Record<string, number | boolean>;
   };
+}
+
+/** What the package drawer needs of a row: a claim of the queue or of the triage. */
+export interface DrawerRow {
+  claim_ref: string;
+  payer: string;
+  payer_ar?: string | null;
+  denied_items: number;
+  at_stake: number;
+  deadline: string | null;
+  payer_due: string | null;
+  package: { id: number } | null;
 }
 
 export interface QueueRow {
@@ -284,3 +296,138 @@ export const recordAnswer = (token: string, claimRef: string, decidedOn: string,
   json<{ claim_ref: string; round: number; items: number }>(
     `/v1/recovery/claims/${ref(claimRef)}/responses`, ...auth(token, post({ decided_on: decidedOn, items })),
   );
+
+// ---- the two-stage intake (docs/recovery_two_stage.md) ------------------------------------------------------------------
+export const BUCKETS = ["ready", "document", "close", "review"] as const;
+export type Bucket = (typeof BUCKETS)[number];
+export type Pathway =
+  | "re_adjudication" | "cancel_reissue" | "information_submission" | "dispute" | "settlement" | "ask_reason" | "fix_resend"
+  | "none";
+export type Owner =
+  | "registration" | "approvals" | "coding" | "documentation" | "billing" | "coverage" | "integration" | "payer" | "other";
+
+export interface Bilingual { en: string; ar: string }
+
+/** One element the agent looks for in the paper; `required` ones decide whether the paper is enough. */
+export interface LookFor extends Bilingual { key: string; required: boolean }
+
+/** The one paper a denied line needs (rcm/recovery_agent/router.py). */
+export interface PaperRequest {
+  doc_type: string;
+  alternatives: string[];
+  /** the payer's own words asked for it */
+  named_by_payer: boolean;
+  label_en: string;
+  label_ar: string;
+  why_en: string;
+  why_ar: string;
+  look_for: LookFor[];
+  groups: string[][];
+  extras: string[];
+}
+
+export interface FoundQuote extends Bilingual { key: string; quote: string; section: string }
+
+/** Stage 2: what the agent made of a paper (rcm/recovery_agent/sufficiency.py). */
+export interface PaperReading {
+  claim_ref: string;
+  item_seq: number;
+  doc_type: string;
+  title: string;
+  sufficient: boolean;
+  read_by: string;
+  found: FoundQuote[];
+  missing: (Bilingual & { key: string })[];
+  justification: Bilingual | null;
+  cdi_query: Bilingual | null;
+  communication: Record<string, unknown> | null;
+  communication_notes: Bilingual[];
+  /** an approval notice with its number: cancel (WI) and send again with it */
+  correction: (Bilingual & { pa_ref: string }) | null;
+  /** numbers or codes of the justification found in neither the claim nor the paper (empty when fine) */
+  unsupported: string[];
+  /** false in a demonstration organization: read, not kept */
+  stored: boolean;
+  doc_ref?: string | null;
+  id?: number;
+  created_at?: string;
+}
+
+export interface TriageLine {
+  claim_ref: string;
+  payer: string;
+  payer_ar?: string | null;
+  encounter_class: "AMB" | "EMER" | "IMP";
+  service_date: string;
+  item_seq: number;
+  service_code: string;
+  sbs_code: string | null;
+  service_name: string;
+  service_kind: string;
+  code: string | null;
+  meaning_en: string | null;
+  meaning_ar: string | null;
+  payer_note: string | null;
+  info_request: string | null;
+  at_stake: number;
+  bucket: Bucket;
+  pathway: Pathway;
+  summary_en: string;
+  summary_ar: string;
+  fix_en: string | null;
+  fix_ar: string | null;
+  action: AgentAction;
+  route: string | null;
+  confidence: number;
+  owner: Owner;
+  deadline: string | null;
+  /** a package was sent and the payer has not answered yet */
+  waiting: boolean;
+  payer_due: string | null;
+  package: { id: number; status: PackageStatus; round: number; sent_on: string | null } | null;
+  request: PaperRequest | null;
+  on_file: { doc_ref: string; doc_type: string; title: string }[];
+  resolution: PaperReading | null;
+  claim_lines: number;
+  claim_at_stake: number;
+}
+
+export interface TriageSummary {
+  buckets: Record<Bucket, { items: number; claims: number; at_stake: number }>;
+  items: number;
+  claims: number;
+  at_stake: number;
+  close_owners: Partial<Record<Owner, { items: number; at_stake: number }>>;
+}
+
+export interface TriagePage {
+  /** every line in reach, whatever the filters */
+  summary: TriageSummary;
+  lines: TriageLine[];
+  total: number;
+  payers: string[];
+  /** a demonstration organization: papers are read, never kept */
+  synthetic: boolean;
+}
+
+export type TriageQuery = { bucket?: Bucket; payer?: string; owner?: string; q?: string; limit?: number; offset?: number };
+
+export const getTriage = (token: string, p: TriageQuery = {}) =>
+  json<TriagePage>(withBranch(`/v1/recovery/triage${qs(p)}`), ...auth(token));
+
+export async function downloadTriage(token: string, lang: "en" | "ar", p: TriageQuery = {}): Promise<{ blob: Blob; filename: string }> {
+  const res = await request(withBranch(`/v1/recovery/triage.xlsx${qs({ ...p, limit: undefined, offset: undefined, lang })}`), undefined, token);
+  const cd = res.headers.get("Content-Disposition") ?? "";
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
+  return { blob: await res.blob(), filename: m ? decodeURIComponent(m[1]) : "denial_triage.xlsx" };
+}
+
+/** Stage 2 for one denied line: an uploaded file, pasted text, or a paper already on file. */
+export function readPaper(token: string, claimRef: string, seq: number,
+  paper: { file?: File; text?: string; docRef?: string }): Promise<PaperReading> {
+  const form = new FormData();
+  if (paper.file) form.append("file", paper.file);
+  if (paper.text) form.append("text", paper.text);
+  if (paper.docRef) form.append("doc_ref", paper.docRef);
+  return json<PaperReading>(`/v1/recovery/claims/${ref(claimRef)}/items/${seq}/evaluate`, { method: "POST", body: form }, token);
+}

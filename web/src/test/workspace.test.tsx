@@ -35,7 +35,7 @@ describe("WorkspacePage", () => {
     expect(within(recovery).getByText("12")).toBeInTheDocument();
     expect(within(recovery).getByText("packages await your approval").previousSibling).toHaveTextContent("3");
     expect(within(recovery).getByText(/Nearest filing deadline/)).toBeInTheDocument();
-    expect(within(recovery).getByRole("link", { name: /Open the recovery queue/ })).toHaveAttribute("href", "/recovery");
+    expect(within(recovery).getByRole("link", { name: /Open the denied lines/ })).toHaveAttribute("href", "/recovery");
     const claims = screen.getByRole("article", { name: "Claim Check" });
     expect(await within(claims).findByText("claims waiting to be checked")).toBeInTheDocument();
     const doc = screen.getByRole("article", { name: /Clinical Documentation/ });

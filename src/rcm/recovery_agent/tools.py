@@ -31,6 +31,7 @@ from rcm.db.world_models import (
     Member,
     PayerSetting,
     PriorAuthorization,
+    RecoveryResolution,
     RegulationSection,
 )
 from rcm.world import evidence as ev
@@ -373,6 +374,20 @@ class Toolbox:
             attached = set(claim.attachments or []) if claim is not None else set()
             out = [DocView(d.doc_ref, d.doc_type, d.title, d.doc_ref in attached, list(d.sections or [])) for d in docs]
         self._log("other_claim_documents", [ev.doc_id(d.doc_ref) for d in out])
+        return out
+
+    def resolution(self, claim_ref: str, seq: int) -> dict | None:
+        """The latest reading of a paper a person uploaded for this item (stage 2 of the two-stage intake,
+        rcm.recovery_agent.triage): {sufficient, doc_ref, doc_type, quotes: [{section, quote}]}, or None."""
+        with self.sessions() as db:
+            row = db.scalar(select(RecoveryResolution).where(
+                RecoveryResolution.tenant_id == self.tenant, RecoveryResolution.claim_ref == claim_ref,
+                RecoveryResolution.item_seq == seq).order_by(RecoveryResolution.id.desc()).limit(1))
+            doc_ref = row.doc_ref if row is not None else None
+            out = None if row is None else {
+                "sufficient": row.sufficient, "doc_ref": doc_ref, "doc_type": row.doc_type,
+                "quotes": [{"section": q["section"], "quote": q["quote"]} for q in (row.body or {}).get("found", [])]}
+        self._log("resolution", [ev.doc_id(doc_ref)] if doc_ref else [])
         return out
 
     # ---- regulations -----------------------------------------------------------------------------------------------

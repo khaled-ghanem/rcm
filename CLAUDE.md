@@ -5,6 +5,9 @@ The user (Khaled) writes in Egyptian Arabic; answer in Arabic unless asked other
 
 **How a human denial specialist works and how the agent copies it: [docs/denial_specialist.md](docs/denial_specialist.md)**
 (2026-10-28; the plan: shadow specialists, triage card, clinical reviewer for medical necessity, talk-to-payer kit).
+**The two-stage intake (2026-10-29, the owner's blueprint): [docs/recovery_two_stage.md](docs/recovery_two_stage.md)**:
+every denied line in ready / one paper / close / review with its NPHIES pathway; the one paper read (PDF/Word/text) ->
+the justification + a re-adjudication Communication, or a question to the doctor; where the blueprint was corrected.
 **Decisions record: [docs/decisions.md](docs/decisions.md)** (what was decided, when, why; open questions). The
 2026-10-27 service review and what came of it: [docs/service_review.md](docs/service_review.md); hosting in the Kingdom:
 [docs/hosting_ksa.md](docs/hosting_ksa.md) (estimate only, nothing provisioned).
@@ -39,8 +42,8 @@ marketing front door at `/` with the services as cards, section 13):
    partially approve or reject it, and why. Output is a traffic light per line (green / yellow / red / grey) with an
    explanation, next steps and an Excel result. Advisory only: "the payer decides".
 2. **Denial Intelligence**: from *adjudicated* files (with the payers' answers) rank where money is lost and why.
-3. **Denial Recovery** (`/recovery`, the flagship service since the 2026-10-24 redesign; sections 20-21): the
-   **claim-recovery agent** on the hospital's own claims (playbooks + tools + verifier; a person approves every
+3. **Denial Recovery** (`/recovery`, the flagship service since the 2026-10-24 redesign; sections 20-21, 29): it opens
+   on the **denied lines** sorted into buckets (section 29); the **claim-recovery agent** on the hospital's own claims (playbooks + tools + verifier; a person approves every
    package; negotiation over rounds up to the CHI settlement center), plus `/recovery/cases`: denied lines of the payer
    answer files grouped into appeal cases with status tracking and letter drafts.
 4. **Claim Check** (`/claims`, section 21): the hospital's own claims (uploads, encrypted clinical text) checked before
@@ -136,7 +139,9 @@ src/rcm/
   recovery_agent/  types.py (actions, routes, Package), tools.py (Toolbox: evidence-returning reads), intake.py, reader.py,
                playbooks.py (Investigator), agent.py (PlaybookAgent, rounds), drafting.py (EN/AR letters), verify.py,
                service.py (RecoveryService: queue, packages, review, answers), llm_assist.py + llm_agent.py (HybridAgent),
-               factory.py (model clients from settings), evaluation/{truth,payer,staff,harness,metrics,baselines}.py
+               factory.py (model clients from settings), evaluation/{truth,payer,staff,harness,metrics,baselines}.py,
+               sheet.py (NPHIES action sheet), triage.py (two-stage intake: buckets, evaluate, workbook), router.py
+               (the one paper per denial), sufficiency.py (the gate, CDI query, justification, Communication), extract.py
   codes/       sbs_parse.py (CHI PDF -> catalogue), sbs.py (SbsCatalog, validity), matcher.py (name -> SBS candidates),
                mapping.py (review queue), data/sbs_v3.json.gz, icd.py (ICD-10-AM catalogue + matcher), search.py (both)
   dictation/   form.py (sections, verify_form, gaps), engine.py (Transcriber, structure, suggest_codes), synthetic.py
@@ -313,7 +318,9 @@ kb_payers (settings JSON), kb_contracts (terms JSON) + kb_contract_prices + kb_c
 attachments, diagnoses JSON) + claim_items + claim_decisions (round, reason_codes, remark, info_request) + claim_documents
 (sections JSON, never the answer-key facts); **recovery_packages** (tenant, claim_ref, round, status draft|approved|sent|
 rejected|superseded, agent, payer, at_stake, priority, deadline, sending, body JSON = package + evidence, reviewed_by/at,
-sent_on); **code_mappings** (internal code -> SBS, section 22); **api_keys** (tenant, name, prefix, key_hash = HMAC,
+sent_on); **recovery_resolutions** (tenant, claim_ref, item_seq, doc_type, doc_ref, sufficient, body EncryptedJSON =
+the reading: quotes, missing, justification / CDI query / Communication; alembic 0024; never for a synthetic tenant,
+section 29); **code_mappings** (internal code -> SBS, section 22); **api_keys** (tenant, name, prefix, key_hash = HMAC,
 role viewer|operator, last_used_at, revoked_at; section 23); **worklist_marks** (tenant, batch, issue_key, request,
 kind, rule_id, status done|dismissed, reason code; section 24); **member_events** (tenant, member_key = HMAC, key_source,
 service_key, event_date, request_hash = HMAC; cross-request repeats, section 25); **user_accounts** (tenant, username
@@ -361,6 +368,8 @@ ALTERs for old DBs) at API/worker start; alembic 0001-0017 mirror it idempotentl
 | GET /v1/recovery/queue?payer=&status=&limit=&offset=, /summary, /patterns?min_total= | viewer | queue rows carry deadline / payer_due; total, at_stake, payers over all matches |
 | POST /v1/recovery/claims/{ref}/prepare (201); GET /v1/recovery/packages/{id} | operator / viewer | the agent's draft package |
 | POST /v1/recovery/packages/{id}/approve\|reject\|sent; POST /v1/recovery/claims/{ref}/responses (201) | operator | edited letters re-verified; 409 `recovery_state` |
+| GET /v1/recovery/triage?bucket=&payer=&owner=&q=&limit=&offset=, GET /v1/recovery/triage.xlsx?lang= | viewer | the two-stage intake (section 29): summary over every line in reach, lines most urgent first, `synthetic` |
+| POST /v1/recovery/claims/{ref}/items/{seq}/evaluate (multipart file \| text \| doc_ref) | operator | the paper read; 422 `unreadable_document` (details[0].ar), 409 `no_paper_needed`, 422 `invalid_request`, 503 `data_key` |
 | GET /v1/claims?state=draft\|answered\|cut&payer=&q=&limit=&offset=, GET /v1/claims/{ref} | viewer | stored claims |
 | POST /v1/claims/check (JSON, nothing stored); POST /v1/claims/{ref}/check?as_of= | viewer | scrubber + risk model + notes |
 | POST /v1/claims/upload?kind=claims\|approvals\|coverage&replace= (201); POST /v1/claims/{ref}/documents (201) | operator | 422 `invalid_upload` with the row; 409 `sandbox_tenant` |
@@ -415,7 +424,8 @@ No side panel. One header (`components/site/SiteHeader.tsx`: logo, Services link
 demo; a menu sheet under 900 px) over three frames: the public site (`/` HomePage, the marketing front door; `/login` and
 `/admin/login` LoginPage), the signed-in services (lazy chunk `SignedInRoutes.tsx`) and the admin console
 (`pages/admin/AdminLayout.tsx`, dark bar + tabs, only for a session from the admin sign-in: `me.console === "admin"`).
-Services (`products.ts` SERVICES, `components/site/ServicePage.tsx` header + view tabs): `/recovery` (+`/cases`),
+Services (`products.ts` SERVICES, `components/site/ServicePage.tsx` header + view tabs): `/recovery` (the denied
+lines, TriagePanel; +`/queue` the claims queue, RecoverPanel; +`/cases`),
 `/prior-auth` (+`/worklist[/:id]`, `/live`, and `/batches/:id`), `/claims`, `/documentation` (+`/codes`), `/insights`;
 `/upload` is the one upload centre (file kinds -> the right service, required columns, CSV templates); old paths
 redirect. Public pages: `/services/<slug>` introduces a service to a visitor (header menu, home cards and footer lead
@@ -621,6 +631,14 @@ sentences about intent and edge cases. Tests: pytest, synthetic data from `tests
   payer memory, offers): ruff clean, mypy clean on the new modules, `1178 passed in 445s`; web 216 vitest tests, tsc and
   both builds clean. Found by the full run: two test files named `test_nphies.py` (adapters, explain) broke collection;
   the importer's is now `test_nphies_messages.py`. No headless-Chrome pass this time (only the X-ray page was shot).
+
+- 2026-10-29 after the two-stage intake (section 29): ruff clean, mypy clean on recovery_agent + recovery_routes,
+  `1204 passed in 520s` (new: tests/unit/recovery_agent/test_two_stage.py, two-stage tests in
+  tests/api/test_recovery_routes.py); web 221 vitest tests (new: triage.test.tsx), tsc and both builds clean; headless
+  Chrome QA of /recovery, the line drawer, a paper on file and a pasted note (AR/EN, 1440/390, light/dark): no sideways
+  overflow, no console errors. Found in QA: the reason code wrapped ("BE-1-" / "4"), the payer's note split into
+  columns, the examination quote took a history sentence that mentions "swelling" (an "O/E" sentence is now preferred),
+  Latin service names jumbled inside Arabic sentences (now isolated with FSI/PDI, `router.iso`).
 
 ## 19. Claims world and knowledge base (step A of the recovery plan; full doc docs/claims_world.md)
 
@@ -835,3 +853,27 @@ sentences about intent and edge cases. Tests: pytest, synthetic data from `tests
   `{offer, branches}`; the owner's pricing page edits the two percentages and prices an offer in one click.
 - Commits on `teriaq/platform-2026-10`: 3e7ac78 (review fixes, action sheet, X-ray), 1af06ee (NPHIES import), 8b85cef
   (payer memory), 99574ee (offers), then docs. Not pushed.
+
+## 29. The two-stage intake (2026-10-29; docs/recovery_two_stage.md)
+
+- Stage 1 `rcm/recovery_agent/triage.py`: the Investigator's finding per denied item -> bucket ready | document | close
+  | review + pathway (re_adjudication, cancel_reissue, information_submission, dispute, settlement, ask_reason,
+  fix_resend, none) + owner (where it started) + deadline + the claim's package; numeric NPHIES error codes -> fix and
+  resend; AD-1-1..AD-1-4 / SE-1-7 / CV-1-3 -> coder fix + cancel (WI). `TriageService.items` caches per data `revision`
+  (~6 s for the sandbox's 2,385 lines, then ~10 ms). `router.request_for`: the payer's words, the code, then for MN the
+  service kind (SBS chapter) and visit class (AMB/EMER/IMP) -> ONE paper (`DocRequest`: groups = needed, extras =
+  quoted if there). Labels "Upload the X only" / "ارفع X فقط" (`glossary.DOCUMENT_TYPES`).
+- Stage 2 `extract.sections_of` (pypdf text layer, docx, txt incl. cp1256; scans refused, 15 MB / 60 pages) ->
+  `sufficiency.assess` (negation-aware; MN needs a statement of need naming THIS service with a reason in it or the
+  sentence before, like `reader.py`; another service's name is removed first; quotes verbatim; a model's quote kept only
+  word for word, never in the API path or a sandbox) -> `cdi_query` or `justification` (4 parts, `unsupported` tokens) +
+  `communication` (reasonCode re-adjudication, about Claim; no underscore keys) + `communication_notes`; an approval
+  notice -> `correction` (cancel WI + preAuthRef). Measured on world fc569d: precision 1.000, recall 0.840 (263 MN lines).
+- Real tenant: the paper's text -> ClaimDocument `DOC-<claim>-U<n>` (encrypted) + RecoveryResolution; the Investigator
+  (`_uploaded`, SE and MN) then appeals with the quoted sections as evidence. `Toolbox.resolution`. Sandbox: nothing kept.
+- Changed elsewhere: `sheet.py` follows the NPHIES re-submission guide (justified -> Communication re-adjudication, kind
+  `re_adjudication`; corrected -> cancel WI + new claim "prior"; information -> Communication basedOn the request);
+  `_documents` uses ROUTE_JUSTIFIED unless the payer asked (info_request); letter route titles; `explain.nphies`
+  `error_name` / `is_error_code` (100 adjudication-error codes); pyproject adds `pypdf`.
+- Web: `/recovery` = TriagePanel (bucket cards, close owners, filters, Excel) + TriageDrawer (the paper, upload / paste /
+  on file, the reading); `/recovery/queue` = RecoverPanel; PackageDrawer takes a `DrawerRow`; i18n `tri.*`.

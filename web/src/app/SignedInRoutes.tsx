@@ -5,6 +5,7 @@ import { useAuth } from "./auth";
 import { CheckPanel } from "./components/claims/CheckPanel";
 import { CodesPanel } from "./components/claims/CodesPanel";
 import { RecoverPanel } from "./components/claims/RecoverPanel";
+import { TriagePanel } from "./components/claims/TriagePanel";
 import { ServicePage } from "./components/ServicePage";
 import { AppFooter } from "./components/AppFooter";
 import { AppHeader } from "./components/AppHeader";
@@ -61,6 +62,11 @@ function Has({ product, children }: { product: Product; children: ReactNode }) {
   const { me } = useAuth();
   if (!productsOf(me?.products).includes(product)) return <Navigate to="/" replace />;
   return <>{children}</>;
+}
+
+function Triage() {
+  const { me } = useAuth();
+  return <TriagePanel canEdit={canChange(me, "recovery")} canApprove={canApprove(me, "recovery")} />;
 }
 
 function Recovery() {
@@ -136,7 +142,8 @@ export function AppRoutes() {
         <Route path="/" element={<WorkspacePage />} />
         <Route path="/upload" element={<UploadCenterPage />} />
         <Route path="/account" element={<AccountPage />} />
-        <Route path="/recovery" element={<Has product="recovery"><ServicePage service="recovery"><Recovery /></ServicePage></Has>} />
+        <Route path="/recovery" element={<Has product="recovery"><ServicePage service="recovery"><Triage /></ServicePage></Has>} />
+        <Route path="/recovery/queue" element={<Has product="recovery"><ServicePage service="recovery"><Recovery /></ServicePage></Has>} />
         <Route path="/recovery/cases" element={<Has product="recovery"><ServicePage service="recovery"><RecoveryPage embedded /></ServicePage></Has>} />
         <Route path="/prior-auth" element={<Has product="prior_auth"><ServicePage service="prior_auth"><TodayPage /></ServicePage></Has>} />
         <Route path="/prior-auth/worklist" element={<Has product="prior_auth"><ServicePage service="prior_auth"><WorklistPage /></ServicePage></Has>} />

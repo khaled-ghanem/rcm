@@ -1,0 +1,269 @@
+import { useEffect, useState } from "react";
+import { readPaper, type FoundQuote, type PaperReading, type TriageLine } from "../../../shared/api/claims";
+import { ApiError, errorMessage } from "../../../shared/api/client";
+import { useAuth } from "../../auth";
+import { enumLabel, useLang, useNameIn, useT } from "../../../shared/i18n";
+import { useFmt } from "../../../shared/i18n/format";
+import { Disclosure, ErrorBanner, Ltr, Spinner } from "../../../shared/components/Common";
+import { Icon } from "../../../shared/components/Icon";
+import { DrawerShell } from "../DrawerShell";
+import { Dropzone } from "../Dropzone";
+import { RowDeadline } from "./Deadline";
+
+interface Props {
+  line: TriageLine;
+  /** Reading a paper writes for a real organization: the recovery preparer's. */
+  canEdit: boolean;
+  onRead: (line: TriageLine, reading: PaperReading) => void;
+  onOpenPackage: (line: TriageLine) => void;
+  onClose: () => void;
+}
+
+/** One denied line: what the payer said, what to do, and, when it waits for one, the paper it needs, read on the spot
+ * (stage 2 of the two-stage intake): the justification and the NPHIES message, or the question to the doctor. */
+export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose }: Props) {
+  const { token } = useAuth();
+  const { lang } = useLang();
+  const t = useT();
+  const nameIn = useNameIn();
+  const fmt = useFmt();
+  const [reading, setReading] = useState<PaperReading | null>(line.resolution);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [text, setText] = useState("");
+  const key = `${line.claim_ref}|${line.item_seq}`;
+
+  useEffect(() => {
+    setReading(line.resolution);
+    setError(null);
+    setText("");
+  }, [key]); // another line, not a fresh copy of the same one
+
+  const ar = lang === "ar";
+  const req = line.request;
+  const contract = req?.doc_type === "contract";
+
+  async function read(which: string, paper: { file?: File; text?: string; docRef?: string }) {
+    if (!token) return;
+    setBusy(which);
+    setError(null);
+    try {
+      const r = await readPaper(token, line.claim_ref, line.item_seq, paper);
+      setReading(r);
+      onRead(line, r);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const problem = error == null ? null
+    : error instanceof ApiError && error.code === "unreadable_document" && ar
+      && typeof (error.details[0] as { ar?: unknown } | undefined)?.ar === "string"
+      ? String((error.details[0] as { ar: string }).ar)
+      : errorMessage(error, t);
+
+  return (
+    <DrawerShell
+      onClose={onClose}
+      labelledBy="tri-title"
+      testId="triage-drawer"
+      closeLabel={t("drawer.close")}
+      scrollKey={key}
+      restoreTo={() => document.querySelector<HTMLElement>(`tr[data-line="${CSS.escape(key)}"] button`)}
+      head={<>
+        <span className={`status-chip tri-${line.bucket}`}>{enumLabel(t, "tri.bucket", line.bucket)}</span>
+        <span className="muted small" dir="auto">{nameIn(line.payer, line.payer_ar)}</span>
+      </>}
+    >
+      <h3 id="tri-title" className="drawer-title">{t("tri.drawer.title", { claim: line.claim_ref, seq: line.item_seq })}</h3>
+      <dl className="facts facts-grid">
+        <div><dt>{t("tri.facts.service")}</dt><dd><Ltr>{line.service_code}</Ltr> <span dir="auto">{line.service_name}</span></dd></div>
+        <div><dt>{t("tri.facts.code")}</dt><dd>{line.code ? <><Ltr>{line.code}</Ltr> <span className="muted small" dir="auto">{(ar ? line.meaning_ar : line.meaning_en) ?? ""}</span></> : t("tri.noCode")}</dd></div>
+        <div><dt>{t("tri.facts.amount")}</dt><dd><Ltr>{fmt.amount(line.at_stake)}</Ltr></dd></div>
+        <div><dt>{t("tri.facts.deadline")}</dt><dd><RowDeadline row={line} /></dd></div>
+        <div><dt>{t("tri.facts.visit")}</dt><dd>{enumLabel(t, "tri.visit", line.encounter_class)}</dd></div>
+        <div><dt>{t("tri.facts.pathway")}</dt><dd>{enumLabel(t, "tri.pathway", line.pathway)}</dd></div>
+        <div><dt>{t("tri.facts.owner")}</dt><dd>{enumLabel(t, "tri.owner", line.owner)}</dd></div>
+      </dl>
+      {line.payer_note && <p className="evidence"><Icon name="payer" /> <span>{t("tri.facts.payerNote")}: «<bdi dir="auto">{line.payer_note}</bdi>»</span></p>}
+      <ErrorBanner message={problem} />
+
+      <section className="drawer-section" aria-labelledby="tri-what-h" data-testid="tri-what">
+        <h4 id="tri-what-h"><Icon name="review" />{t("tri.what")}</h4>
+        <p dir="auto">{ar ? line.summary_ar : line.summary_en}</p>
+        {(ar ? line.fix_ar : line.fix_en) && (ar ? line.fix_ar : line.fix_en) !== (ar ? line.summary_ar : line.summary_en) && (
+          <p dir="auto" className="evidence"><Icon name="info" /> {ar ? line.fix_ar : line.fix_en}</p>
+        )}
+        <div className="chip-row">
+          <span className={`status-chip act-${line.action}`}>{enumLabel(t, "action", line.action)}</span>
+          {line.waiting && <span className="status-chip pkg-sent">{t("tri.waiting")}</span>}
+          {line.package && <span className={`status-chip pkg-${line.package.status}`}>{enumLabel(t, "pkgStatus", line.package.status)}</span>}
+        </div>
+        {(line.bucket === "ready" || line.package) && (
+          <div className="row-actions">
+            <button type="button" className="btn" onClick={() => onOpenPackage(line)} data-testid="tri-open-package">
+              <Icon name="letter" size={16} />{t("tri.openPackage")}
+            </button>
+          </div>
+        )}
+      </section>
+
+      {req && (
+        <section className="drawer-section" aria-labelledby="tri-paper-h" data-testid="tri-paper">
+          <h4 id="tri-paper-h"><Icon name="folder" />{t("tri.paper.title")}</h4>
+          <p className="tri-paper-label" dir="auto"><strong>{ar ? req.label_ar : req.label_en}</strong>
+            {req.named_by_payer && <span className="badge badge-sm">{t("tri.paper.named")}</span>}</p>
+          <p className="muted small" dir="auto">{t("tri.paper.why")}: {ar ? req.why_ar : req.why_en}</p>
+          {req.look_for.some((x) => x.required) && (
+            <>
+              <p className="small"><strong>{t("tri.paper.lookFor")}</strong></p>
+              <ul className="tri-look" data-testid="tri-look">
+                {req.look_for.filter((x) => x.required).map((x) => <li key={x.key} dir="auto">{ar ? x.ar : x.en}</li>)}
+              </ul>
+            </>
+          )}
+          {req.look_for.some((x) => !x.required) && (
+            <p className="muted small" data-testid="tri-extras">
+              {t("tri.paper.extras", { list: req.look_for.filter((x) => !x.required).map((x) => (ar ? x.ar : x.en)).join(ar ? "، " : "; ") })}
+            </p>
+          )}
+          {contract ? <p className="muted">{t("tri.paper.contract")}</p> : !canEdit ? <p className="muted">{t("tri.paper.readOnly")}</p> : (
+            <>
+              {line.on_file.length > 0 && (
+                <div className="tri-onfile">
+                  <p className="small"><strong>{t("tri.paper.onFile")}</strong></p>
+                  <ul className="plain">
+                    {line.on_file.map((d) => (
+                      <li key={d.doc_ref}>
+                        <Ltr>{d.doc_ref}</Ltr> <span dir="auto">{d.title}</span>{" "}
+                        <button type="button" className="link-btn" disabled={busy != null} onClick={() => void read(d.doc_ref, { docRef: d.doc_ref })}>
+                          {t("tri.paper.readOnFile")}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              <Dropzone accept=".pdf,.docx,.txt" title={t("tri.paper.upload")} hint={t("tri.paper.formats")} disabled={busy != null}
+                onFile={(file) => file && void read("file", { file })} />
+              <label className="field tri-paste">
+                <span>{t("tri.paper.paste")}</span>
+                <textarea rows={4} dir="auto" value={text} onChange={(e) => setText(e.target.value)} />
+              </label>
+              <button type="button" className="btn" disabled={busy != null || !text.trim()} onClick={() => void read("text", { text: text.trim() })}>
+                {t("tri.paper.read")}
+              </button>
+            </>
+          )}
+          {busy && <Spinner label={t("tri.paper.reading")} />}
+        </section>
+      )}
+
+      {reading && <Reading reading={reading} />}
+    </DrawerShell>
+  );
+}
+
+/** One sentence may state several elements (the complaint and how long, say): shown once, with all of them. */
+function grouped(found: FoundQuote[]): { quote: string; section: string; labels: FoundQuote[] }[] {
+  const out = new Map<string, { quote: string; section: string; labels: FoundQuote[] }>();
+  for (const q of found) {
+    const k = `${q.section}|${q.quote}`;
+    const g = out.get(k) ?? { quote: q.quote, section: q.section, labels: [] };
+    g.labels.push(q);
+    out.set(k, g);
+  }
+  return [...out.values()];
+}
+
+/** What the agent made of a paper: its verdict, the sentences it found (as written), what is missing, and the text to
+ * send (the justification with its NPHIES message, the correction, or the question to the doctor). */
+function Reading({ reading }: { reading: PaperReading }) {
+  const t = useT();
+  const { lang } = useLang();
+  const [out, setOut] = useState<"en" | "ar">(lang);
+  const [copied, setCopied] = useState<string | null>(null);
+  const ar = lang === "ar";
+  const text = reading.correction ?? reading.justification ?? reading.cdi_query;
+  const heading = reading.correction ? "tri.result.correction" : reading.justification ? "tri.result.justification" : "tri.result.cdi";
+  const message = reading.communication ? JSON.stringify(reading.communication, null, 2) : null;
+
+  function copy(name: string, value: string) {
+    void navigator.clipboard?.writeText(value).then(() => {
+      setCopied(name);
+      window.setTimeout(() => setCopied(null), 2000);
+    }).catch(() => undefined);
+  }
+
+  return (
+    <section className="drawer-section" aria-labelledby="tri-result-h" data-testid="tri-result">
+      <h4 id="tri-result-h"><Icon name="outcome" />{t("tri.result.title")}</h4>
+      <div className="chip-row">
+        <span className={`status-chip ${reading.sufficient ? "pkg-sent" : "pkg-draft"}`} data-testid="tri-verdict">
+          {t(reading.sufficient ? "tri.result.enough" : "tri.result.notEnough")}
+        </span>
+        <span className="muted small" dir="auto">{t("tri.result.from", { title: reading.title })}</span>
+      </div>
+      <p className="muted small">{t(reading.stored ? "tri.result.kept" : "tri.result.notKept")}</p>
+      {reading.found.length > 0 && (
+        <>
+          <p className="small"><strong>{t("tri.result.found")}</strong></p>
+          <ul className="tri-quotes" data-testid="tri-quotes">
+            {grouped(reading.found).map(({ quote, section, labels }) => (
+              <li key={`${section}|${quote}`}>
+                <span className="muted small">{labels.map((q) => (ar ? q.ar : q.en)).join(ar ? "؛ " : "; ")}</span>
+                <blockquote dir="auto">{quote}</blockquote>
+                <span className="muted small"><Ltr>{section}</Ltr></span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {reading.missing.length > 0 && (
+        <>
+          <p className="small"><strong>{t("tri.result.missing")}</strong></p>
+          <ul className="tri-look" data-testid="tri-missing">
+            {reading.missing.map((m) => <li key={m.key} className="is-missing" dir="auto">{ar ? m.ar : m.en}</li>)}
+          </ul>
+        </>
+      )}
+      {reading.unsupported.length > 0 && (
+        <p className="banner banner-error" role="alert">{t("tri.result.unsupported", { tokens: reading.unsupported.join(", ") })}</p>
+      )}
+      {text && (
+        <>
+          <p className="small"><strong>{t(heading)}</strong></p>
+          <div className="segmented" role="group" aria-label={t(heading)}>
+            <button type="button" className={out === "ar" ? "on" : ""} aria-pressed={out === "ar"} onClick={() => setOut("ar")}>{t("tri.lang.ar")}</button>
+            <button type="button" className={out === "en" ? "on" : ""} aria-pressed={out === "en"} onClick={() => setOut("en")}>{t("tri.lang.en")}</button>
+          </div>
+          <textarea className="letter" rows={10} readOnly dir={out === "ar" ? "rtl" : "ltr"} value={text[out]} data-testid="tri-text"
+            aria-label={`${t(heading)} (${t(out === "ar" ? "tri.lang.ar" : "tri.lang.en")})`} />
+          <div className="row-actions">
+            <button type="button" className="btn" onClick={() => copy("text", text[out])}>
+              {copied === "text" ? t("tri.result.copied") : t("tri.result.copy")}
+            </button>
+          </div>
+        </>
+      )}
+      {message && (
+        <Disclosure title={t("tri.result.communication")} icon="data" testId="tri-message">
+          <pre className="fhir" dir="ltr">{message}</pre>
+          <div className="row-actions">
+            <button type="button" className="btn" onClick={() => copy("message", message)}>
+              {copied === "message" ? t("tri.result.copied") : t("tri.result.copy")}
+            </button>
+          </div>
+          {reading.communication_notes.length > 0 && (
+            <>
+              <p className="small"><strong>{t("tri.result.notes")}</strong></p>
+              <ul className="plain small">{reading.communication_notes.map((n, i) => <li key={i} dir="auto">{ar ? n.ar : n.en}</li>)}</ul>
+            </>
+          )}
+        </Disclosure>
+      )}
+    </section>
+  );
+}

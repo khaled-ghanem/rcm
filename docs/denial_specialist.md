@@ -64,7 +64,9 @@ The action sheet followed "denied items only" until 2026-10-28; it now follows t
    beside them: every disagreement is either a new rule or a bug. This is how an expert is copied.
 2. **The triage card.** Show the agent's reasoning per denied item as the specialist would say it: what the payer said,
    technical or clinical, is the denial right (with the evidence), what the payer would need to see, the cheapest route
-   that gets paid, who does what by when.
+   that gets paid, who does what by when. **Built 2026-10-29** as the two-stage intake (docs/recovery_two_stage.md),
+   with the excluded-vs-rejected track (numeric NPHIES errors: fix and resend) and the team where a closed denial
+   started.
 3. **Clinical reviewer for medical necessity (46% of the denied money).** A criteria library per frequent service
    (imaging, lab panels, physiotherapy, biologics, admissions), written by a clinician from payer policies and clinical
    guidelines; the agent crosswalks each criterion to facts in the record (evidence ids); a missing criterion becomes a

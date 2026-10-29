@@ -72,6 +72,17 @@ DOCUMENT_TYPES = {  # document type -> (English, Arabic), as a letter or a check
     "radiology_report": ("radiology report", "تقرير الأشعة"),
     "treatment_plan": ("treatment plan", "خطة العلاج"),
     "triage_note": ("emergency triage note", "ملاحظة الفرز في الطوارئ"),
+    # what the recovery agent asks for by name (rcm.recovery_agent.router): one paper, not the whole record
+    "opd_note": ("outpatient progress note of the visit", "ملاحظة الطبيب في العيادة لتاريخ الزيارة"),
+    "er_note": ("emergency physician note", "ملاحظة طبيب الطوارئ"),
+    "vital_signs": ("vital signs record", "سجل العلامات الحيوية"),
+    "operative_report": ("operative / procedure report", "تقرير العملية أو الإجراء"),
+    "discharge_summary": ("discharge summary", "ملخص الخروج"),
+    "prior_auth_response": ("prior authorization response", "إشعار الموافقة المسبقة"),
+    "ecg": ("ECG tracing and report", "تخطيط القلب وتقريره"),
+    "prescription": ("prescription", "الوصفة الطبية"),
+    "dispensing_record": ("pharmacy dispensing record", "سجل صرف الصيدلية"),
+    "contract": ("payer contract (prices and exclusions)", "عقد شركة التأمين (الأسعار والاستثناءات)"),
 }
 
 
