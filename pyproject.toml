@@ -24,6 +24,7 @@ dependencies = [
     "uvicorn[standard]>=0.29",
     "python-multipart>=0.0.9",
     "pyjwt>=2.8",
+    "cryptography>=42",
     "sqlalchemy>=2.0",
     "alembic>=1.13",
     "redis>=5",
@@ -32,10 +33,19 @@ dependencies = [
     "fhir.resources>=7.1",
     "hl7>=0.4.5",
     "httpx>=0.27",
+    "segno>=1.6",  # the QR code an authenticator app scans (two-step sign-in; pure Python)
+    "deep-translator>=1.11",
+    "pypdf>=4.2",  # the text of a document the recovery agent asked for (pure Python, no system tools)
 ]
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.1"]
+claude = ["anthropic>=2.0"]  # the recovery agent's optional Claude models (rcm.advice.llm.ClaudeClient)
+aws = ["boto3>=1.34"]  # S3 storage and scripts/aws_sync.py
+# the unified local model (rcm/services/llm_engine.py); CPU wheels: --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
+local-llm = ["llama-cpp-python>=0.3.16"]
+# speech recognition and model download; PyAV 16+ dropped the `metadata_errors` argument faster-whisper 1.2 passes
+dictation = ["faster-whisper>=1.1", "av>=12,<16", "huggingface_hub>=0.23"]
 text = ["sentence-transformers>=2.7"]
 tune = ["optuna>=3.6"]
 dev = [
@@ -47,6 +57,8 @@ dev = [
     "mypy>=1.9",
     "pre-commit>=3.7",
     "types-PyYAML",
+    "boto3>=1.34",
+    "moto[s3]>=5.0",  # S3 in tests, without AWS
 ]
 
 [project.scripts]
@@ -57,6 +69,7 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 "rcm.explain" = ["data/*.json"]
+"rcm.codes" = ["data/*.json.gz"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

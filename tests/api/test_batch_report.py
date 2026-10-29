@@ -31,7 +31,11 @@ def test_summary_is_consistent_and_has_no_patient_fields(client, token, done, tm
     assert len(s["by_payer"]) <= 10 and s["by_payer"] == sorted(s["by_payer"], key=lambda g: -g["flagged_amount"])
     assert all(0 <= g["flagged_share"] <= 1 for g in s["by_payer"])
     assert t["not_assessed"] > 0 and any(u["name"] == "SOME BRAND NEW PAYER" for u in s["unmapped"])
-    assert s["quality"]["unmapped_names"] == len(s["unmapped"]) and s["quality"]["unmapped_lines"] >= t["not_assessed"] > 0
+    # not assessed = an unseen payer/service (to be mapped) or a hospital internal account (never mapped, never scored)
+    assert s["quality"]["unmapped_names"] == len(s["unmapped"])
+    assert s["quality"]["unmapped_lines"] + t["internal_account"] >= t["not_assessed"] > 0
+    internal = {"CHARITY", "DIRECT ACCOUNT", "EXPENSE ACCOUNT", "RED CRESCENT / EMERGENCY", "PRINCE CATEGORY"}
+    assert not internal & {u["name"] for u in s["unmapped"]}
     assert s["period"]["from"] <= s["period"]["to"]
     summary_path, lines_path = report_paths(tmp_path / "batches", done)
     stored = pd.read_parquet(lines_path)
@@ -163,3 +167,38 @@ def test_summary_carries_the_suspect_list(client, token, done):
     s = client.get(f"/v1/batches/{done}/summary", headers=token("viewer")).json()
     assert isinstance(s["quality"]["suspect_checks"], list)
     assert "internal_account" in s["totals"]
+
+
+def test_a_synthetic_tenant_sees_the_models_real_hold_out_not_a_back_test_on_random_answers(client, token, done):
+    from rcm.db.world_models import ORIGIN_SYNTHETIC, PayerSetting
+
+    with client.app.state.sessions() as db:  # the tenant holds a synthetic world (as the demo's does)
+        db.add(PayerSetting(tenant_id="demo", payer="BUPA", settings={}, origin=ORIGIN_SYNTHETIC, updated_by="world"))
+        db.commit()
+    s = client.get(f"/v1/batches/{done}/summary", headers=token("viewer")).json()
+    assert s["actual"] is None and "measured" in s
+    if s["measured"] is not None:  # the test models record their hold-out like the production ones
+        assert set(s["measured"]) == {"lines", "precision", "recall", "alert_share"}
+
+
+def test_lines_and_live_scores_carry_what_each_payer_did_here_before(client, token, done, synthetic_csv, tmp_path):
+    """Payer memory: nothing before the organization's answers are uploaded; then, beside each line whose payer answered
+    enough lines of the service, the count, the rate and the codes (rcm.outcomes.memory)."""
+    from tests.api.test_outcome_routes import upload_adjudicated
+
+    h = token("viewer")
+    before = client.get(f"/v1/batches/{done}/lines", params={"view": "all", "page_size": 200}, headers=h).json()["lines"]
+    assert all(line["payer_memory"] is None for line in before)
+    assert upload_adjudicated(client, token, synthetic_csv, tmp_path, n=3000).status_code == 202
+    after = client.get(f"/v1/batches/{done}/lines", params={"view": "all", "page_size": 200}, headers=h).json()["lines"]
+    known = [line for line in after if line["payer_memory"]]
+    assert known, "some payer answered at least 20 lines of a service in the answers file"
+    memory = known[0]["payer_memory"]
+    assert memory["lines"] >= 20 and 0 <= memory["rate_low"] <= memory["rate"] <= memory["rate_high"] <= 1
+    assert all(set(c) == {"code", "share"} for c in memory["codes"])
+    line = known[0]
+    asked = {"tenant_id": "demo", "lines": [{"line_id": "L0", "request_id": "R1", "request_datetime": "2025-05-03T10:00:00",
+                                              "payer": line["payer"], "service_category": line["service_category"] or "INVESTIGATIONS",
+                                              "service_code": line["service_code"], "quantity": 1, "amount": 100.0}]}
+    scored = client.post("/v1/score", json=asked, headers=token()).json()["lines"][0]
+    assert scored["payer_memory"]["lines"] == memory["lines"] and scored["payer_memory"]["rate"] == memory["rate"]

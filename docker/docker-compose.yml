@@ -1,3 +1,10 @@
+# Local stack: Postgres, the API, the queue worker and the web app. Settings come from ../.env (see .env.example);
+# the lines under `environment` are the container-specific ones.
+#
+#   docker compose -f docker/docker-compose.yml up --build                 # model in the API process (in-process llama.cpp)
+#   docker compose -f docker/docker-compose.yml --profile llm up --build   # model in its own llama.cpp server (set
+#                                                                           # RCM_LOCAL_LLM_BASE_URL=http://llm:8080 in .env)
+# On EC2 the same images run with RDS (RCM_DATABASE_URL) and S3 (RCM_S3_BUCKET); the entrypoint pulls the models.
 services:
   db:
     image: postgres:16
@@ -17,12 +24,18 @@ services:
     build:
       context: ..
       dockerfile: docker/Dockerfile.api
+    env_file:
+      - path: ../.env
+        required: false
     environment:
-      RCM_ENV: dev
+      RCM_ENV: ${RCM_ENV:-dev}
       RCM_BATCH_MODE: queue
-      RCM_DATABASE_URL: postgresql+psycopg://rcm:rcm@db:5432/rcm
-      RCM_JWT_SECRET: dev-only-jwt-secret-change-in-prod-0123456789
-      RCM_HASH_SECRET: dev-only-hash-secret-change-in-prod-0123456789
+      RCM_DATABASE_URL: ${RCM_DATABASE_URL:-postgresql+psycopg://rcm:rcm@db:5432/rcm}
+      RCM_LLM_PROVIDER: ${RCM_LLM_PROVIDER:-local_qwen}
+      RCM_LLM_GGUF_PATH: ${RCM_LLM_GGUF_PATH:-models/qwen2.5_7b_instruct_base_gguf/Qwen2.5-7B-Instruct-Q4_K_M.gguf}
+      RCM_WHISPER_MODEL: ${RCM_WHISPER_MODEL:-models/saudi_rcm_whisper_turbo_ct2}
+      RCM_JWT_SECRET: ${RCM_JWT_SECRET:-dev-only-jwt-secret-change-in-prod-0123456789}
+      RCM_HASH_SECRET: ${RCM_HASH_SECRET:-dev-only-hash-secret-change-in-prod-0123456789}
     volumes:
       - ../models:/app/models
       - ../data:/app/data
@@ -36,23 +49,49 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.api
     command: ["python", "-m", "rcm.worker.run"]
+    env_file:
+      - path: ../.env
+        required: false
     environment:
-      RCM_ENV: dev
+      RCM_ENV: ${RCM_ENV:-dev}
       RCM_BATCH_MODE: queue
-      RCM_DATABASE_URL: postgresql+psycopg://rcm:rcm@db:5432/rcm
-      RCM_JWT_SECRET: dev-only-jwt-secret-change-in-prod-0123456789
-      RCM_HASH_SECRET: dev-only-hash-secret-change-in-prod-0123456789
+      RCM_DATABASE_URL: ${RCM_DATABASE_URL:-postgresql+psycopg://rcm:rcm@db:5432/rcm}
+      RCM_LLM_PROVIDER: ${RCM_LLM_PROVIDER:-local_qwen}
+      RCM_JWT_SECRET: ${RCM_JWT_SECRET:-dev-only-jwt-secret-change-in-prod-0123456789}
+      RCM_HASH_SECRET: ${RCM_HASH_SECRET:-dev-only-hash-secret-change-in-prod-0123456789}
     volumes:
       - ../models:/app/models
       - ../data:/app/data
     depends_on:
       db:
         condition: service_healthy
+  llm:  # optional: the Qwen GGUF behind llama.cpp's OpenAI-compatible server (on a GPU host use the :server-cuda image)
+    image: ghcr.io/ggml-org/llama.cpp:server
+    profiles: ["llm"]
+    command: ["-m", "/models/qwen2.5_7b_instruct_base_gguf/Qwen2.5-7B-Instruct-Q4_K_M.gguf", "--host", "0.0.0.0", "--port", "8080",
+              "-c", "8192", "--alias", "local-qwen2.5-7b"]
+    volumes:
+      - ../models:/models:ro
+    ports:
+      - "8091:8080"
+  booking:  # the public site's booking (rcm.booking.app); nginx sends /v1/site and /v1/booking here
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.api
+    command: ["uvicorn", "rcm.booking.app:create_booking_app", "--factory", "--host", "0.0.0.0", "--port", "8100"]
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      RCM_ENV: ${RCM_ENV:-dev}
+    volumes:
+      - ../data:/app/data
   web:
     build:
       context: ../web
     depends_on:
       - api
+      - booking
     ports:
       - "8082:80"
 volumes:

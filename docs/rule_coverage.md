@@ -15,7 +15,7 @@ Uploads are assumed to be BEFORE the NPHIES validation, so raw entry errors are 
 | AD-ICD-FORMAT-INVALID | diagnosis code not a valid ICD-10 shape | ICDCODE | info (measured lift 0.71: shown as a note, never turns a line yellow, see note 1) |
 | AD-DUP-SERVICE-IN-REQUEST | same service twice in one request | SubRequest, ServiceCode | soft (lift 2.06) |
 | AD-REPEAT-SAME-DAY | same member and service earlier the same day | PatientID/MRN column, else an approximate key | info (lift 1.06 with the approximate key: no better than chance, see note 2) |
-| SE-NO-CLINICAL-DOCUMENTATION | lab without any diagnosis or complaint | ICDCODE, ChiefComplains | soft |
+| SE-NO-CLINICAL-DOCUMENTATION | lab without any diagnosis or complaint | ICDCODE, ChiefComplains | disabled (precision 0.34 on valid; the lines the model does not already alert are cut 23% of the time, see rules.yaml) |
 | MN-PALLIATIVE-CARE | palliative/hospice diagnosis (Z51.5) | ICDCODE | soft (fired on 0 lines in 1.8M: real MN-1-2 cuts never carry Z51.5, see section D) |
 
 Plus the learned model (patterns by payer, service, department, period) and the reason model (family and sub-code).
@@ -58,8 +58,8 @@ Every rule stays soft until it is measured at precision >= 0.98 on at least 200 
 
 Names are the official NPHIES ones (src/rcm/explain/data/nphies_reasons.json). Kinds:
 
-- **covered**: a rule checks it from the file today (4 codes)
-- **model**: learned model only; no exact rule without more data (3 codes)
+- **covered**: a rule checks it from the file today (3 codes)
+- **model**: learned model only; no exact rule without more data (4 codes)
 - **reference**: rule possible with a static reference table supplied once (21 codes)
 - **needs_data**: rule possible only if the upload carries more data (31 codes)
 - **history**: needs the member's earlier claims (real PatientID across files) (7 codes)
@@ -130,7 +130,7 @@ Names are the official NPHIES ones (src/rcm/explain/data/nphies_reasons.json). K
 | MN-1-2 | Patient is enrolled in hospice/palliative care | needs_data | the member's hospice/palliative enrolment from the payer: on real data (742 lines) the diagnosis Z51.5 was never present, so the rule MN-PALLIATIVE-CARE cannot see it from the line |
 | SE-1-1 | Vital signs are inadequate or missing | needs_data | vital-signs fields |
 | SE-1-2 | History of present illness is inadequate or missing | needs_data | history-of-present-illness text |
-| SE-1-3 | Chief complaint is inadequate or missing | covered | SE-NO-CLINICAL-DOCUMENTATION (partial: complaint and diagnosis both empty) |
+| SE-1-3 | Chief complaint is inadequate or missing | model | the model reads diagnosis/complaint presence; rule SE-NO-CLINICAL-DOCUMENTATION is disabled (precision 0.34, and 0.23 on the lines the model does not already alert) |
 | SE-1-4 | Physical examination is inadequate or missing | needs_data | physical examination text |
 | SE-1-5 | Past medical history is inadequate or missing | needs_data | past medical history text |
 | SE-1-6 | Investigation result is inadequate or missing | needs_data | investigation results |

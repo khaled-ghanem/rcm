@@ -6,39 +6,103 @@ import time
 import uuid
 from datetime import UTC, datetime
 from typing import Literal
+from urllib.parse import quote
 
+import httpx
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse, Response
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from rcm.adapters.canonical import CanonicalRequest
-from rcm.api.batch_routes import register_batch_routes
+from rcm.admin import branches
+from rcm.advice.service import AdviceService
+from rcm.api.accounts import bootstrap_admin
+from rcm.api.admin_routes import register_admin_routes
+from rcm.api.api_keys import register_api_key_routes
+from rcm.api.auth_routes import register_auth_routes
+from rcm.api.batch_routes import register_batch_routes, service_of
+from rcm.api.claims_routes import register_claims_routes
+from rcm.api.code_routes import register_code_routes
+from rcm.api.demo_invites import register_demo_invite_routes
+from rcm.api.dictation_routes import register_dictation_routes
+from rcm.api.kb_routes import register_kb_routes
 from rcm.api.mapping_routes import register_mapping_routes
-from rcm.api.schemas import ScoreResponse
+from rcm.api.mfa_routes import register_mfa_routes
+from rcm.api.outcome_routes import register_outcome_routes
+from rcm.api.owner_routes import register_owner_routes
+from rcm.api.plan_routes import register_plan_routes
+from rcm.api.recovery_routes import register_recovery_routes
+from rcm.api.rule_routes import register_rule_routes
+from rcm.api.schemas import PayerMemory, ScoreResponse
 from rcm.api.security import ApiError, RateLimiter, User, create_token, current_user, require_role
+from rcm.api.sso_routes import register_sso_routes
 from rcm.batch.jobs import run_batch, suffix_for
+from rcm.batch.storage import read_file, write_file
+from rcm.booking.routes import register_booking_routes
+from rcm.booking.service import BookingService
+from rcm.claims.service import ClaimsService
 from rcm.config import Settings, get_settings
 from rcm.data.privacy import hash_identifier
 from rcm.db.aliases import load_aliases
-from rcm.db.models import AuditLog, Batch, ScoredLine, Tenant
+from rcm.db.crypto import MissingKey
+from rcm.db.member_history import MemberHistory, member_history
+from rcm.db.models import AuditLog, Batch, MemberEvent, ScoredLine, SupportSession, Tenant, UserAccount
 from rcm.db.review import list_unseen, record_unseen
 from rcm.db.session import create_schema, make_engine, make_session_factory
+from rcm.dictation.service import DictationService
 from rcm.jsonutil import json_safe  # noqa: F401  (re-exported)
+from rcm.localize.factory import make_localizer
 from rcm.logging import configure_logging, get_logger
 from rcm.models.registry import Registry
 from rcm.models.service import ScoringService
+from rcm.outcomes.appeal import AppealService
+from rcm.outcomes.memory import tenant_memory
+from rcm.recovery_agent.agent import PlaybookAgent
+from rcm.recovery_agent.factory import refiner_factory
+from rcm.recovery_agent.service import RecoveryService
+from rcm.recovery_agent.triage import TriageService
+from rcm.rules.measure import RuleMeasurer
+from rcm.rules.store import RuleStore, seeds_from_yaml
+from rcm.services.llm_engine import clients as llm_clients
+from rcm.services.s3_storage import configure as configure_store
+from rcm.subscriptions.access import SERVICES, service_roles_of, visible_services
+from rcm.world.kb import pa_thresholds, seed_official
 
 log = get_logger("rcm.access")
 MAX_JSON_BYTES = 1_000_000
+XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+PRODUCTS = SERVICES  # what a tenant may have: its subscriptions (rcm.subscriptions), or `tenants.config_json["products"]`
 
 
 def _error(status: int, code: str, message: str, details: list | None = None) -> JSONResponse:
     return JSONResponse(status_code=status, content={"error": {"code": code, "message": message, "details": details or []}})
 
 
-def create_app(settings: Settings | None = None, service: ScoringService | None = None) -> FastAPI:
+def _support_info(db: Session, session_id: int) -> dict | None:
+    """A Teriaq support session (the app shows its banner): when it ends and why it was opened."""
+    row = db.get(SupportSession, session_id)
+    return json_safe({"session_id": row.id, "ends_at": row.ends_at, "reason": row.reason}) if row is not None else None
+
+
+def _mfa_info(db: Session, user, tenant: Tenant | None, switched_on: bool) -> dict | None:
+    """Whether this person has two-step sign-in and must have it (the app asks them to set it up); none for a demo,
+    a key or a support session."""
+    from rcm.admin import mfa
+
+    if user.support is not None:
+        return None
+    row = db.scalar(select(UserAccount).where(UserAccount.username == user.user_id))
+    if row is None or row.tenant_id != user.tenant_id:
+        return None
+    return {"enabled": mfa.enabled(row), "required": mfa.required(row, tenant.config_json if tenant else None, switched_on)}
+
+
+def create_app(
+    settings: Settings | None = None, service: ScoringService | None = None, advice: AdviceService | None = None
+) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level, settings.log_json)
     docs = settings.env != "prod"
@@ -49,7 +113,32 @@ def create_app(settings: Settings | None = None, service: ScoringService | None 
     app.state.settings = settings
     app.state.sessions = make_session_factory(engine)
     app.state.service = service
-    app.state.score_limiter = RateLimiter(60, 60.0)
+    app.state.score_limiter = RateLimiter(60, 60.0)  # people trying the API
+    app.state.key_limiter = RateLimiter(settings.api_key_per_minute, 60.0)  # hospital systems, per key
+    app.state.localizer = make_localizer(settings, app.state.sessions)
+    app.state.advice_limiter = RateLimiter(settings.advice_per_minute, 60.0)
+    app.state.advice = advice or AdviceService(llm_clients(settings)[0], settings.llm_judge)  # local Qwen by default
+    app.state.appeals = AppealService(app.state.advice.client)
+    app.state.rule_store = RuleStore(app.state.sessions, seeds_from_yaml(_rules_path(settings)))
+    app.state.rule_measurer = RuleMeasurer(settings.history_path, settings.data_dir / "cache")
+    # the package comes from the rules while the person waits; a language model only refines it afterwards
+    app.state.recovery = RecoveryService(app.state.sessions, PlaybookAgent, refiner_factory(settings))
+    app.state.triage = TriageService(app.state.sessions)  # papers are read by rules here: the API waits for no model
+    app.state.claims = ClaimsService(app.state.sessions, settings.registry_dir, settings.hash_secret)
+    app.state.store = configure_store(settings)  # S3 when a bucket is set (EC2), else data_dir
+    app.state.dictation_limiter = RateLimiter(settings.dictation_per_minute, 60.0)
+    # the public site's booking (its own small database; on the server rcm.booking.app serves it instead)
+    app.state.booking = BookingService.from_settings(settings)
+    app.state.training_options = {}  # tests put a stand-in trainer here (rcm.admin.training.start)
+    app.state.sso_http = httpx.Client(follow_redirects=False)  # the hospitals' OpenID providers (tests put a fake here)
+    app.state.dictation = DictationService(app.state.sessions, settings, lambda: app.state.service,
+                                           llm_clients(settings)[0], store=app.state.store)
+    bootstrap_admin(app.state.sessions, settings.bootstrap_admin_username, settings.bootstrap_admin_password,
+                    settings.bootstrap_admin_tenant)
+    try:
+        seed_official(app.state.sessions)  # shared NPHIES / CHI sections of the knowledge base (idempotent)
+    except Exception as exc:
+        log.error("regulation seed failed: %s", type(exc).__name__)
     if settings.cors_origins:
         app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
 
@@ -58,20 +147,31 @@ def create_app(settings: Settings | None = None, service: ScoringService | None 
             app.state.service = ScoringService(
                 Registry(settings.registry_dir), _rules_path(settings), outlier_cut_boost=settings.outlier_cut_boost,
                 novelty_sink=lambda tenant, counts: record_unseen(app.state.sessions, tenant, counts),
+                rule_source=app.state.rule_store.active_ruleset,
+                threshold_source=lambda tenant: pa_thresholds(app.state.sessions, tenant),
+                member_history=member_history(settings, app.state.sessions),
+                tenant_models_max=settings.tenant_models_max,
             )
         except Exception as exc:
             log.error("model not loaded: %s", type(exc).__name__)
+    elif service.rule_source is None:  # a service built by the caller scores with this app's per-tenant rules too
+        service.rule_source = app.state.rule_store.active_ruleset
+    if app.state.service is not None and app.state.service.threshold_source is None:
+        app.state.service.threshold_source = lambda tenant: pa_thresholds(app.state.sessions, tenant)
 
     @app.middleware("http")
     async def request_context(request: Request, call_next):
         request_id = request.headers.get("x-request-id") or str(uuid.uuid4())
         started = time.perf_counter()
         declared = request.headers.get("content-length")
-        if declared and declared.isdigit() and int(declared) > MAX_JSON_BYTES and not request.url.path.endswith("/upload"):
+        # file uploads (multipart) are limited by their routes; this cap is for JSON bodies
+        upload = request.url.path.endswith("/upload") or request.headers.get("content-type", "").startswith("multipart/form-data")
+        if declared and declared.isdigit() and int(declared) > MAX_JSON_BYTES and not upload:
             response = _error(413, "payload_too_large", "Request body is too large")
         else:
             response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
+        response.headers["X-Response-Time-Ms"] = f"{(time.perf_counter() - started) * 1000:.1f}"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Cache-Control"] = "no-store"
         log.info("%s %s %s %.1fms", request.method, request.url.path, response.status_code,
@@ -106,6 +206,21 @@ def create_app(settings: Settings | None = None, service: ScoringService | None 
         return request.app.state.service
 
     register_mapping_routes(app, get_db, get_service)
+    register_rule_routes(app, get_db, get_service)
+    register_kb_routes(app, get_db)
+    register_recovery_routes(app)
+    register_claims_routes(app)
+    register_code_routes(app)
+    register_dictation_routes(app, get_db)
+    register_api_key_routes(app)
+    register_auth_routes(app)
+    register_demo_invite_routes(app)
+    register_admin_routes(app)
+    register_owner_routes(app)
+    register_mfa_routes(app)
+    register_sso_routes(app)
+    register_plan_routes(app)
+    register_booking_routes(app)
 
     @app.get("/healthz")
     def healthz():
@@ -118,17 +233,41 @@ def create_app(settings: Settings | None = None, service: ScoringService | None 
         return {"status": "ready"}
 
     @app.get("/v1/me")
-    def me(user: User = Depends(require_role("viewer"))):
-        return {"user": user.user_id, "role": user.role, "tenant_id": user.tenant_id}
+    def me(request: Request, user: User = Depends(require_role("viewer")), db: Session = Depends(get_db)):
+        """Who is calling, the services they see (the tenant's usable subscriptions that this person was given), and
+        each subscription's state and end date (the app warns before the end)."""
+        tenant = db.get(Tenant, user.tenant_id)
+        access, products = visible_services(request.app.state.sessions, user.tenant_id, user.user_id)
+        today = datetime.now(UTC).date()
+        settings = request.app.state.settings
+        return {"user": user.user_id, "name": user.name or user.user_id, "role": user.role, "console": user.console,
+                "tenant_id": user.tenant_id, "tenant_name": tenant.name if tenant is not None else user.tenant_id,
+                "products": products,
+                "subscriptions": [json_safe(a.as_dict(today)) for s, a in access.items() if s in products or not a.usable],
+                "platform_owner": bool(settings.platform_tenant) and user.tenant_id == settings.platform_tenant
+                and user.role == "admin" and user.console == "admin",
+                "support": _support_info(db, user.support) if user.support else None,
+                "mfa": _mfa_info(db, user, tenant, settings.mfa_required),
+                # the person's role in each service they see (docs/access_model.md): the app hides what it does not allow
+                "service_roles": service_roles_of(request.app.state.sessions, user, products),
+                "tenant_kind": tenant.kind if tenant is not None else "hospital"}
 
     @app.post("/v1/score", response_model=ScoreResponse)
     def score(body: CanonicalRequest, request: Request, lang: Literal["en", "ar"] = "en",
               user: User = Depends(require_role("operator")),
               svc: ScoringService = Depends(get_service), db: Session = Depends(get_db)):
-        request.app.state.score_limiter.check(user.user_id)
+        limiter = request.app.state.key_limiter if user.user_id.startswith("key:") else request.app.state.score_limiter
+        limiter.check(user.user_id)
         if body.tenant_id != user.tenant_id:
             raise ApiError(403, "forbidden", "Tenant mismatch")
         result = svc.score_request(body, lang, load_aliases(db, user.tenant_id))
+        memory = tenant_memory(db, user.tenant_id, settings.data_dir / "batches")
+        if memory is not None:
+            asked = {line.line_id: line for line in body.lines}
+            for out in result.lines:
+                line = asked.get(out.line_id)
+                found = memory.recall(line.payer, line.service_code, line.service_name) if line else None
+                out.payer_memory = PayerMemory(**found) if found else None
         try:
             _store(db, settings.hash_secret, body, result)
         except Exception as exc:
@@ -143,13 +282,36 @@ def create_app(settings: Settings | None = None, service: ScoringService | None 
 
     @app.get("/v1/models")
     def models(user: User = Depends(require_role("viewer")), svc: ScoringService = Depends(get_service)):
-        full = svc.predictor.full
-        return {
-            "model": svc.model_info.model_dump(), "metrics": json_safe(full.metrics), "thresholds": json_safe(full.thresholds),
-            "defect_months": sorted(svc.defect_months),
-            "rules": [{"id": r.id, "title": r.title, "action": r.action, "family": r.family, "stats": r.stats}
-                      for r in svc.rules.rules],
-        }
+        """The model this hospital is scored with (its own when it has one, else the general one), its rules."""
+        with svc.for_tenant(user.tenant_id) as active:
+            full = active.predictor.full
+            rules = svc.rules_for(user.tenant_id)
+            return {
+                "model": svc.info_for(rules).model_dump(), "metrics": json_safe(full.metrics),
+                "thresholds": json_safe(full.thresholds), "defect_months": sorted(active.defect_months),
+                "own_model": active.key != svc.alias,
+                "rules": [{"id": r.id, "title": r.title, "action": r.action, "family": r.family,
+                           "stats": json_safe(r.stats)} for r in rules.rules],
+            }
+
+    @app.get("/v1/admin/member-history")
+    def member_history_summary(user: User = Depends(require_role("admin")), db: Session = Depends(get_db)):
+        """How much cross-request history the tenant keeps (rows, members, oldest date) and for how long."""
+        query = select(func.count(), func.count(func.distinct(MemberEvent.member_key)), func.min(MemberEvent.event_date)).where(
+            MemberEvent.tenant_id == user.tenant_id)
+        rows, members, oldest = db.execute(query).one()
+        oldest = oldest.isoformat() if hasattr(oldest, "isoformat") else oldest  # SQLite gives MIN(date) back as text
+        return {"rows": int(rows), "members": int(members), "oldest": oldest,
+                "keep_days": settings.member_history_days}
+
+    @app.delete("/v1/admin/member-history")
+    def forget_member_history(request: Request, user: User = Depends(require_role("admin")), db: Session = Depends(get_db)):
+        """Delete the tenant's whole cross-request history (repeat rules start again from the next request)."""
+        count = MemberHistory(app.state.sessions, settings.hash_secret).forget(user.tenant_id)
+        db.add(AuditLog(tenant_id=user.tenant_id, user_id=user.user_id, action="member_history_deleted",
+                        object_type="member_history", object_id=str(count), ip=_ip(request)))
+        db.commit()
+        return {"deleted": count}
 
     @app.post("/v1/admin/reload")
     def reload(request: Request, user: User = Depends(require_role("admin")), svc: ScoringService = Depends(get_service),
@@ -170,7 +332,8 @@ def create_app(settings: Settings | None = None, service: ScoringService | None 
 
     @app.post("/v1/batches", status_code=202)
     async def upload_batch(request: Request, background: BackgroundTasks, file: UploadFile = File(...),
-                           lang: Literal["en", "ar"] = "en",
+                           lang: Literal["en", "ar"] = "en", kind: Literal["audit", "adjudicated"] = "audit",
+                           site_id: int | None = None,
                            user: User = Depends(require_role("operator")), svc: ScoringService = Depends(get_service),
                            db: Session = Depends(get_db)):
         content = await file.read(MAX_UPLOAD + 1)
@@ -180,27 +343,31 @@ def create_app(settings: Settings | None = None, service: ScoringService | None 
             db.add(Tenant(id=user.tenant_id, name=user.tenant_id))
             db.commit()
         suffix = suffix_for(file.filename)
-        batch = Batch(tenant_id=user.tenant_id, filename=(file.filename or "upload")[:255], created_by=user.user_id, lang=lang)
+        site = branches.upload_site(db, user.tenant_id, branches.reach(db, user, [service_of(kind)]), site_id)  # its branch
+        batch = Batch(tenant_id=user.tenant_id, filename=(file.filename or "upload")[:255], created_by=user.user_id, lang=lang,
+                      kind=kind, site_id=site)
         db.add(batch)
         db.commit()
         work_dir = _work_dir(request)
         work_dir.mkdir(parents=True, exist_ok=True)
-        (work_dir / f"{batch.id}.input{suffix}").write_bytes(content)
+        write_file(work_dir / f"{batch.id}.input{suffix}", content)  # encrypted when a data key is set
         if settings.batch_mode == "inline":
             background.add_task(_run_batch_task, batch.id, suffix, work_dir, lang)
-        return {"batch_id": batch.id, "status": batch.status}
+        return {"batch_id": batch.id, "status": batch.status, "kind": batch.kind, "site_id": batch.site_id}
 
     def _work_dir(request: Request):
         return request.app.state.settings.data_dir / "batches"
 
     register_batch_routes(app, get_db, _work_dir)
+    register_outcome_routes(app, get_db, _work_dir, settings.hash_secret)
 
     def _run_batch_task(batch_id: str, suffix: str, work_dir, lang: str) -> None:
-        run_batch(batch_id, app.state.sessions, app.state.service, work_dir, suffix, lang)
+        run_batch(batch_id, app.state.sessions, app.state.service, work_dir, suffix, lang, app.state.localizer)
 
     def _owned_batch(db: Session, user: User, batch_id: str) -> Batch:
         batch = db.get(Batch, batch_id)
-        if batch is None or batch.tenant_id != user.tenant_id:
+        if batch is None or batch.tenant_id != user.tenant_id or not branches.visible(
+                batch.site_id, branches.reach(db, user, [service_of(batch.kind)])):
             raise ApiError(404, "not_found", "Batch not found")
         return batch
 
@@ -208,19 +375,27 @@ def create_app(settings: Settings | None = None, service: ScoringService | None 
     def batch_status(batch_id: str, user: User = Depends(require_role("viewer")), db: Session = Depends(get_db)):
         b = _owned_batch(db, user, batch_id)
         return {"batch_id": b.id, "status": b.status, "rows_total": b.rows_total, "rows_done": b.rows_done,
-                "error": b.error_message, "filename": b.filename}
+                "error": b.error_message, "filename": b.filename, "kind": b.kind, "site_id": b.site_id}
 
     @app.get("/v1/batches/{batch_id}/result")
     def batch_result(batch_id: str, user: User = Depends(require_role("viewer")), db: Session = Depends(get_db)):
         b = _owned_batch(db, user, batch_id)
         if b.status != "done" or not b.result_path:
             raise ApiError(409, "not_ready", "The result is not ready")
-        return FileResponse(b.result_path, filename=f"rcm_{b.filename.rsplit('.', 1)[0]}.xlsx")
+        try:
+            content = read_file(b.result_path)
+        except MissingKey as exc:
+            raise ApiError(503, "data_key", str(exc)) from exc
+        name = f"rcm_{b.filename.rsplit('.', 1)[0]}.xlsx"
+        quoted = quote(name)  # an Arabic file name goes in the RFC 5987 form, as FileResponse did
+        disposition = f"attachment; filename*=utf-8''{quoted}" if quoted != name else f'attachment; filename="{name}"'
+        return Response(content, media_type=XLSX_TYPE, headers={"Content-Disposition": disposition})
 
     if settings.env == "dev":
         @app.post("/v1/dev/token")
         def dev_token(user_id: str = "dev", tenant_id: str = "demo", role: str = "admin"):
-            return {"access_token": create_token(settings.jwt_secret, user_id, tenant_id, role)}
+            console = "admin" if role == "admin" else "app"
+            return {"access_token": create_token(settings.jwt_secret, user_id, tenant_id, role, console=console)}
 
     return app
 

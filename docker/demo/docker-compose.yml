@@ -1,0 +1,92 @@
+# Teriaq's demo (docs/platform.md, step 4) on one small instance (t4g.small: 2 vCPU, 2 GiB + 2 GiB swap).
+# Synthetic data only: the demo tenant `sandbox` is rebuilt every night from a generated export (ml/reset_demo.py),
+# prospects sign in with a demo key the owner makes after the meeting, and dictation uses an external model (Gemini's
+# free tier by default, or Claude; set with `make demo-llm-key`; no local language or speech model: text dictation).
+# It is also Teriaq's public face, always on: the landing page at /, its booking service (Google Calendar + PayPal,
+# docs/booking.md) and the demo platform at /app/. The subscribers' platform runs on the dev server (docker/ec2).
+#
+#   ~/teriaq-demo/models           the prediction models from S3 (deploy.sh), read-only
+#   ~/teriaq-demo/reference_data   the code catalogues from S3, read-only
+#   ~/teriaq-demo/.env             secrets made on the instance (deploy.sh); the model key goes in with make demo-llm-key
+name: teriaq-demo
+x-env: &env
+  RCM_ENV: prod
+  RCM_DATABASE_URL: sqlite:////app/data/db/rcm.db
+  RCM_DEMO_TENANT: sandbox
+  RCM_PLATFORM_TENANT: teriaq
+  RCM_BOOTSTRAP_ADMIN_TENANT: teriaq
+  RCM_PULL_MODELS_ON_START: "0"
+  RCM_TENANT_MODELS_MAX: "0"
+services:
+  api:
+    image: teriaq-demo-api
+    build:
+      context: ../..
+      dockerfile: docker/Dockerfile.api
+      args:
+        EXTRAS: aws,claude
+    env_file: ${HOME}/teriaq-demo/.env
+    environment:
+      <<: *env
+      RCM_BATCH_MODE: inline
+      RCM_DICTATION_ASYNC: "1"
+      # only nginx reaches the API (127.0.0.1), so its X-Forwarded-For is the visitor's address
+      FORWARDED_ALLOW_IPS: "*"
+    volumes:
+      - ${HOME}/teriaq-demo/models:/app/models:ro
+      - ${HOME}/teriaq-demo/reference_data:/app/data/reference:ro
+      - appdata:/app/data/db
+      - batches:/app/data/batches
+    ports:
+      - "127.0.0.1:8001:8000"
+    mem_limit: 1600m
+    restart: unless-stopped
+  # the nightly reset: what visitors did goes, a fresh synthetic world and two sample files come (first run at start)
+  reset:
+    image: teriaq-demo-api
+    pull_policy: never
+    env_file: ${HOME}/teriaq-demo/.env
+    environment: *env
+    entrypoint: ["sh", "-c", "while true; do python ml/reset_demo.py --api http://api:8000 || true; sleep 86400; done"]
+    volumes:
+      - ${HOME}/teriaq-demo/models:/app/models:ro
+      - appdata:/app/data/db
+      - batches:/app/data/batches
+      - demodata:/app/data/demo
+    depends_on:
+      - api
+    mem_limit: 900m
+    restart: unless-stopped
+  # the landing page's booking (rcm.booking.app): its own SQLite, no models; nginx sends /v1/site and /v1/booking here,
+  # so the landing page and its booking work while the demo API restarts. Keys: make demo-booking-keys
+  booking:
+    image: teriaq-demo-api  # the image the api service builds; never pulled
+    pull_policy: never
+    env_file: ${HOME}/teriaq-demo/.env
+    environment:
+      RCM_ENV: prod
+      RCM_PULL_MODELS_ON_START: "0"
+      FORWARDED_ALLOW_IPS: "*"  # behind nginx: the holds are limited per visitor address
+    command: ["uvicorn", "rcm.booking.app:create_booking_app", "--factory", "--host", "0.0.0.0", "--port", "8100"]
+    volumes:
+      - booking:/app/data/booking
+    depends_on:
+      - api  # only so the image exists; the booking service never calls the api
+    mem_limit: 256m
+    restart: unless-stopped
+  web:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./web-dist:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      - api
+      - booking
+    restart: unless-stopped
+volumes:
+  appdata:
+  batches:
+  demodata:
+  booking:

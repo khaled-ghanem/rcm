@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import type { BatchLine, BatchLinesPage, BatchSummary } from "../api/client";
+import type { BatchLine, BatchLinesPage, BatchSummary, LineAdvice } from "../shared/api/client";
 
 export const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -9,7 +9,7 @@ export const AUTH = {
   me: { user: "dev", role: "admin", tenant_id: "demo" },
   status: "ready" as const,
   error: null,
-  setToken: () => {},
+  ended: null, signIn: async () => {}, signInDemo: async () => {}, signOut: () => {},
 };
 
 export function makeSummary(over: Partial<BatchSummary> = {}): BatchSummary {
@@ -48,6 +48,11 @@ export function makeLine(row: number, over: Partial<BatchLine> = {}): BatchLine 
       headline: "Likely cut: repeated imaging", bullets: ["Same MRI billed twice"], next_steps: ["Attach the previous report"],
       caveats: ["Based on 2025 payer history"], footer: "Model v1",
     },
+    factors: [
+      { label: "Diagnosis", detail: "missing", direction: "up", kind: "actionable" },
+      { label: "Payer Bupa", detail: "Bupa", direction: "up", kind: "context" },
+      { label: "Quantity", detail: "1", direction: "down", kind: "actionable" },
+    ],
     actual_status: null,
     ...over,
   };
@@ -60,7 +65,13 @@ export interface MockOpts {
   lines?: (params: URLSearchParams) => BatchLinesPage;
   statuses?: string[];
   recent?: unknown[];
+  /** Answer for GET /v1/batches/:id/lines/:row/advice; defaults to the standard wording (model off). */
+  advice?: LineAdvice | (() => Response | Promise<Response>);
 }
+
+export const TEMPLATE_ADVICE: LineAdvice = {
+  source: "template", headline: "", steps: [], why: [], model: null, cached: false, fallback_reason: "llm_disabled",
+};
 
 /** Routes the batch endpoints; records every request URL in `calls`. */
 export function mockApi(opts: MockOpts = {}) {
@@ -70,6 +81,10 @@ export function mockApi(opts: MockOpts = {}) {
     calls.push(`${init?.method ?? "GET"} ${url}`);
     const u = new URL(url, "http://x");
     if (u.pathname === "/v1/batches" && !init?.method) return json(200, { batches: opts.recent ?? [] });
+    if (/\/lines\/\d+\/advice$/.test(u.pathname)) {
+      const advice = opts.advice ?? TEMPLATE_ADVICE;
+      return typeof advice === "function" ? advice() : json(200, advice);
+    }
     if (u.pathname.endsWith("/summary")) return json(200, opts.summary ?? makeSummary());
     if (u.pathname.endsWith("/lines")) return json(200, (opts.lines ?? (() => linesPage([makeLine(1), makeLine(2, { light: "yellow", p_cut: 0.5 })])))(u.searchParams));
     if (/^\/v1\/batches\/[^/]+$/.test(u.pathname)) {

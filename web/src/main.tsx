@@ -1,27 +1,4 @@
-import { StrictMode } from "react";
-import { createRoot } from "react-dom/client";
-import { BrowserRouter } from "react-router-dom";
-import App from "./App";
-import { AuthProvider } from "./auth";
-import { LanguageProvider } from "./i18n";
-import "@fontsource/ibm-plex-sans-arabic/arabic-400.css";
-import "@fontsource/ibm-plex-sans-arabic/arabic-500.css";
-import "@fontsource/ibm-plex-sans-arabic/arabic-600.css";
-import "@fontsource/ibm-plex-sans-arabic/arabic-700.css";
-import "@fontsource/ibm-plex-sans-arabic/latin-400.css";
-import "@fontsource/ibm-plex-sans-arabic/latin-500.css";
-import "@fontsource/ibm-plex-sans-arabic/latin-600.css";
-import "@fontsource/ibm-plex-sans-arabic/latin-700.css";
-import "./styles.css";
-
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <BrowserRouter>
-      <LanguageProvider>
-        <AuthProvider>
-          <App />
-        </AuthProvider>
-      </LanguageProvider>
-    </BrowserRouter>
-  </StrictMode>,
-);
+// One project, two builds (docs/platform.md): `--mode site` makes the marketing site, `--mode app` the platform.
+// VITE_TARGET is replaced at build time, so each build carries only its own half.
+if (import.meta.env.VITE_TARGET === "site") void import("./site/main");
+else void import("./app/main");

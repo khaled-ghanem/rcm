@@ -2,15 +2,15 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, vi } from "vitest";
-import { AuthContext } from "../auth";
-import { UploadPage } from "../pages/UploadPage";
+import { AuthContext } from "../app/auth";
+import { UploadPage } from "../app/pages/UploadPage";
 
 const auth = {
   token: "tok",
   me: { user: "dev", role: "admin", tenant_id: "demo" },
   status: "ready" as const,
   error: null,
-  setToken: () => {},
+  ended: null, signIn: async () => {}, signInDemo: async () => {}, signOut: () => {},
 };
 
 const json = (status: number, body: unknown) =>

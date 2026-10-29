@@ -186,3 +186,48 @@ def test_clinical_block_without_any_diagnosis_still_works():
     df = make_frame([{"icd_categories": None, "icd_category": None}] * 3)
     block = block_for("clinical").fit(df, pd.Series([0] * 3))
     assert block.top_categories == [] and not block.transform(df).filter(like="icd_top_").any().any()
+
+
+class TestAgeImputation:
+    def fitted(self, ages, departments, defect=None):
+        df = make_frame([{"age": a, "department": d, "clinical_defect": bool(defect and defect[i])}
+                         for i, (a, d) in enumerate(zip(ages, departments, strict=True))])
+        block = block_for("clinical")
+        block.fit(df, pd.Series(0, index=df.index))
+        return block
+
+    def test_a_missing_age_gets_the_department_median_and_the_flag_still_says_it_was_missing(self):
+        block = self.fitted([10.0] * 30 + [60.0] * 30 + [40.0] * 5, ["PED"] * 30 + ["CARD"] * 30 + ["IM"] * 5)
+        df = make_frame([{"age": np.nan, "has_age": False, "department": "PED"}, {"age": np.nan, "has_age": False, "department": "CARD"}])
+        out = block.transform(df)
+        assert list(out["age"]) == [10.0, 60.0]
+        assert not out["age_present"].any()
+
+    def test_a_small_or_unknown_department_falls_back_to_the_overall_median(self):
+        block = self.fitted([10.0] * 30 + [60.0] * 30 + [40.0] * 5, ["PED"] * 30 + ["CARD"] * 30 + ["IM"] * 5)
+        out = block.transform(make_frame([{"age": np.nan, "department": "IM"}, {"age": np.nan, "department": "NEW"}]))
+        assert out["age"].notna().all() and out["age"].iloc[0] == out["age"].iloc[1] == block.age_median
+
+    def test_a_known_age_is_never_replaced(self):
+        block = self.fitted([10.0] * 40, ["PED"] * 40)
+        assert block.transform(make_frame([{"age": 33.0, "department": "PED"}]))["age"].iloc[0] == 33.0
+
+    def test_defect_months_stay_empty_and_are_not_used_for_the_medians(self):
+        block = self.fitted([10.0] * 40 + [90.0] * 40, ["PED"] * 80, defect=[False] * 40 + [True] * 40)
+        assert block.age_median == 10.0
+        assert pd.isna(block.transform(make_frame([{"age": np.nan, "clinical_defect": True}]))["age"].iloc[0])
+
+    def test_no_known_ages_means_no_imputation_and_no_crash(self):
+        block = self.fitted([np.nan] * 10, ["PED"] * 10)
+        assert block.age_median is None
+        assert pd.isna(block.transform(make_frame([{"age": np.nan}]))["age"].iloc[0])
+
+    def test_state_round_trips_and_an_old_state_without_medians_still_loads(self):
+        block = self.fitted([10.0] * 40, ["PED"] * 40)
+        copy = block_for("clinical").__class__()
+        copy.set_state(block.get_state())
+        assert copy.age_median == 10.0 and copy.age_median_by_department == {"PED": 10.0}
+        old = block_for("clinical").__class__()
+        old.set_state({"top_categories": ["E11"]})
+        assert old.age_median is None
+        assert pd.isna(old.transform(make_frame([{"age": np.nan}]))["age"].iloc[0])

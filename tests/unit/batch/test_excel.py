@@ -63,3 +63,26 @@ def test_formula_injection_neutralised():
 def test_leaky_columns_in_upload_are_ignored(service, upload):
     raw = read_upload(upload)
     assert (raw["LastStatus"] == "").all()
+
+
+def test_arabic_workbook_has_arabic_sheets_headers_and_words(tmp_path, service, synthetic_csv):
+    from rcm.batch.excel import process_file
+
+    out = tmp_path / "ar.xlsx"
+    process_file(service, synthetic_csv, out, lang="ar")
+    book = pd.ExcelFile(out)
+    assert book.sheet_names[:2] == ["نتائج الفحص", "الملخص"]
+    result = book.parse("نتائج الفحص")
+    assert {"الحالة", "احتمال الخصم", "عائلة السبب", "ملاحظات على البيانات"} <= set(result.columns)
+    assert not any(c.startswith("RCM_") for c in result.columns)
+    assert result["الحالة"].isin(["اجتازت الفحوصات", "تحتاج إلى مراجعة", "يُرجَّح خصمها", "لم يتم التقييم"]).all()
+    assert list(book.parse("الملخص").columns) == ["الحالة", "عدد الأسطر"]
+
+
+def test_english_workbook_is_unchanged(tmp_path, service, synthetic_csv):
+    from rcm.batch.excel import process_file
+
+    out = tmp_path / "en.xlsx"
+    process_file(service, synthetic_csv, out, lang="en")
+    book = pd.ExcelFile(out)
+    assert book.sheet_names[:2] == ["RCM results", "Summary"] and "RCM_Light" in book.parse("RCM results").columns

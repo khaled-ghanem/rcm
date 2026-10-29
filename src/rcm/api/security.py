@@ -1,17 +1,34 @@
-"""JWT auth, roles, tenant scoping and an in-memory rate limiter."""
+"""JWT auth (people), API keys (hospital systems), roles, tenant scoping and an in-memory rate limiter."""
 
 from __future__ import annotations
 
+import re
 import time
-from collections import defaultdict, deque
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 import jwt
-from fastapi import Depends, Header, HTTPException, Request
+from fastapi import Depends, Header, Request
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
 
-ROLES = {"viewer": 1, "operator": 2, "admin": 3}
+from rcm.api.errors import (  # noqa: F401  (re-exported: the routes import them from here)
+    ApiError,
+    RateLimiter,
+)
+from rcm.data.privacy import hash_identifier
+from rcm.db.models import ApiKey
+
+# a branch admin works in the services like an operator, and manages the people of their own branches only
+# (rcm.admin.managers); the organization's administration stays the admin's
+ROLES = {"viewer": 1, "operator": 2, "branch_admin": 2, "admin": 3}
+MANAGERS = ("admin", "branch_admin")
 ALGORITHM = "HS256"
+KEY_CACHE_SECONDS = 60.0
+# what an API key may call: scoring a request, checking a claim, looking up SBS codes, and who it is
+MACHINE_PATHS = re.compile(r"^/v1/(score|claims/check|codes/(sbs|icd)(/.*)?|codes/search|dictation/process"
+                           r"|dictation/encounters/[A-Za-z0-9-]+(/approve-and-predict)?|me)$")
+_key_cache: dict[str, tuple[float, User | None]] = {}  # key HMAC -> (when read, principal or None)
 
 
 @dataclass(frozen=True)
@@ -19,33 +36,96 @@ class User:
     user_id: str
     tenant_id: str
     role: str
+    console: str = "app"  # "admin" when the person signed in through the admin console
+    name: str | None = None  # the name shown in the app
+    support: int | None = None  # a Teriaq support session (rcm.admin.support): its id
 
 
-class ApiError(HTTPException):
-    def __init__(self, status: int, code: str, message: str, details: list | None = None) -> None:
-        super().__init__(status_code=status, detail={"code": code, "message": message, "details": details or []})
-
-
-def create_token(secret: str, user_id: str, tenant_id: str, role: str, minutes: int = 60) -> str:
-    claims = {"sub": user_id, "tenant_id": tenant_id, "role": role, "exp": datetime.now(UTC) + timedelta(minutes=minutes)}
+def create_token(secret: str, user_id: str, tenant_id: str, role: str, minutes: int = 60, console: str = "app",
+                 name: str | None = None, support: int | None = None) -> str:
+    claims = {"sub": user_id, "tenant_id": tenant_id, "role": role, "console": console,
+              "exp": datetime.now(UTC) + timedelta(minutes=minutes)}
+    if name:
+        claims["name"] = name
+    if support is not None:
+        claims["support"] = support
     return jwt.encode(claims, secret, algorithm=ALGORITHM)
 
 
 def decode_token(secret: str, token: str) -> User:
     try:
         claims = jwt.decode(token, secret, algorithms=[ALGORITHM])
+        if claims.get("purpose"):  # a sign-in step's ticket (rcm.api.mfa_routes) is never a session
+            raise KeyError("purpose")
         role = claims["role"]
         if role not in ROLES:
             raise KeyError(role)
-        return User(claims["sub"], claims["tenant_id"], role)
+        console = "admin" if claims.get("console") == "admin" and role in MANAGERS else "app"
+        support = claims.get("support")
+        return User(claims["sub"], claims["tenant_id"], role, console, claims.get("name"),
+                    int(support) if support is not None else None)
     except (jwt.PyJWTError, KeyError) as exc:
         raise ApiError(401, "unauthorized", "Invalid or expired token") from exc
 
 
-def current_user(request: Request, authorization: str | None = Header(default=None)) -> User:
-    if not authorization or not authorization.lower().startswith("bearer "):
-        raise ApiError(401, "unauthorized", "Missing bearer token")
-    return decode_token(request.app.state.settings.jwt_secret, authorization.split(" ", 1)[1])
+def current_user(request: Request, authorization: str | None = Header(default=None),
+                 x_api_key: str | None = Header(default=None)) -> User:
+    """A person's JWT (Authorization: Bearer), or a hospital system's key (X-API-Key) on the machine endpoints; then
+    the subscription check (the route's service must be one the tenant has now and this person was given), and the
+    hospital's network ranges (rcm.admin.network), or for a Teriaq support session its scope (rcm.admin.support)."""
+    from rcm.admin import network, support
+    from rcm.subscriptions.access import enforce
+
+    if authorization and authorization.lower().startswith("bearer "):
+        user = decode_token(request.app.state.settings.jwt_secret, authorization.split(" ", 1)[1])
+    elif x_api_key:
+        user = authenticate(request.app.state.sessions, request.app.state.settings.hash_secret, x_api_key,
+                            request.url.path)
+    else:
+        raise ApiError(401, "unauthorized", "Missing bearer token or API key")
+    if user.support is not None:
+        support.check(request, user)
+    else:
+        network.check(request, user)
+    enforce(request, user)
+    return user
+
+
+def key_hash(key: str, secret: str) -> str:
+    return hash_identifier(key, f"{secret}:api-key")
+
+
+def authenticate(sessions: sessionmaker[Session], secret: str, key: str, path: str) -> User:
+    """The principal a key stands for; 401 for an unknown or revoked key, 403 outside the machine endpoints."""
+    if not MACHINE_PATHS.match(path):
+        raise ApiError(403, "api_key_scope", "API keys can call the scoring and claim-check endpoints only")
+    digest = key_hash(key.strip(), secret)
+    now = time.monotonic()
+    cached = _key_cache.get(digest)
+    if cached is None or now - cached[0] > KEY_CACHE_SECONDS:
+        with sessions() as db:
+            row = db.scalar(select(ApiKey).where(ApiKey.key_hash == digest))
+            user = None
+            if row is not None and row.revoked_at is None:
+                user = User(f"key:{row.prefix}", row.tenant_id, row.role)
+                row.last_used_at = datetime.now(UTC)
+                db.commit()
+        cached = (now, user)
+        _key_cache[digest] = cached
+    if cached[1] is None:
+        raise ApiError(401, "unauthorized", "Invalid or revoked API key")
+    return cached[1]
+
+
+def clear_key_cache() -> None:
+    _key_cache.clear()
+
+
+def require_manager(user: User = Depends(current_user)) -> User:
+    """An organization admin or a branch admin (what a branch admin may touch is checked by rcm.admin.managers)."""
+    if user.role not in MANAGERS:
+        raise ApiError(403, "forbidden", "Requires an administrator")
+    return user
 
 
 def require_role(role: str):
@@ -57,16 +137,3 @@ def require_role(role: str):
     return dependency
 
 
-class RateLimiter:
-    def __init__(self, limit: int, window_seconds: float) -> None:
-        self.limit, self.window = limit, window_seconds
-        self.hits: dict[str, deque[float]] = defaultdict(deque)
-
-    def check(self, key: str) -> None:
-        now = time.monotonic()
-        q = self.hits[key]
-        while q and now - q[0] > self.window:
-            q.popleft()
-        if len(q) >= self.limit:
-            raise ApiError(429, "rate_limited", "Too many requests")
-        q.append(now)

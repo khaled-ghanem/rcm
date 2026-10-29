@@ -2,12 +2,12 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, vi } from "vitest";
-import { AuthContext } from "../auth";
-import { LanguageProvider } from "../i18n";
-import { DEBOUNCE_MS, NameCombobox } from "../components/NameCombobox";
-import type { ReferenceOption } from "../api/client";
+import { AuthContext } from "../app/auth";
+import { LanguageProvider } from "../shared/i18n";
+import { DEBOUNCE_MS, NameCombobox } from "../app/components/NameCombobox";
+import type { ReferenceOption } from "../shared/api/client";
 
-const auth = { token: "tok", me: { user: "u", role: "operator", tenant_id: "demo" }, status: "ready" as const, error: null, setToken: () => {} };
+const auth = { token: "tok", me: { user: "u", role: "operator", tenant_id: "demo" }, status: "ready" as const, error: null, ended: null, signIn: async () => {}, signInDemo: async () => {}, signOut: () => {} };
 
 function Harness({ onSelect }: { onSelect?: (o: ReferenceOption) => void }) {
   const [value, setValue] = useState("");

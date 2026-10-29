@@ -1,0 +1,33 @@
+llama_context: n_ctx_per_seq (8192) < n_ctx_train (32768) -- the full capacity of the model will not be utilized
+[1/18] SYN-DICT-acs-complete: missing_ok=True hit1=True 92.4s
+[2/18] SYN-DICT-acs-no_exam: missing_ok=True hit1=True 52.6s
+[3/18] SYN-DICT-acs-no_duration: missing_ok=True hit1=True 63.2s
+[4/18] SYN-DICT-disc-complete: missing_ok=True hit1=True 73.4s
+[5/18] SYN-DICT-disc-no_exam: missing_ok=True hit1=True 60.4s
+[6/18] SYN-DICT-disc-no_duration: missing_ok=True hit1=True 71.9s
+[7/18] SYN-DICT-otitis-complete: missing_ok=True hit1=False 53.8s
+[8/18] SYN-DICT-otitis-no_exam: missing_ok=True hit1=False 51.1s
+[9/18] SYN-DICT-otitis-no_duration: missing_ok=True hit1=False 57.4s
+[10/18] SYN-DICT-gastroenteritis-complete: missing_ok=True hit1=False 58.7s
+[11/18] SYN-DICT-gastroenteritis-no_exam: missing_ok=True hit1=False 47.7s
+[12/18] SYN-DICT-gastroenteritis-no_duration: missing_ok=True hit1=False 55.1s
+[13/18] SYN-DICT-urti-complete: missing_ok=True hit1=False 57.7s
+[14/18] SYN-DICT-urti-no_exam: missing_ok=True hit1=False 49.3s
+[15/18] SYN-DICT-urti-no_duration: missing_ok=True hit1=False 56.8s
+[16/18] SYN-DICT-pneumonia-complete: missing_ok=True hit1=True 67.0s
+[17/18] SYN-DICT-pneumonia-no_exam: missing_ok=True hit1=True 57.0s
+[18/18] SYN-DICT-pneumonia-no_duration: missing_ok=True hit1=True 60.9s
+# Dictation evaluation: base (Qwen2.5-7B-Instruct)
+
+Samples: 18 (synthetic). Mean time per dictation: 60.4 s.
+
+| check | result |
+|---|---|
+| missing sections left "Not documented" (fabrication test) | 1.0 |
+| dictated sections filled | 0.889 |
+| facts kept (numbers, drugs, doses) | 1.0 |
+| ICD-10-AM: a stated diagnosis is the first suggestion | 0.5 |
+| ICD-10-AM: stated diagnoses in the top 3 | 0.389 |
+| documentation gaps found | 0.667 |
+| verifier flags | none |
+

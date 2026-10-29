@@ -1,0 +1,367 @@
+"""The recovery workflow around the agent: the work queue, packages, human review, and the payer's answers.
+
+* `prepare` runs the agent for the claim's next round. The history it reasons on is rebuilt from the database: every
+  package that was sent, and the payer's answer to it (decisions of the following round). A claim whose last package
+  was sent and not yet answered cannot get a new round.
+* `review` is the person's step: approve (letters may be edited; an edited letter is checked again against the
+  package's evidence, so no new number, date or code slips in), reject, or mark as sent.
+* `record_response` stores the payer's answer to the last sent package as the next round of decisions.
+* `queue` lists the tenant's denied claims, most urgent first (deadline, then expected recovery), with their latest
+  package; `patterns` adds up the same payer's same reason across claims (one bulk dispute instead of many letters);
+  `summary` gives the money: at stake, expected, recovered.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import asdict
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from rcm.admin import branches
+from rcm.db.models import AuditLog
+from rcm.db.world_models import Claim, ClaimDecision, ClaimItem, RecoveryPackage
+from rcm.jsonutil import json_safe
+from rcm.localize.glossary import arabic_name
+from rcm.logging import get_logger
+from rcm.recovery_agent.agent import PlaybookAgent
+from rcm.recovery_agent.tools import Toolbox
+from rcm.recovery_agent.types import (
+    ACTION_ASK_REASON,
+    OUTCOME_INFO,
+    OUTCOME_PAID,
+    OUTCOME_REASON,
+    OUTCOME_UPHELD,
+    Assertion,
+    Exchange,
+    ItemAction,
+    ItemResponse,
+    Package,
+    PayerResponse,
+)
+from rcm.recovery_agent.verify import supported
+from rcm.world.official import PAYER_REVIEW_DAYS
+
+log = get_logger("recovery")
+
+STATUS_DRAFT, STATUS_APPROVED, STATUS_SENT, STATUS_REJECTED, STATUS_SUPERSEDED = (
+    "draft", "approved", "sent", "rejected", "superseded")
+OUTCOMES = ("approved", "partial", "denied")
+
+
+class RecoveryError(Exception):
+    """A request that the workflow refuses; the message says why."""
+
+
+class FourEyes(RecoveryError):
+    """The organization's four-eyes rule: the preparer of a package may not approve it."""
+
+
+class NotFound(LookupError):
+    pass
+
+
+def package_from_body(body: dict) -> Package:
+    actions = [ItemAction(**{**a, "assertions": [Assertion(**x) for x in a["assertions"]]}) for a in body["actions"]]
+    fields = {k: v for k, v in body.items() if k in Package.__dataclass_fields__ and k != "actions"}
+    if isinstance(fields.get("deadline"), str):
+        fields["deadline"] = date.fromisoformat(fields["deadline"])
+    return Package(actions=actions, **fields)
+
+
+def stored(value):
+    """A package as plain JSON: dates as ISO text, NaN as None (the JSON column keeps no Python objects)."""
+    if isinstance(value, date | datetime):
+        return value.isoformat()
+    if isinstance(value, dict):
+        return {k: stored(v) for k, v in value.items()}
+    if isinstance(value, list | tuple):
+        return [stored(v) for v in value]
+    return json_safe(value)
+
+
+class RecoveryService:
+    def __init__(self, sessions: sessionmaker[Session], agent_factory: Callable = PlaybookAgent,
+                 refiner: Callable | None = None) -> None:
+        """`agent_factory` makes the package while the person waits (the rule-only playbook agent in the API);
+        `refiner`, when a language model is available, refines it afterwards in the background (`refine`)."""
+        self.sessions, self.agent_factory, self.refiner = sessions, agent_factory, refiner
+
+    # ---- the agent -----------------------------------------------------------------------------------------------
+    def prepare(self, tenant: str, claim_ref: str, user: str) -> dict:
+        with self.sessions() as db:
+            claim = self._claim(db, tenant, claim_ref)
+            history = self._history(db, tenant, claim)
+            round_ = len(history) + 1
+        agent = self.agent_factory(self.sessions, tenant)
+        package = agent.prepare(f"CASE-{claim_ref}", claim_ref, round_, history)
+        with self.sessions() as db:
+            for older in db.scalars(select(RecoveryPackage).where(
+                    RecoveryPackage.tenant_id == tenant, RecoveryPackage.claim_ref == claim_ref,
+                    RecoveryPackage.round == round_, RecoveryPackage.status == STATUS_DRAFT)):
+                older.status = STATUS_SUPERSEDED
+            row = RecoveryPackage(
+                tenant_id=tenant, claim_ref=claim_ref, round=round_, status=STATUS_DRAFT, agent=agent.name,
+                payer=claim.payer, at_stake=round(sum(a.at_stake for a in package.actions), 2), priority=package.priority,
+                deadline=package.deadline, sending=bool(package.sending()), body=stored(asdict(package)), created_by=user)
+            db.add(row)
+            db.add(AuditLog(tenant_id=tenant, user_id=user, action="recovery_prepared", object_type="claim", object_id=claim_ref))
+            db.commit()
+            return self._row(row)
+
+    def refine(self, tenant: str, claim_ref: str, package_id: int, user: str) -> bool:
+        """The model-assisted agent's package in place of the rule-made draft, if that draft is still untouched (not
+        reviewed, not superseded) when the model has finished; the rule-made one stays on any failure."""
+        if self.refiner is None:
+            return False
+        with self.sessions() as db:
+            row = db.get(RecoveryPackage, package_id)
+            if row is None or row.tenant_id != tenant or row.claim_ref != claim_ref or row.status != STATUS_DRAFT:
+                return False
+            history = self._history(db, tenant, self._claim(db, tenant, claim_ref))
+            round_ = row.round
+        try:
+            agent = self.refiner(self.sessions, tenant)
+            package = agent.prepare(f"CASE-{claim_ref}", claim_ref, round_, history)
+        except Exception as exc:  # the model is an extra: never lose the package over it
+            log.warning("recovery refine failed for a package: %s", type(exc).__name__)
+            return False
+        with self.sessions() as db:
+            row = db.get(RecoveryPackage, package_id)
+            if row is None or row.status != STATUS_DRAFT or row.reviewed_by:
+                return False  # reviewed or replaced while the model worked: the person's version wins
+            row.agent, row.body, row.sending = agent.name, stored(asdict(package)), bool(package.sending())
+            row.at_stake = round(sum(a.at_stake for a in package.actions), 2)
+            row.priority, row.deadline = package.priority, package.deadline
+            db.add(AuditLog(tenant_id=tenant, user_id=user, action="recovery_refined", object_type="claim", object_id=claim_ref))
+            db.commit()
+            return True
+
+    def _claim(self, db: Session, tenant: str, claim_ref: str) -> Claim:
+        claim = db.scalar(select(Claim).where(Claim.tenant_id == tenant, Claim.claim_ref == claim_ref))
+        if claim is None:
+            raise NotFound(claim_ref)
+        return claim
+
+    def _history(self, db: Session, tenant: str, claim: Claim) -> list[Exchange]:
+        sent = db.scalars(select(RecoveryPackage).where(
+            RecoveryPackage.tenant_id == tenant, RecoveryPackage.claim_ref == claim.claim_ref,
+            RecoveryPackage.status == STATUS_SENT).order_by(RecoveryPackage.round)).all()
+        decisions = db.scalars(select(ClaimDecision).where(ClaimDecision.claim_id == claim.id)).all()
+        by_round: dict[int, dict[int, ClaimDecision]] = {}
+        for d in decisions:
+            by_round.setdefault(d.round, {})[d.item_seq] = d
+        history = []
+        for row in sent:
+            answer = by_round.get(row.round + 1)
+            if not answer:
+                raise RecoveryError(f"round {row.round} was sent on {row.sent_on} and the payer's answer is not recorded yet")
+            package = package_from_body(row.body)
+            items = []
+            for seq, d in answer.items():
+                before = self._previous(by_round, row.round + 1, seq)
+                action = package.action_for(seq)
+                if d.outcome == "approved":
+                    outcome = OUTCOME_PAID
+                elif action is not None and action.action == ACTION_ASK_REASON and d.reason_codes:
+                    outcome = OUTCOME_REASON
+                elif d.info_request:
+                    outcome = OUTCOME_INFO
+                else:
+                    outcome = OUTCOME_UPHELD
+                paid = max(0.0, d.approved_amount - (before.approved_amount if before else 0.0))
+                items.append(ItemResponse(seq, outcome, round(paid, 2), list(d.reason_codes or []), d.remark or "",
+                                          d.info_request))
+            decided = max(d.decided_on for d in answer.values())
+            history.append(Exchange(package, PayerResponse(f"CASE-{claim.claim_ref}", row.round, decided, items),
+                                    row.sent_on or decided))
+        return history
+
+    @staticmethod
+    def _previous(by_round: dict[int, dict[int, ClaimDecision]], round_: int, seq: int) -> ClaimDecision | None:
+        for r in range(round_ - 1, 0, -1):
+            if seq in by_round.get(r, {}):
+                return by_round[r][seq]
+        return None
+
+    # ---- people --------------------------------------------------------------------------------------------------
+    def review(self, tenant: str, package_id: int, action: str, user: str, note: str | None = None,
+               letter_en: str | None = None, letter_ar: str | None = None, sent_on: date | None = None,
+               four_eyes: bool = False) -> dict:
+        """`four_eyes`: the organization requires that whoever prepared a package does not approve it
+        (docs/access_model.md)."""
+        with self.sessions() as db:
+            row = db.get(RecoveryPackage, package_id)
+            if row is None or row.tenant_id != tenant:
+                raise NotFound(str(package_id))
+            if action == "approve":
+                if four_eyes and row.created_by == user:
+                    raise FourEyes("the person who prepared this package cannot approve it; another approver must")
+                if row.status != STATUS_DRAFT:
+                    raise RecoveryError(f"only a draft can be approved (this package is {row.status})")
+                body = dict(row.body)
+                claim = self._claim(db, tenant, row.claim_ref)
+                facts = {"claim_ref": claim.claim_ref, "payer": claim.payer, "service_date": claim.service_date,
+                         "submitted_on": claim.submitted_on}
+                for name, text in (("letter_en", letter_en), ("letter_ar", letter_ar)):
+                    if text is None:
+                        continue
+                    bad = supported(text, row.body, facts)
+                    if bad:
+                        raise RecoveryError(f"the edited {name[-2:]} letter has numbers or codes its evidence does not "
+                                            f"contain: {', '.join(sorted(set(bad))[:10])}")
+                    body[name] = text
+                row.body, row.status = body, STATUS_APPROVED
+            elif action == "reject":
+                if row.status not in (STATUS_DRAFT, STATUS_APPROVED):
+                    raise RecoveryError(f"a {row.status} package cannot be rejected")
+                row.status = STATUS_REJECTED
+            elif action == "sent":
+                if row.status != STATUS_APPROVED or not row.sending:
+                    raise RecoveryError("only an approved package that sends something can be marked as sent")
+                row.status, row.sent_on = STATUS_SENT, sent_on or datetime.now(UTC).date()
+            else:
+                raise RecoveryError(f"unknown action {action!r}")
+            row.reviewed_by, row.reviewed_at, row.review_note = user, datetime.now(UTC), note
+            db.add(AuditLog(tenant_id=tenant, user_id=user, action=f"recovery_{action}", object_type="recovery_package",
+                            object_id=str(package_id)))
+            db.commit()
+            return self._row(row)
+
+    def record_response(self, tenant: str, claim_ref: str, decided_on: date, items: list[dict], user: str) -> dict:
+        """The payer's answer to the last sent package: one decision per answered item, as the next round."""
+        with self.sessions() as db:
+            claim = self._claim(db, tenant, claim_ref)
+            sent = db.scalars(select(RecoveryPackage).where(
+                RecoveryPackage.tenant_id == tenant, RecoveryPackage.claim_ref == claim_ref,
+                RecoveryPackage.status == STATUS_SENT).order_by(RecoveryPackage.round.desc()).limit(1)).first()
+            if sent is None:
+                raise RecoveryError("no package of this claim was sent")
+            round_ = sent.round + 1
+            if db.scalar(select(ClaimDecision.id).where(ClaimDecision.claim_id == claim.id, ClaimDecision.round == round_)):
+                raise RecoveryError(f"the answer to round {sent.round} is already recorded")
+            seqs = set(db.scalars(select(ClaimItem.seq).where(ClaimItem.claim_id == claim.id)))
+            for x in items:
+                if x["item_seq"] not in seqs or x["outcome"] not in OUTCOMES:
+                    raise RecoveryError(f"item {x['item_seq']}: unknown item or outcome")
+                db.add(ClaimDecision(claim_id=claim.id, round=round_, item_seq=x["item_seq"], outcome=x["outcome"],
+                                     approved_qty=x.get("approved_qty"), approved_amount=float(x.get("approved_amount") or 0),
+                                     reason_codes=list(x.get("reason_codes") or []), remark=x.get("remark"),
+                                     info_request=x.get("info_request"), decided_on=decided_on))
+            db.add(AuditLog(tenant_id=tenant, user_id=user, action="recovery_response", object_type="claim", object_id=claim_ref))
+            db.commit()
+        return {"claim_ref": claim_ref, "round": round_, "items": len(items)}
+
+    # ---- reading -------------------------------------------------------------------------------------------------
+    def get(self, tenant: str, package_id: int) -> dict:
+        with self.sessions() as db:
+            row = db.get(RecoveryPackage, package_id)
+            if row is None or row.tenant_id != tenant:
+                raise NotFound(str(package_id))
+            return {**self._row(row), "body": row.body}
+
+    def queue(self, tenant: str, payer: str | None = None, status: str | None = None, limit: int | None = 200,
+              sites: frozenset[int] | None = None) -> list[dict]:
+        """`sites`: only these branches' claims (rcm.admin.branches); None = the whole hospital."""
+        with self.sessions() as db:
+            in_tenant = Claim.tenant_id == tenant
+            own = [branches.clause(Claim.site_id, sites)] if sites is not None else []
+            claims = {c.id: c for c in db.scalars(select(Claim).where(in_tenant, *own, *([Claim.payer == payer] if payer else [])))}
+            amounts = {(cid, seq): amount for cid, seq, amount in db.execute(
+                select(ClaimItem.claim_id, ClaimItem.seq, ClaimItem.amount).join(Claim, Claim.id == ClaimItem.claim_id)
+                .where(in_tenant))}
+            latest: dict[tuple[int, int], ClaimDecision] = {}
+            for d in db.scalars(select(ClaimDecision).join(Claim, Claim.id == ClaimDecision.claim_id).where(in_tenant)):
+                key = (d.claim_id, d.item_seq)
+                if key not in latest or d.round > latest[key].round:
+                    latest[key] = d
+            packages: dict[str, RecoveryPackage] = {}
+            for p in db.scalars(select(RecoveryPackage).where(RecoveryPackage.tenant_id == tenant,
+                                                              RecoveryPackage.status != STATUS_SUPERSEDED)):
+                if p.claim_ref not in packages or (p.round, p.id) > (packages[p.claim_ref].round, packages[p.claim_ref].id):
+                    packages[p.claim_ref] = p
+            cut: dict[int, list[tuple[int, ClaimDecision]]] = {}
+            for (cid, seq), d in latest.items():
+                if cid in claims and d.outcome != "approved":
+                    cut.setdefault(cid, []).append((seq, d))
+            windows = Toolbox(self.sessions, tenant).resubmission_windows()
+            rows = []
+            for cid, items in cut.items():
+                c = claims[cid]
+                latest_package = packages.get(c.claim_ref)
+                if status and (latest_package.status if latest_package else "new") != status:
+                    continue
+                decided = max(d.decided_on for _s, d in items)
+                waiting = latest_package is not None and latest_package.status == STATUS_SENT
+                rows.append({"claim_ref": c.claim_ref, "payer": c.payer, "payer_ar": arabic_name(c.payer),
+                             "service_date": c.service_date, "site_id": c.site_id,
+                             "denied_items": len(items),
+                             "at_stake": round(sum(amounts.get((cid, seq), 0.0) - d.approved_amount for seq, d in items), 2),
+                             "decided_on": decided,
+                             # the hospital's deadline to answer the latest denial; none while the payer holds the ball
+                             "deadline": None if waiting else decided + timedelta(days=windows(c.payer, c.service_date)),
+                             # when a sent package must be answered (art. 90-14); a late payer can be escalated
+                             "payer_due": (latest_package.sent_on or decided) + timedelta(days=PAYER_REVIEW_DAYS)
+                             if waiting and latest_package is not None else None,
+                             "package": self._row(latest_package) if latest_package else None})
+        today = date.today()
+
+        def urgency(r: dict[str, Any]) -> tuple:
+            """Live deadlines first (soonest first), then late payer answers, then answers awaited, then lapsed
+            deadlines; within a group the larger expected recovery and amount first."""
+            if r["deadline"] is not None and r["deadline"] >= today:
+                group, when = 0, r["deadline"]
+            elif r["payer_due"] is not None:
+                group, when = (1 if r["payer_due"] < today else 2), r["payer_due"]
+            else:
+                group, when = 3, date.min
+            return group, when, -((r["package"] or {}).get("priority") or 0), -r["at_stake"]
+
+        rows.sort(key=urgency)
+        return rows if limit is None else rows[:limit]
+
+    def patterns(self, tenant: str, min_total: float = 0.0, sites: frozenset[int] | None = None) -> list[dict]:
+        totals = Toolbox(self.sessions, tenant).denial_patterns(sites)
+        return sorted(({"payer": p, "payer_ar": arabic_name(p), "reason_code": c, "at_stake": round(v, 2)}
+                       for (p, c), v in totals.items() if v >= min_total), key=lambda r: -r["at_stake"])
+
+    def summary(self, tenant: str, sites: frozenset[int] | None = None) -> dict:
+        with self.sessions() as db:
+            own = [branches.clause(Claim.site_id, sites)] if sites is not None else []
+            refs = select(Claim.claim_ref).where(Claim.tenant_id == tenant, *own)
+            packages = db.scalars(select(RecoveryPackage).where(RecoveryPackage.tenant_id == tenant,
+                                                                *([RecoveryPackage.claim_ref.in_(refs)] if own else []))).all()
+            claim_ids = select(Claim.id).where(Claim.tenant_id == tenant, *own)
+            decisions = db.scalars(select(ClaimDecision).where(ClaimDecision.claim_id.in_(claim_ids))).all()
+        first: dict[tuple[int, int], float] = {}
+        last: dict[tuple[int, int], ClaimDecision] = {}
+        for d in decisions:
+            key = (d.claim_id, d.item_seq)
+            if d.round == 1:
+                first[key] = d.approved_amount
+            if key not in last or d.round > last[key].round:
+                last[key] = d
+        recovered = sum(max(0.0, d.approved_amount - first.get(k, 0.0)) for k, d in last.items() if d.round > 1)
+        by_status: dict[str, int] = {}
+        for p in packages:
+            by_status[p.status] = by_status.get(p.status, 0) + 1
+        live = [p for p in packages if p.status in (STATUS_DRAFT, STATUS_APPROVED, STATUS_SENT)]
+        return {"packages": by_status, "expected_recovery": round(sum(p.priority for p in live), 2),
+                "recovered": round(recovered, 2)}
+
+    @staticmethod
+    def _row(row: RecoveryPackage) -> dict:
+        body = row.body or {}
+        return json_safe({
+            "id": row.id, "claim_ref": row.claim_ref, "round": row.round, "status": row.status, "agent": row.agent,
+            "payer": row.payer, "payer_ar": arabic_name(row.payer), "at_stake": row.at_stake, "priority": row.priority,
+            "deadline": row.deadline,
+            "sending": row.sending, "created_at": row.created_at, "reviewed_by": row.reviewed_by, "sent_on": row.sent_on,
+            "actions": [{k: a.get(k, "") if k == "note_ar" else a[k]
+                         for k in ("item_seq", "action", "route", "reason_code", "note", "note_ar", "confidence", "at_stake")}
+                        for a in body.get("actions", [])],
+            "tasks": body.get("tasks", []),
+        })

@@ -13,7 +13,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from rcm.data.claims_parser import outcome_from_status
+from rcm.data.claims_parser import LEAKY_RAW_COLUMNS, outcome_from_status
 from rcm.data.schema import OUTCOME_APPROVED, OUTCOME_PARTIAL, OUTCOME_REJECTED
 from rcm.explain.templates import explain_line
 from rcm.jsonutil import json_safe
@@ -25,11 +25,17 @@ TOP_GROUPS = 10
 VIEWS = ("needs_action", "not_assessed", "all")
 LINE_COLUMNS = (
     "row", "request_id", "service_date", "payer", "department", "service_category", "service_code", "service_name",
-    "quantity", "amount", "light", "assessment", "borderline", "p_cut", "reason_family", "reason_code",
+    "quantity", "amount", "light", "assessment", "borderline", "p_cut", "reason_family", "reason_code", "outlier",
     "actual_status",
 )
+ARABIC_COLUMNS = ("payer_ar", "department_ar", "service_name_ar", "service_category_ar")
 LANGS = ("en", "ar")  # every text a person reads is stored in both, so switching the language needs no re-upload
-TEXT_COLUMNS = tuple(f"{base}_{lang}" for lang in LANGS for base in ("rules_json", "advice_json", "notes_json", "explanation_json"))
+TEXT_COLUMNS = tuple(f"{base}_{lang}" for lang in LANGS for base in ("rules_json", "advice_json", "notes_json", "explanation_json", "factors_json"))
+
+
+# Names shown to a person that exist in the file in English. Each gets an Arabic twin for the Arabic interface.
+LOCALIZED_FIELDS = {"payer": "payer_ar", "department": "department_ar", "service_label": "service_name_ar", "service_category": "service_category_ar"}
+FACTOR_NAME_FEATURES = frozenset({"payer", "department", "service_key"})  # factors whose detail is one of those names
 
 
 def _text(series: pd.Series) -> pd.Series:
@@ -50,18 +56,53 @@ def _status_column(original: pd.DataFrame) -> pd.Series:
     return outcome.map(names).astype(object).where(outcome.isin(names), None)
 
 
+# Columns that exist only after the payer answered. The Auditor never reads them (read_upload blanks them); finding
+# them in a file tells the person this is an adjudicated file, which belongs to the Recovery and Intelligence work.
+RESPONSE_COLUMNS = LEAKY_RAW_COLUMNS
+ADJUDICATED_MIN_SHARE = 0.5  # share of lines with a payer status for the file to count as adjudicated
+
+
+CLINICAL_COLUMNS = ("ICDCODE", "ChiefComplains", "Age")  # what decides the model: a line needs a diagnosis or a complaint
+
+
+def clinical_columns(original: pd.DataFrame) -> dict[str, dict]:
+    """For each clinical column: is it in the file, and what share of the lines has a value. Tells why lines get the reduced model."""
+    out = {}
+    for column in CLINICAL_COLUMNS:
+        present = column in original.columns
+        filled = original[column].astype(str).str.strip().ne("") & original[column].notna() if present else pd.Series(dtype=bool)
+        out[column] = {"present": present, "filled_share": float(filled.mean()) if present and len(filled) else 0.0}
+    return out
+
+
+def detect_file_kind(original: pd.DataFrame) -> dict:
+    """{"kind": "submission" | "adjudicated", "response_columns": [...], "status_share": float, "clinical_columns": {...}}
+    from the file's own columns."""
+    present = [c for c in RESPONSE_COLUMNS if c in original.columns and original[c].astype(str).str.strip().ne("").any()]
+    status = _status_column(original)
+    share = float(status.notna().mean()) if len(status) else 0.0
+    return {
+        "kind": "adjudicated" if share >= ADJUDICATED_MIN_SHARE else "submission", "response_columns": present,
+        "status_share": share, "clinical_columns": clinical_columns(original),
+    }
+
+
 def _texts_for(scored: pd.DataFrame, assessed: pd.Series, rules: Mapping[str, Rule], lang: str) -> dict[str, list]:
     """The per-line texts in one language: fired rules, advice, data notes and the explanation (flagged lines only)."""
     rules_json: list[str] = []
     advice_json: list[str] = []
     notes_json: list[str] = []
     explanation_json: list[str | None] = []
+    factors_json: list[str] = []
     notes_column = f"data_notes_{lang}" if f"data_notes_{lang}" in scored else "data_notes"
     for i in range(len(scored)):
         row = scored.iloc[i]
         fired = [{"id": r, "message": rules[r].message_for(lang)} for r in row["rules_fired"] if r in rules]
         rules_json.append(json.dumps(fired, ensure_ascii=False))
         advice_json.append(json.dumps([f["message"] for f in fired], ensure_ascii=False))
+        factors_text = str(row.get(f"factors_{lang}") or "[]")
+        factors = json.loads(factors_text)
+        factors_json.append(factors_text)
         notes = str(row.get(notes_column) or "").strip()
         notes_json.append(json.dumps([notes] if notes else [], ensure_ascii=False))
         internal = bool(row["internal_account"]) if "internal_account" in row else False
@@ -71,14 +112,53 @@ def _texts_for(scored: pd.DataFrame, assessed: pd.Series, rules: Mapping[str, Ru
         family = row["reason_family"] if isinstance(row["reason_family"], str) else None
         code = row["reason_code"] if isinstance(row["reason_code"], str) else None
         explanation = explain_line(
-            row["light"], float(row["p_cut"]) if assessed.iloc[i] else None, [],
+            row["light"], float(row["p_cut"]) if assessed.iloc[i] else None, factors,
             [{"id": f["id"], "action": rules[f["id"]].action, "family": rules[f["id"]].family, "message": f["message"]} for f in fired],
             family, row["confidence"], row["clinical_quality"], row["service_category"], lang, row["assessment"],
             bool(row["borderline"]), code, internal, float(row["internal_approval_rate"]) if internal else None,
         )
         explanation_json.append(json.dumps(explanation.__dict__, ensure_ascii=False))
     return {f"rules_json_{lang}": rules_json, f"advice_json_{lang}": advice_json, f"notes_json_{lang}": notes_json,
-            f"explanation_json_{lang}": explanation_json}
+            f"explanation_json_{lang}": explanation_json,
+            f"factors_json_{lang}": factors_json}
+
+
+def _factor_names(scored: pd.DataFrame) -> set[str]:
+    names: set[str] = set()
+    if "factors_ar" in scored:
+        for text in scored["factors_ar"].dropna():
+            names.update(f["detail"] for f in json.loads(text or "[]") if f.get("feature") in FACTOR_NAME_FEATURES and f.get("detail"))
+    return names
+
+
+def names_to_localize(scored: pd.DataFrame) -> set[str]:
+    """Every English name the Arabic interface will show for this file."""
+    names: set[str] = set()
+    for column in ("payer", "department", "service_name", "service_category"):
+        if column in scored:
+            names.update(str(v).strip() for v in scored[column].dropna().unique() if str(v).strip())
+    return names | _factor_names(scored)
+
+
+def add_arabic_names(scored: pd.DataFrame, labels: Mapping[str, str]) -> pd.DataFrame:
+    """Add the Arabic twin of each name column and put Arabic into the names inside the Arabic factors.
+
+    `labels` maps an English name to its Arabic form; a name without an entry keeps an empty twin and is shown as is.
+    """
+    out = scored.copy()
+    for source, twin in (("payer", "payer_ar"), ("department", "department_ar"), ("service_name", "service_name_ar"),
+                         ("service_category", "service_category_ar")):
+        out[twin] = _text(out[source]).map(lambda v: labels.get(v, "")) if source in out else ""
+    if "factors_ar" in out:
+        def translate(text: str) -> str:
+            items = json.loads(text or "[]")
+            for item in items:
+                if item.get("feature") in FACTOR_NAME_FEATURES and item.get("detail") in labels:
+                    item["detail"] = labels[item["detail"]]
+            return json.dumps(items, ensure_ascii=False)
+
+        out["factors_ar"] = out["factors_ar"].map(translate)
+    return out
 
 
 def build_lines(scored: pd.DataFrame, original: pd.DataFrame, rules: Mapping[str, Rule]) -> pd.DataFrame:
@@ -108,10 +188,14 @@ def build_lines(scored: pd.DataFrame, original: pd.DataFrame, rules: Mapping[str
         "p_cut": scored["p_cut"].astype(float).where(assessed),
         "reason_family": _or_none(scored["reason_family"]),
         "reason_code": _or_none(scored["reason_code"]),
+        "outlier": (scored["outlier_any"].fillna(False).astype(bool) if "outlier_any" in scored
+                    else pd.Series(False, index=scored.index)),  # a value far above the usual: the worklist's price issue
         "actual_status": _status_column(original).to_numpy(dtype=object),
         **texts,
     })
-    return frame[[*LINE_COLUMNS[:-1], *TEXT_COLUMNS, "actual_status"]]
+    for twin in ARABIC_COLUMNS:
+        frame[twin] = _text(scored[twin]) if twin in scored else ""
+    return frame[[*LINE_COLUMNS[:-1], *TEXT_COLUMNS, *ARABIC_COLUMNS, "actual_status"]]
 
 
 def _groups(lines: pd.DataFrame, column: str) -> list[dict]:
@@ -175,8 +259,20 @@ def suspect_checks(scored: pd.DataFrame, rules: Mapping[str, Rule]) -> list[dict
     return sorted(found, key=lambda f: (-f["share"], f["id"]))
 
 
+def _labels(lines: pd.DataFrame) -> dict[str, str]:
+    """English name -> Arabic name for every name of the file that has a translation (language-neutral, sent with the summary)."""
+    out: dict[str, str] = {}
+    for column, twin in (("payer", "payer_ar"), ("department", "department_ar"), ("service_name", "service_name_ar"),
+                         ("service_category", "service_category_ar")):
+        if column in lines and twin in lines:
+            pairs = lines[[column, twin]].dropna()
+            out.update({str(a): str(b) for a, b in zip(pairs[column], pairs[twin], strict=True) if str(b).strip() and str(a) != str(b)})
+    return out
+
+
 def build_summary(
     batch_id: str, filename: str, scored: pd.DataFrame, lines: pd.DataFrame, rules: Mapping[str, Rule], suggest=lambda f, n: [],
+    file_kind: Mapping | None = None,
 ) -> dict:
     """Numbers for the dashboard. Every share is of the lines in the file; empty files give zeros, not errors."""
     scored = scored.reset_index(drop=True)
@@ -201,6 +297,7 @@ def build_summary(
             "caught_rejected": caught, "caught_share": caught / int(rejected.sum()) if rejected.any() else 0.0,
         }
     n = max(len(lines), 1)
+    labels = _labels(lines)
     return json_safe({
         "batch_id": batch_id, "filename": filename,
         "period": {"from": dates.min().strftime("%Y-%m-%d") if len(dates) else None, "to": dates.max().strftime("%Y-%m-%d") if len(dates) else None},
@@ -216,7 +313,7 @@ def build_summary(
         "by_payer": _groups(lines, "payer"), "by_service": _groups(lines, "service_name"), "by_department": _groups(lines, "department"),
         "reasons": [{"code": r.code, "family": r.reason_family, "lines": int(r.lines), "amount": float(r.amount)} for r in reason_rows.itertuples(index=False)],
         "rules": [
-            {"id": rid, "title": rules[rid].title, "family": rules[rid].family, "lines": int(count)}
+            {"id": rid, "title": rules[rid].title, "title_ar": rules[rid].title_ar, "family": rules[rid].family, "lines": int(count)}
             for rid, count in fired_counts.items() if rid in rules
         ],
         "quality": {
@@ -226,7 +323,8 @@ def build_summary(
             "unmapped_names": len(unmapped),
             "suspect_checks": suspect_checks(scored, rules),
         },
-        "unmapped": unmapped, "actual": actual,
+        "unmapped": unmapped, "actual": actual, "labels": labels,
+        "file": dict(file_kind) if file_kind is not None else {"kind": "submission", "response_columns": [], "status_share": 0.0, "clinical_columns": {}},
     })
 
 

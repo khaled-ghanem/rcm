@@ -4,13 +4,17 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc -b && vite build",
+    "dev": "vite --mode app",
+    "dev:site": "vite --mode site --port 5175 --strictPort",
+    "build": "tsc -b && vite build --mode app && vite build --mode site",
+    "build:app": "tsc -b && vite build --mode app",
+    "build:site": "tsc -b && vite build --mode site",
     "test": "vitest run",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
     "@fontsource/ibm-plex-sans-arabic": "^5.2.8",
+    "@fontsource/readex-pro": "^5.3.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.26.2"

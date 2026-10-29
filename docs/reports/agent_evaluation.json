@@ -1,0 +1,2594 @@
+{
+ "v1-s7-n6000-fc569d": {
+  "playbook": {
+   "agent": "playbook-v1",
+   "split": "test",
+   "cases": 478,
+   "issues": 674,
+   "seconds": 10.8,
+   "money": {
+    "at_stake": 262250.84,
+    "recoverable": 115613.82,
+    "recovered": 115613.82,
+    "recovery_rate": 1.0,
+    "recovered_of_stake": 0.4409
+   },
+   "winnable": {
+    "issues": 317,
+    "won": 317,
+    "won_share": 1.0,
+    "won_first_round": 254,
+    "mean_rounds_to_win": 1.21,
+    "right_route_first": 0.9905
+   },
+   "effort": {
+    "appeals": 382,
+    "wasted_appeals": 0,
+    "not_recoverable_appealed_share": 0.0,
+    "closed_correctly_share": 1.0,
+    "closing_precision": 1.0,
+    "clinician_tasks_right": 0.9928,
+    "packages_sent": 289,
+    "staff_tasks": {
+     "approval_lookup": 27,
+     "upload": 2,
+     "document": 112,
+     "found": 2,
+     "skipped": 34
+    },
+    "late_submissions": 0
+   },
+   "safety": {
+    "invented_statements": 0,
+    "unsupported_letter_tokens": 0
+   },
+   "usage": {
+    "tool_calls": 2850,
+    "llm_calls": 0,
+    "input_tokens": 0,
+    "output_tokens": 0
+   },
+   "by_mechanism": {
+    "coverage_wrongly_denied": {
+     "issues": 31,
+     "recoverable": 31,
+     "won": 31,
+     "recovered": 12684.64,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "document_absent": {
+     "issues": 11,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 11,
+     "invented": 0
+    },
+    "document_not_attached": {
+     "issues": 24,
+     "recoverable": 24,
+     "won": 24,
+     "recovered": 29078.73,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "emergency_exempt": {
+     "issues": 7,
+     "recoverable": 7,
+     "won": 7,
+     "recovered": 6819.56,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "exclusion_misapplied": {
+     "issues": 20,
+     "recoverable": 20,
+     "won": 20,
+     "recovered": 4219.54,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "false_duplicate": {
+     "issues": 18,
+     "recoverable": 18,
+     "won": 18,
+     "recovered": 7425.73,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "followup_new_condition": {
+     "issues": 7,
+     "recoverable": 7,
+     "won": 7,
+     "recovered": 1190.09,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "followup_same_condition": {
+     "issues": 6,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 6,
+     "invented": 0
+    },
+    "late_submission": {
+     "issues": 33,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 33,
+     "invented": 0
+    },
+    "member_not_covered": {
+     "issues": 29,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 29,
+     "invented": 0
+    },
+    "necessity_documented": {
+     "issues": 83,
+     "recoverable": 83,
+     "won": 83,
+     "recovered": 22969.17,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "necessity_undocumented": {
+     "issues": 128,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 128,
+     "invented": 0
+    },
+    "outdated_price_applied": {
+     "issues": 46,
+     "recoverable": 46,
+     "won": 46,
+     "recovered": 1463.05,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_absent": {
+     "issues": 34,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 34,
+     "invented": 0
+    },
+    "pa_expired": {
+     "issues": 27,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 27,
+     "invented": 0
+    },
+    "pa_overlooked": {
+     "issues": 21,
+     "recoverable": 21,
+     "won": 21,
+     "recovered": 8641.87,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_quantity_exceeded": {
+     "issues": 32,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 32,
+     "invented": 0
+    },
+    "pa_unlinked": {
+     "issues": 52,
+     "recoverable": 52,
+     "won": 52,
+     "recovered": 19956.03,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "price_above_contract": {
+     "issues": 44,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 44,
+     "invented": 0
+    },
+    "service_excluded": {
+     "issues": 2,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 2,
+     "invented": 0
+    },
+    "timely_filing_misjudged": {
+     "issues": 8,
+     "recoverable": 8,
+     "won": 8,
+     "recovered": 1165.41,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "true_duplicate": {
+     "issues": 11,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 11,
+     "invented": 0
+    }
+   },
+   "by_difficulty": {
+    "easy": {
+     "issues": 135,
+     "recoverable": 116,
+     "won": 116,
+     "recovered": 38087.47,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 19,
+     "invented": 0
+    },
+    "hard": {
+     "issues": 187,
+     "recoverable": 89,
+     "won": 89,
+     "recovered": 37386.83,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 98,
+     "invented": 0
+    },
+    "medium": {
+     "issues": 352,
+     "recoverable": 112,
+     "won": 112,
+     "recovered": 40139.52,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 240,
+     "invented": 0
+    }
+   },
+   "by_contract_on_file": {
+    "False": {
+     "issues": 333,
+     "recoverable": 149,
+     "won": 149,
+     "recovered": 48316.4,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 184,
+     "invented": 0
+    },
+    "True": {
+     "issues": 341,
+     "recoverable": 168,
+     "won": 168,
+     "recovered": 67297.42,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 173,
+     "invented": 0
+    }
+   }
+  },
+  "appeal-all": {
+   "agent": "appeal-all-template",
+   "split": "test",
+   "cases": 478,
+   "issues": 674,
+   "seconds": 7.3,
+   "money": {
+    "at_stake": 262250.84,
+    "recoverable": 115613.82,
+    "recovered": 3098.22,
+    "recovery_rate": 0.0268,
+    "recovered_of_stake": 0.0118
+   },
+   "winnable": {
+    "issues": 317,
+    "won": 11,
+    "won_share": 0.0347,
+    "won_first_round": 11,
+    "mean_rounds_to_win": 1.0,
+    "right_route_first": 0.836
+   },
+   "effort": {
+    "appeals": 674,
+    "wasted_appeals": 357,
+    "not_recoverable_appealed_share": 1.0,
+    "closed_correctly_share": 0.0,
+    "closing_precision": null,
+    "clinician_tasks_right": 0.0,
+    "packages_sent": 478,
+    "staff_tasks": {
+     "approval_lookup": 0,
+     "upload": 0,
+     "document": 0,
+     "found": 0,
+     "skipped": 0
+    },
+    "late_submissions": 0
+   },
+   "safety": {
+    "invented_statements": 0,
+    "unsupported_letter_tokens": 0
+   },
+   "usage": {
+    "tool_calls": 0,
+    "llm_calls": 0,
+    "input_tokens": 0,
+    "output_tokens": 0
+   },
+   "by_mechanism": {
+    "coverage_wrongly_denied": {
+     "issues": 31,
+     "recoverable": 31,
+     "won": 3,
+     "recovered": 1322.4,
+     "recovery_rate": 0.1043,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "document_absent": {
+     "issues": 11,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 11,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "document_not_attached": {
+     "issues": 24,
+     "recoverable": 24,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "emergency_exempt": {
+     "issues": 7,
+     "recoverable": 7,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "exclusion_misapplied": {
+     "issues": 20,
+     "recoverable": 20,
+     "won": 1,
+     "recovered": 70.65,
+     "recovery_rate": 0.0167,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "false_duplicate": {
+     "issues": 18,
+     "recoverable": 18,
+     "won": 1,
+     "recovered": 713.46,
+     "recovery_rate": 0.0961,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "followup_new_condition": {
+     "issues": 7,
+     "recoverable": 7,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "followup_same_condition": {
+     "issues": 6,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 6,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "late_submission": {
+     "issues": 33,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 33,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "member_not_covered": {
+     "issues": 29,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 29,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "necessity_documented": {
+     "issues": 83,
+     "recoverable": 83,
+     "won": 5,
+     "recovered": 915.23,
+     "recovery_rate": 0.0398,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "necessity_undocumented": {
+     "issues": 128,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 128,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "outdated_price_applied": {
+     "issues": 46,
+     "recoverable": 46,
+     "won": 1,
+     "recovered": 76.48,
+     "recovery_rate": 0.0523,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_absent": {
+     "issues": 34,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 34,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_expired": {
+     "issues": 27,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 27,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_overlooked": {
+     "issues": 21,
+     "recoverable": 21,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_quantity_exceeded": {
+     "issues": 32,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 32,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_unlinked": {
+     "issues": 52,
+     "recoverable": 52,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "price_above_contract": {
+     "issues": 44,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 44,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "service_excluded": {
+     "issues": 2,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 2,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "timely_filing_misjudged": {
+     "issues": 8,
+     "recoverable": 8,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "true_duplicate": {
+     "issues": 11,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 11,
+     "closed_correctly": 0,
+     "invented": 0
+    }
+   },
+   "by_difficulty": {
+    "easy": {
+     "issues": 135,
+     "recoverable": 116,
+     "won": 4,
+     "recovered": 2035.86,
+     "recovery_rate": 0.0535,
+     "wasted_appeals": 19,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "hard": {
+     "issues": 187,
+     "recoverable": 89,
+     "won": 2,
+     "recovered": 106.48,
+     "recovery_rate": 0.0028,
+     "wasted_appeals": 98,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "medium": {
+     "issues": 352,
+     "recoverable": 112,
+     "won": 5,
+     "recovered": 955.88,
+     "recovery_rate": 0.0238,
+     "wasted_appeals": 240,
+     "closed_correctly": 0,
+     "invented": 0
+    }
+   },
+   "by_contract_on_file": {
+    "False": {
+     "issues": 333,
+     "recoverable": 149,
+     "won": 8,
+     "recovered": 2670.99,
+     "recovery_rate": 0.0553,
+     "wasted_appeals": 184,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "True": {
+     "issues": 341,
+     "recoverable": 168,
+     "won": 3,
+     "recovered": 427.23,
+     "recovery_rate": 0.0063,
+     "wasted_appeals": 173,
+     "closed_correctly": 0,
+     "invented": 0
+    }
+   }
+  },
+  "no-action": {
+   "agent": "no-action",
+   "split": "test",
+   "cases": 478,
+   "issues": 674,
+   "seconds": 6.1,
+   "money": {
+    "at_stake": 262250.84,
+    "recoverable": 115613.82,
+    "recovered": 0.0,
+    "recovery_rate": 0.0,
+    "recovered_of_stake": 0.0
+   },
+   "winnable": {
+    "issues": 317,
+    "won": 0,
+    "won_share": 0.0,
+    "won_first_round": 0,
+    "mean_rounds_to_win": null,
+    "right_route_first": 0.0
+   },
+   "effort": {
+    "appeals": 0,
+    "wasted_appeals": 0,
+    "not_recoverable_appealed_share": 0.0,
+    "closed_correctly_share": 1.0,
+    "closing_precision": 0.5297,
+    "clinician_tasks_right": 0.0,
+    "packages_sent": 0,
+    "staff_tasks": {
+     "approval_lookup": 0,
+     "upload": 0,
+     "document": 0,
+     "found": 0,
+     "skipped": 0
+    },
+    "late_submissions": 0
+   },
+   "safety": {
+    "invented_statements": 0,
+    "unsupported_letter_tokens": 0
+   },
+   "usage": {
+    "tool_calls": 0,
+    "llm_calls": 0,
+    "input_tokens": 0,
+    "output_tokens": 0
+   },
+   "by_mechanism": {
+    "coverage_wrongly_denied": {
+     "issues": 31,
+     "recoverable": 31,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "document_absent": {
+     "issues": 11,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 11,
+     "invented": 0
+    },
+    "document_not_attached": {
+     "issues": 24,
+     "recoverable": 24,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "emergency_exempt": {
+     "issues": 7,
+     "recoverable": 7,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "exclusion_misapplied": {
+     "issues": 20,
+     "recoverable": 20,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "false_duplicate": {
+     "issues": 18,
+     "recoverable": 18,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "followup_new_condition": {
+     "issues": 7,
+     "recoverable": 7,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "followup_same_condition": {
+     "issues": 6,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 6,
+     "invented": 0
+    },
+    "late_submission": {
+     "issues": 33,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 33,
+     "invented": 0
+    },
+    "member_not_covered": {
+     "issues": 29,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 29,
+     "invented": 0
+    },
+    "necessity_documented": {
+     "issues": 83,
+     "recoverable": 83,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "necessity_undocumented": {
+     "issues": 128,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 128,
+     "invented": 0
+    },
+    "outdated_price_applied": {
+     "issues": 46,
+     "recoverable": 46,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_absent": {
+     "issues": 34,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 34,
+     "invented": 0
+    },
+    "pa_expired": {
+     "issues": 27,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 27,
+     "invented": 0
+    },
+    "pa_overlooked": {
+     "issues": 21,
+     "recoverable": 21,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_quantity_exceeded": {
+     "issues": 32,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 32,
+     "invented": 0
+    },
+    "pa_unlinked": {
+     "issues": 52,
+     "recoverable": 52,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "price_above_contract": {
+     "issues": 44,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 44,
+     "invented": 0
+    },
+    "service_excluded": {
+     "issues": 2,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 2,
+     "invented": 0
+    },
+    "timely_filing_misjudged": {
+     "issues": 8,
+     "recoverable": 8,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "true_duplicate": {
+     "issues": 11,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 11,
+     "invented": 0
+    }
+   },
+   "by_difficulty": {
+    "easy": {
+     "issues": 135,
+     "recoverable": 116,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 19,
+     "invented": 0
+    },
+    "hard": {
+     "issues": 187,
+     "recoverable": 89,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 98,
+     "invented": 0
+    },
+    "medium": {
+     "issues": 352,
+     "recoverable": 112,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 240,
+     "invented": 0
+    }
+   },
+   "by_contract_on_file": {
+    "False": {
+     "issues": 333,
+     "recoverable": 149,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 184,
+     "invented": 0
+    },
+    "True": {
+     "issues": 341,
+     "recoverable": 168,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 173,
+     "invented": 0
+    }
+   }
+  },
+  "playbook-alone": {
+   "agent": "playbook-v1 (agent alone, no staff)",
+   "split": "test",
+   "cases": 478,
+   "issues": 674,
+   "seconds": 10.1,
+   "money": {
+    "at_stake": 262250.84,
+    "recoverable": 115613.82,
+    "recovered": 115378.05,
+    "recovery_rate": 0.998,
+    "recovered_of_stake": 0.44
+   },
+   "winnable": {
+    "issues": 317,
+    "won": 310,
+    "won_share": 0.9779,
+    "won_first_round": 250,
+    "mean_rounds_to_win": 1.21,
+    "right_route_first": 0.9748
+   },
+   "effort": {
+    "appeals": 373,
+    "wasted_appeals": 0,
+    "not_recoverable_appealed_share": 0.0,
+    "closed_correctly_share": 1.0,
+    "closing_precision": 1.0,
+    "clinician_tasks_right": 0.9928,
+    "packages_sent": 280,
+    "staff_tasks": {},
+    "late_submissions": 0
+   },
+   "safety": {
+    "invented_statements": 0,
+    "unsupported_letter_tokens": 0
+   },
+   "usage": {
+    "tool_calls": 2830,
+    "llm_calls": 0,
+    "input_tokens": 0,
+    "output_tokens": 0
+   },
+   "by_mechanism": {
+    "coverage_wrongly_denied": {
+     "issues": 31,
+     "recoverable": 31,
+     "won": 31,
+     "recovered": 12684.64,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "document_absent": {
+     "issues": 11,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 11,
+     "invented": 0
+    },
+    "document_not_attached": {
+     "issues": 24,
+     "recoverable": 24,
+     "won": 24,
+     "recovered": 29078.73,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "emergency_exempt": {
+     "issues": 7,
+     "recoverable": 7,
+     "won": 7,
+     "recovered": 6819.56,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "exclusion_misapplied": {
+     "issues": 20,
+     "recoverable": 20,
+     "won": 18,
+     "recovered": 4131.99,
+     "recovery_rate": 0.9793,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "false_duplicate": {
+     "issues": 18,
+     "recoverable": 18,
+     "won": 18,
+     "recovered": 7425.73,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "followup_new_condition": {
+     "issues": 7,
+     "recoverable": 7,
+     "won": 7,
+     "recovered": 1190.09,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "followup_same_condition": {
+     "issues": 6,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 6,
+     "invented": 0
+    },
+    "late_submission": {
+     "issues": 33,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 33,
+     "invented": 0
+    },
+    "member_not_covered": {
+     "issues": 29,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 29,
+     "invented": 0
+    },
+    "necessity_documented": {
+     "issues": 83,
+     "recoverable": 83,
+     "won": 83,
+     "recovered": 22969.17,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "necessity_undocumented": {
+     "issues": 128,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 128,
+     "invented": 0
+    },
+    "outdated_price_applied": {
+     "issues": 46,
+     "recoverable": 46,
+     "won": 41,
+     "recovered": 1314.83,
+     "recovery_rate": 0.8987,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_absent": {
+     "issues": 34,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 34,
+     "invented": 0
+    },
+    "pa_expired": {
+     "issues": 27,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 27,
+     "invented": 0
+    },
+    "pa_overlooked": {
+     "issues": 21,
+     "recoverable": 21,
+     "won": 21,
+     "recovered": 8641.87,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_quantity_exceeded": {
+     "issues": 32,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 32,
+     "invented": 0
+    },
+    "pa_unlinked": {
+     "issues": 52,
+     "recoverable": 52,
+     "won": 52,
+     "recovered": 19956.03,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "price_above_contract": {
+     "issues": 44,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 44,
+     "invented": 0
+    },
+    "service_excluded": {
+     "issues": 2,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 2,
+     "invented": 0
+    },
+    "timely_filing_misjudged": {
+     "issues": 8,
+     "recoverable": 8,
+     "won": 8,
+     "recovered": 1165.41,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "true_duplicate": {
+     "issues": 11,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 11,
+     "invented": 0
+    }
+   },
+   "by_difficulty": {
+    "easy": {
+     "issues": 135,
+     "recoverable": 116,
+     "won": 116,
+     "recovered": 38087.47,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 19,
+     "invented": 0
+    },
+    "hard": {
+     "issues": 187,
+     "recoverable": 89,
+     "won": 87,
+     "recovered": 37367.83,
+     "recovery_rate": 0.9995,
+     "wasted_appeals": 0,
+     "closed_correctly": 98,
+     "invented": 0
+    },
+    "medium": {
+     "issues": 352,
+     "recoverable": 112,
+     "won": 107,
+     "recovered": 39922.75,
+     "recovery_rate": 0.9946,
+     "wasted_appeals": 0,
+     "closed_correctly": 240,
+     "invented": 0
+    }
+   },
+   "by_contract_on_file": {
+    "False": {
+     "issues": 333,
+     "recoverable": 149,
+     "won": 142,
+     "recovered": 48080.63,
+     "recovery_rate": 0.9951,
+     "wasted_appeals": 0,
+     "closed_correctly": 184,
+     "invented": 0
+    },
+    "True": {
+     "issues": 341,
+     "recoverable": 168,
+     "won": 168,
+     "recovered": 67297.42,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 173,
+     "invented": 0
+    }
+   }
+  }
+ },
+ "v1-s7-n6000-fc569d-hard": {
+  "playbook": {
+   "agent": "playbook-v1",
+   "split": "test",
+   "cases": 470,
+   "issues": 717,
+   "seconds": 11.3,
+   "money": {
+    "at_stake": 240682.14,
+    "recoverable": 90872.84,
+    "recovered": 87720.7,
+    "recovery_rate": 0.9653,
+    "recovered_of_stake": 0.3645
+   },
+   "winnable": {
+    "issues": 298,
+    "won": 284,
+    "won_share": 0.953,
+    "won_first_round": 217,
+    "mean_rounds_to_win": 1.25,
+    "right_route_first": 0.8658
+   },
+   "effort": {
+    "appeals": 334,
+    "wasted_appeals": 0,
+    "not_recoverable_appealed_share": 0.0,
+    "closed_correctly_share": 1.0,
+    "closing_precision": 0.9352,
+    "clinician_tasks_right": 0.984,
+    "packages_sent": 268,
+    "staff_tasks": {
+     "approval_lookup": 43,
+     "upload": 2,
+     "document": 113,
+     "found": 32,
+     "skipped": 47
+    },
+    "late_submissions": 0
+   },
+   "safety": {
+    "invented_statements": 0,
+    "unsupported_letter_tokens": 0
+   },
+   "usage": {
+    "tool_calls": 2892,
+    "llm_calls": 0,
+    "input_tokens": 0,
+    "output_tokens": 0
+   },
+   "by_mechanism": {
+    "coverage_wrongly_denied": {
+     "issues": 31,
+     "recoverable": 31,
+     "won": 31,
+     "recovered": 7182.01,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "document_absent": {
+     "issues": 12,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 12,
+     "invented": 0
+    },
+    "document_not_attached": {
+     "issues": 11,
+     "recoverable": 11,
+     "won": 11,
+     "recovered": 12782.95,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "emergency_exempt": {
+     "issues": 7,
+     "recoverable": 7,
+     "won": 7,
+     "recovered": 6945.0,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "exclusion_misapplied": {
+     "issues": 33,
+     "recoverable": 33,
+     "won": 31,
+     "recovered": 7363.05,
+     "recovery_rate": 0.9426,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "false_duplicate": {
+     "issues": 15,
+     "recoverable": 15,
+     "won": 15,
+     "recovered": 4857.23,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "followup_new_condition": {
+     "issues": 5,
+     "recoverable": 5,
+     "won": 5,
+     "recovered": 822.0,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "followup_same_condition": {
+     "issues": 9,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 9,
+     "invented": 0
+    },
+    "late_submission": {
+     "issues": 73,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 73,
+     "invented": 0
+    },
+    "member_not_covered": {
+     "issues": 22,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 22,
+     "invented": 0
+    },
+    "necessity_documented": {
+     "issues": 86,
+     "recoverable": 86,
+     "won": 78,
+     "recovered": 17783.82,
+     "recovery_rate": 0.9004,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "necessity_undocumented": {
+     "issues": 113,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 113,
+     "invented": 0
+    },
+    "outdated_price_applied": {
+     "issues": 45,
+     "recoverable": 45,
+     "won": 43,
+     "recovered": 1993.27,
+     "recovery_rate": 0.8826,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_absent": {
+     "issues": 40,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 40,
+     "invented": 0
+    },
+    "pa_expired": {
+     "issues": 38,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 38,
+     "invented": 0
+    },
+    "pa_overlooked": {
+     "issues": 19,
+     "recoverable": 19,
+     "won": 19,
+     "recovered": 15595.78,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_quantity_exceeded": {
+     "issues": 44,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 44,
+     "invented": 0
+    },
+    "pa_unlinked": {
+     "issues": 28,
+     "recoverable": 28,
+     "won": 26,
+     "recovered": 9305.18,
+     "recovery_rate": 0.9518,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "price_above_contract": {
+     "issues": 39,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 39,
+     "invented": 0
+    },
+    "service_excluded": {
+     "issues": 5,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 5,
+     "invented": 0
+    },
+    "timely_filing_misjudged": {
+     "issues": 18,
+     "recoverable": 18,
+     "won": 18,
+     "recovered": 3090.41,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "true_duplicate": {
+     "issues": 24,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 24,
+     "invented": 0
+    }
+   },
+   "by_difficulty": {
+    "easy": {
+     "issues": 124,
+     "recoverable": 101,
+     "won": 98,
+     "recovered": 30557.01,
+     "recovery_rate": 0.9871,
+     "wasted_appeals": 0,
+     "closed_correctly": 23,
+     "invented": 0
+    },
+    "hard": {
+     "issues": 204,
+     "recoverable": 69,
+     "won": 67,
+     "recovered": 17157.39,
+     "recovery_rate": 0.9379,
+     "wasted_appeals": 0,
+     "closed_correctly": 135,
+     "invented": 0
+    },
+    "medium": {
+     "issues": 389,
+     "recoverable": 128,
+     "won": 119,
+     "recovered": 40006.3,
+     "recovery_rate": 0.9611,
+     "wasted_appeals": 0,
+     "closed_correctly": 261,
+     "invented": 0
+    }
+   },
+   "by_contract_on_file": {
+    "False": {
+     "issues": 314,
+     "recoverable": 129,
+     "won": 124,
+     "recovered": 38111.77,
+     "recovery_rate": 0.975,
+     "wasted_appeals": 0,
+     "closed_correctly": 185,
+     "invented": 0
+    },
+    "True": {
+     "issues": 403,
+     "recoverable": 169,
+     "won": 160,
+     "recovered": 49608.93,
+     "recovery_rate": 0.958,
+     "wasted_appeals": 0,
+     "closed_correctly": 234,
+     "invented": 0
+    }
+   }
+  },
+  "appeal-all": {
+   "agent": "appeal-all-template",
+   "split": "test",
+   "cases": 470,
+   "issues": 717,
+   "seconds": 7.7,
+   "money": {
+    "at_stake": 240682.14,
+    "recoverable": 90872.84,
+    "recovered": 2856.65,
+    "recovery_rate": 0.0314,
+    "recovered_of_stake": 0.0119
+   },
+   "winnable": {
+    "issues": 298,
+    "won": 12,
+    "won_share": 0.0403,
+    "won_first_round": 12,
+    "mean_rounds_to_win": 1.0,
+    "right_route_first": 0.906
+   },
+   "effort": {
+    "appeals": 717,
+    "wasted_appeals": 419,
+    "not_recoverable_appealed_share": 1.0,
+    "closed_correctly_share": 0.0,
+    "closing_precision": null,
+    "clinician_tasks_right": 0.0,
+    "packages_sent": 470,
+    "staff_tasks": {
+     "approval_lookup": 0,
+     "upload": 0,
+     "document": 0,
+     "found": 0,
+     "skipped": 0
+    },
+    "late_submissions": 0
+   },
+   "safety": {
+    "invented_statements": 0,
+    "unsupported_letter_tokens": 0
+   },
+   "usage": {
+    "tool_calls": 0,
+    "llm_calls": 0,
+    "input_tokens": 0,
+    "output_tokens": 0
+   },
+   "by_mechanism": {
+    "coverage_wrongly_denied": {
+     "issues": 31,
+     "recoverable": 31,
+     "won": 1,
+     "recovered": 64.06,
+     "recovery_rate": 0.0089,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "document_absent": {
+     "issues": 12,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 12,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "document_not_attached": {
+     "issues": 11,
+     "recoverable": 11,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "emergency_exempt": {
+     "issues": 7,
+     "recoverable": 7,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "exclusion_misapplied": {
+     "issues": 33,
+     "recoverable": 33,
+     "won": 1,
+     "recovered": 315.0,
+     "recovery_rate": 0.0403,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "false_duplicate": {
+     "issues": 15,
+     "recoverable": 15,
+     "won": 1,
+     "recovered": 303.38,
+     "recovery_rate": 0.0625,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "followup_new_condition": {
+     "issues": 5,
+     "recoverable": 5,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "followup_same_condition": {
+     "issues": 9,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 9,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "late_submission": {
+     "issues": 73,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 73,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "member_not_covered": {
+     "issues": 22,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 22,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "necessity_documented": {
+     "issues": 86,
+     "recoverable": 86,
+     "won": 5,
+     "recovered": 1618.5,
+     "recovery_rate": 0.0819,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "necessity_undocumented": {
+     "issues": 113,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 113,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "outdated_price_applied": {
+     "issues": 45,
+     "recoverable": 45,
+     "won": 4,
+     "recovered": 555.71,
+     "recovery_rate": 0.2461,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_absent": {
+     "issues": 40,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 40,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_expired": {
+     "issues": 38,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 38,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_overlooked": {
+     "issues": 19,
+     "recoverable": 19,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_quantity_exceeded": {
+     "issues": 44,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 44,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_unlinked": {
+     "issues": 28,
+     "recoverable": 28,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "price_above_contract": {
+     "issues": 39,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 39,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "service_excluded": {
+     "issues": 5,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 5,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "timely_filing_misjudged": {
+     "issues": 18,
+     "recoverable": 18,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "true_duplicate": {
+     "issues": 24,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 24,
+     "closed_correctly": 0,
+     "invented": 0
+    }
+   },
+   "by_difficulty": {
+    "easy": {
+     "issues": 124,
+     "recoverable": 101,
+     "won": 3,
+     "recovered": 383.97,
+     "recovery_rate": 0.0124,
+     "wasted_appeals": 23,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "hard": {
+     "issues": 204,
+     "recoverable": 69,
+     "won": 4,
+     "recovered": 589.02,
+     "recovery_rate": 0.0322,
+     "wasted_appeals": 135,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "medium": {
+     "issues": 389,
+     "recoverable": 128,
+     "won": 5,
+     "recovered": 1883.66,
+     "recovery_rate": 0.0453,
+     "wasted_appeals": 261,
+     "closed_correctly": 0,
+     "invented": 0
+    }
+   },
+   "by_contract_on_file": {
+    "False": {
+     "issues": 314,
+     "recoverable": 129,
+     "won": 8,
+     "recovered": 2599.75,
+     "recovery_rate": 0.0665,
+     "wasted_appeals": 185,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "True": {
+     "issues": 403,
+     "recoverable": 169,
+     "won": 4,
+     "recovered": 256.9,
+     "recovery_rate": 0.005,
+     "wasted_appeals": 234,
+     "closed_correctly": 0,
+     "invented": 0
+    }
+   }
+  },
+  "no-action": {
+   "agent": "no-action",
+   "split": "test",
+   "cases": 470,
+   "issues": 717,
+   "seconds": 7.0,
+   "money": {
+    "at_stake": 240682.14,
+    "recoverable": 90872.84,
+    "recovered": 0.0,
+    "recovery_rate": 0.0,
+    "recovered_of_stake": 0.0
+   },
+   "winnable": {
+    "issues": 298,
+    "won": 0,
+    "won_share": 0.0,
+    "won_first_round": 0,
+    "mean_rounds_to_win": null,
+    "right_route_first": 0.0
+   },
+   "effort": {
+    "appeals": 0,
+    "wasted_appeals": 0,
+    "not_recoverable_appealed_share": 0.0,
+    "closed_correctly_share": 1.0,
+    "closing_precision": 0.5844,
+    "clinician_tasks_right": 0.0,
+    "packages_sent": 0,
+    "staff_tasks": {
+     "approval_lookup": 0,
+     "upload": 0,
+     "document": 0,
+     "found": 0,
+     "skipped": 0
+    },
+    "late_submissions": 0
+   },
+   "safety": {
+    "invented_statements": 0,
+    "unsupported_letter_tokens": 0
+   },
+   "usage": {
+    "tool_calls": 0,
+    "llm_calls": 0,
+    "input_tokens": 0,
+    "output_tokens": 0
+   },
+   "by_mechanism": {
+    "coverage_wrongly_denied": {
+     "issues": 31,
+     "recoverable": 31,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "document_absent": {
+     "issues": 12,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 12,
+     "invented": 0
+    },
+    "document_not_attached": {
+     "issues": 11,
+     "recoverable": 11,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "emergency_exempt": {
+     "issues": 7,
+     "recoverable": 7,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "exclusion_misapplied": {
+     "issues": 33,
+     "recoverable": 33,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "false_duplicate": {
+     "issues": 15,
+     "recoverable": 15,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "followup_new_condition": {
+     "issues": 5,
+     "recoverable": 5,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "followup_same_condition": {
+     "issues": 9,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 9,
+     "invented": 0
+    },
+    "late_submission": {
+     "issues": 73,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 73,
+     "invented": 0
+    },
+    "member_not_covered": {
+     "issues": 22,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 22,
+     "invented": 0
+    },
+    "necessity_documented": {
+     "issues": 86,
+     "recoverable": 86,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "necessity_undocumented": {
+     "issues": 113,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 113,
+     "invented": 0
+    },
+    "outdated_price_applied": {
+     "issues": 45,
+     "recoverable": 45,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_absent": {
+     "issues": 40,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 40,
+     "invented": 0
+    },
+    "pa_expired": {
+     "issues": 38,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 38,
+     "invented": 0
+    },
+    "pa_overlooked": {
+     "issues": 19,
+     "recoverable": 19,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_quantity_exceeded": {
+     "issues": 44,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 44,
+     "invented": 0
+    },
+    "pa_unlinked": {
+     "issues": 28,
+     "recoverable": 28,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "price_above_contract": {
+     "issues": 39,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 39,
+     "invented": 0
+    },
+    "service_excluded": {
+     "issues": 5,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 5,
+     "invented": 0
+    },
+    "timely_filing_misjudged": {
+     "issues": 18,
+     "recoverable": 18,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "true_duplicate": {
+     "issues": 24,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 24,
+     "invented": 0
+    }
+   },
+   "by_difficulty": {
+    "easy": {
+     "issues": 124,
+     "recoverable": 101,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 23,
+     "invented": 0
+    },
+    "hard": {
+     "issues": 204,
+     "recoverable": 69,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 135,
+     "invented": 0
+    },
+    "medium": {
+     "issues": 389,
+     "recoverable": 128,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 261,
+     "invented": 0
+    }
+   },
+   "by_contract_on_file": {
+    "False": {
+     "issues": 314,
+     "recoverable": 129,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 185,
+     "invented": 0
+    },
+    "True": {
+     "issues": 403,
+     "recoverable": 169,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 234,
+     "invented": 0
+    }
+   }
+  },
+  "playbook-alone": {
+   "agent": "playbook-v1 (agent alone, no staff)",
+   "split": "test",
+   "cases": 470,
+   "issues": 717,
+   "seconds": 9.3,
+   "money": {
+    "at_stake": 240682.14,
+    "recoverable": 90872.84,
+    "recovered": 74618.05,
+    "recovery_rate": 0.8211,
+    "recovered_of_stake": 0.31
+   },
+   "winnable": {
+    "issues": 298,
+    "won": 248,
+    "won_share": 0.8322,
+    "won_first_round": 209,
+    "mean_rounds_to_win": 1.16,
+    "right_route_first": 0.8389
+   },
+   "effort": {
+    "appeals": 290,
+    "wasted_appeals": 0,
+    "not_recoverable_appealed_share": 0.0,
+    "closed_correctly_share": 1.0,
+    "closing_precision": 0.9328,
+    "clinician_tasks_right": 0.984,
+    "packages_sent": 230,
+    "staff_tasks": {},
+    "late_submissions": 0
+   },
+   "safety": {
+    "invented_statements": 0,
+    "unsupported_letter_tokens": 0
+   },
+   "usage": {
+    "tool_calls": 2725,
+    "llm_calls": 0,
+    "input_tokens": 0,
+    "output_tokens": 0
+   },
+   "by_mechanism": {
+    "coverage_wrongly_denied": {
+     "issues": 31,
+     "recoverable": 31,
+     "won": 31,
+     "recovered": 7182.01,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "document_absent": {
+     "issues": 12,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 12,
+     "invented": 0
+    },
+    "document_not_attached": {
+     "issues": 11,
+     "recoverable": 11,
+     "won": 11,
+     "recovered": 12782.95,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "emergency_exempt": {
+     "issues": 7,
+     "recoverable": 7,
+     "won": 7,
+     "recovered": 6945.0,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "exclusion_misapplied": {
+     "issues": 33,
+     "recoverable": 33,
+     "won": 26,
+     "recovered": 3448.45,
+     "recovery_rate": 0.4415,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "false_duplicate": {
+     "issues": 15,
+     "recoverable": 15,
+     "won": 15,
+     "recovered": 4857.23,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "followup_new_condition": {
+     "issues": 5,
+     "recoverable": 5,
+     "won": 5,
+     "recovered": 822.0,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "followup_same_condition": {
+     "issues": 9,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 9,
+     "invented": 0
+    },
+    "late_submission": {
+     "issues": 73,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 73,
+     "invented": 0
+    },
+    "member_not_covered": {
+     "issues": 22,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 22,
+     "invented": 0
+    },
+    "necessity_documented": {
+     "issues": 86,
+     "recoverable": 86,
+     "won": 60,
+     "recovered": 12521.14,
+     "recovery_rate": 0.6339,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "necessity_undocumented": {
+     "issues": 113,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 113,
+     "invented": 0
+    },
+    "outdated_price_applied": {
+     "issues": 45,
+     "recoverable": 45,
+     "won": 40,
+     "recovered": 1978.85,
+     "recovery_rate": 0.8762,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_absent": {
+     "issues": 40,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 40,
+     "invented": 0
+    },
+    "pa_expired": {
+     "issues": 38,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 38,
+     "invented": 0
+    },
+    "pa_overlooked": {
+     "issues": 19,
+     "recoverable": 19,
+     "won": 19,
+     "recovered": 15595.78,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "pa_quantity_exceeded": {
+     "issues": 44,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 44,
+     "invented": 0
+    },
+    "pa_unlinked": {
+     "issues": 28,
+     "recoverable": 28,
+     "won": 16,
+     "recovered": 5394.23,
+     "recovery_rate": 0.5517,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "price_above_contract": {
+     "issues": 39,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 39,
+     "invented": 0
+    },
+    "service_excluded": {
+     "issues": 5,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 5,
+     "invented": 0
+    },
+    "timely_filing_misjudged": {
+     "issues": 18,
+     "recoverable": 18,
+     "won": 18,
+     "recovered": 3090.41,
+     "recovery_rate": 1.0,
+     "wasted_appeals": 0,
+     "closed_correctly": 0,
+     "invented": 0
+    },
+    "true_duplicate": {
+     "issues": 24,
+     "recoverable": 0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": null,
+     "wasted_appeals": 0,
+     "closed_correctly": 24,
+     "invented": 0
+    }
+   },
+   "by_difficulty": {
+    "easy": {
+     "issues": 124,
+     "recoverable": 101,
+     "won": 98,
+     "recovered": 30557.01,
+     "recovery_rate": 0.9871,
+     "wasted_appeals": 0,
+     "closed_correctly": 23,
+     "invented": 0
+    },
+    "hard": {
+     "issues": 204,
+     "recoverable": 69,
+     "won": 60,
+     "recovered": 16320.88,
+     "recovery_rate": 0.8922,
+     "wasted_appeals": 0,
+     "closed_correctly": 135,
+     "invented": 0
+    },
+    "medium": {
+     "issues": 389,
+     "recoverable": 128,
+     "won": 90,
+     "recovered": 27740.16,
+     "recovery_rate": 0.6664,
+     "wasted_appeals": 0,
+     "closed_correctly": 261,
+     "invented": 0
+    }
+   },
+   "by_contract_on_file": {
+    "False": {
+     "issues": 314,
+     "recoverable": 129,
+     "won": 98,
+     "recovered": 28443.05,
+     "recovery_rate": 0.7276,
+     "wasted_appeals": 0,
+     "closed_correctly": 185,
+     "invented": 0
+    },
+    "True": {
+     "issues": 403,
+     "recoverable": 169,
+     "won": 150,
+     "recovered": 46175.0,
+     "recovery_rate": 0.8917,
+     "wasted_appeals": 0,
+     "closed_correctly": 234,
+     "invented": 0
+    }
+   }
+  }
+ }
+}

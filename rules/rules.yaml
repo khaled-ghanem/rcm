@@ -1,8 +1,16 @@
 # Rules read only pre-submission columns. A rule with action "hard" must carry measured precision >= 0.98
-# on the validation split and support >= 200 lines; otherwise it must be "soft".
+# on the validation split and support >= 200 lines; otherwise it must be "soft". "info" is shown with the line but never
+# changes its light: use it for a check whose measured lift is about 1 or below.
+# This file SEEDS each tenant's rules in the database (rcm/rules/store.py): a new tenant gets every rule here,
+# active when enabled and paused otherwise; a rule added later reaches existing tenants as a draft. `pack` is
+# national | payer | learned | custom, `source` says where the rule comes from. Changes per tenant go through the
+# admin API (draft -> measured -> approved -> active), not through this file.
 rules:
   - id: AD-DUP-SERVICE-IN-REQUEST
+    pack: national
+    source: "General check: one request"
     title: Same service listed more than once in one request
+    title_ar: الخدمة مكررة أكثر من مرة في الطلب الواحد
     family: AD
     action: soft
     message: This service appears more than once in the request. Check that the repetition is intended.
@@ -11,9 +19,16 @@ rules:
       all:
         - {field: dup_service_in_request, op: is_true}
   - id: SE-NO-CLINICAL-DOCUMENTATION
+    pack: custom
+    source: "Hand-written; disabled after measurement on 2026-10-22"
     title: Screening lab without any documented diagnosis or complaint
+    title_ar: تحليل فحص بدون أي تشخيص أو شكوى موثقة
     family: SE
     action: soft
+    # Disabled: on valid it fires on 12.4% of lines at precision 0.34 (lift 1.34). The model already alerts the risky part
+    # (precision 0.79); the 31,757 lines it would add are cut 23% of the time, below the base rate. Most of its cut lines
+    # carry MN-1-1, not an SE code. Review its conditions before enabling.
+    enabled: false
     message: No diagnosis or complaint is documented for this lab test. Document the clinical indication.
     message_ar: لا يوجد تشخيص أو شكوى موثقة لهذا التحليل. وثّق المبرر الطبي.
     when:
@@ -21,11 +36,14 @@ rules:
         - {field: has_icd, op: is_false}
         - {field: has_text, op: is_false}
         - {field: clinical_defect, op: is_false}
-        - {field: service_category, op: eq, value: Investigations}
+        - {field: service_category, op: eq, value: INVESTIGATIONS}  # clean_claims upper-cases the category
 
   # ---- Group 1: errors a person can fix before sending (file checks, see rcm/data/file_checks.py) ----
   - id: AD-MISSING-FIELD
+    pack: national
+    source: "General data check"
     title: A required field is empty or unreadable
+    title_ar: حقل مطلوب فارغ أو غير مقروء
     family: AD
     action: soft
     message: A required field (payer, service code, service category, quantity, amount or date) is empty or unreadable. Fix it before sending.
@@ -34,7 +52,10 @@ rules:
       all:
         - {field: chk_missing_field, op: is_true}
   - id: BE-INVALID-QUANTITY
+    pack: national
+    source: "General data check"
     title: Quantity is zero or negative
+    title_ar: الكمية صفر أو سالبة
     family: BE
     action: soft
     message: The quantity is zero or negative. Check the quantity before sending.
@@ -43,7 +64,10 @@ rules:
       all:
         - {field: chk_bad_quantity, op: is_true}
   - id: BE-INVALID-AMOUNT
+    pack: national
+    source: "General data check"
     title: Amount is negative
+    title_ar: المبلغ سالب
     family: BE
     action: soft
     message: The amount is negative. Check the price before sending.
@@ -52,7 +76,10 @@ rules:
       all:
         - {field: chk_bad_amount, op: is_true}
   - id: AD-DATE-INCONSISTENT
+    pack: national
+    source: "General data check"
     title: Service date before the visit, or in the future
+    title_ar: تاريخ الخدمة قبل الزيارة أو في المستقبل
     family: AD
     action: soft
     message: The service date is before the visit date or in the future. Check the dates before sending.
@@ -61,9 +88,12 @@ rules:
       all:
         - {field: chk_date_inconsistent, op: is_true}
   - id: AD-ICD-FORMAT-INVALID
+    pack: national
+    source: "ICD-10-AM code format"
     title: A diagnosis code is not in a valid ICD-10 format
+    title_ar: رمز التشخيص ليس بصيغة ICD-10 صحيحة
     family: AD
-    action: soft
+    action: info  # measured lift 0.71 on exported data: lines with this defect are cut LESS often than average, so it must not turn a line yellow
     message: A diagnosis code is not in a valid ICD-10 format. Check the code before sending.
     message_ar: رمز تشخيص ليس بصيغة ICD-10 صحيحة. راجع الرمز قبل الإرسال.
     when:
@@ -73,17 +103,23 @@ rules:
   # ---- Group 1: repeats found inside the uploaded file (patient id column if present, else a pseudo key).
   # Rules whose precision has not been measured on real data stay soft; ml/mine_rules.py reports it. ----
   - id: AD-REPEAT-SAME-DAY
+    pack: national
+    source: "General check: repeats within one file"
     title: Same service for the same member earlier on the same date, in another request
+    title_ar: نفس الخدمة لنفس المؤمَّن عليه في وقت سابق من اليوم نفسه، في طلب آخر
     family: AD
     chi_code: AD-2-4
-    action: soft
+    action: info  # measured lift 1.06 with the approximate key: no better than chance until a real PatientID column exists
     message: The same service appears for the same member on the same date in another request of this file. The payer may reject it as a duplicate.
     message_ar: نفس الخدمة تظهر لنفس المريض في نفس التاريخ ضمن طلب آخر في هذا الملف. قد ترفضها شركة التأمين كتكرار.
     when:
       all:
         - {field: rep_same_service_same_day, op: gte, value: 1}
   - id: CV-REPEAT-14D
+    pack: national
+    source: "General check: repeats within one file"
     title: Same service for the same member within 14 days
+    title_ar: نفس الخدمة لنفس المؤمَّن عليه خلال 14 يومًا
     family: CV
     chi_code: CV-3-2
     action: soft
@@ -95,7 +131,10 @@ rules:
         - {field: rep_same_service_prior_14d, op: gte, value: 1}
         - {field: rep_same_service_same_day, op: lt, value: 1}
   - id: MN-PALLIATIVE-CARE
+    pack: custom
+    source: "Hand-written"
     title: Palliative care diagnosis (Z51.5) documented
+    title_ar: تشخيص رعاية تلطيفية (Z51.5) موثق
     family: MN
     chi_code: MN-1-2
     action: soft
@@ -104,3 +143,33 @@ rules:
     when:
       all:
         - {field: icd_text, op: contains, value: "Z51.5"}
+
+  # ---- National pack (phase 3): official deterministic checks (`validation: true` may be approved without a
+  # measurement; they stay soft or info, since a hard rule needs a measured precision). ----
+  - id: AD-PA-NOT-REQUIRED
+    pack: national
+    source: "CHI prior-authorization categories and the payer's threshold in the knowledge base"
+    validation: true
+    title: The request may not need prior authorization
+    title_ar: قد لا يحتاج الطلب إلى موافقة مسبقة
+    family: AD
+    chi_code: AD-3-1
+    action: info
+    message: No service in this request is in a national prior-authorization category and its total is under the payer's threshold. Check whether it can be given without an approval.
+    message_ar: لا توجد في هذا الطلب خدمة ضمن فئات الموافقة المسبقة الوطنية، وإجماليه أقل من حد شركة التأمين. تحقق إن كان يمكن تقديمه دون موافقة.
+    when:
+      all:
+        - {field: pa_not_required, op: is_true}
+  - id: AD-SBS-NOT-ACTIVE
+    pack: national
+    source: "CHI SBS V3, mandatory for services from 2026-01-01 (docs/codes.md)"
+    validation: true
+    title: Service code is not an active SBS V3 code
+    title_ar: رمز الخدمة ليس رمز SBS فعالًا في الإصدار الثالث
+    family: AD
+    action: soft
+    message: The service code is not an active SBS V3 code on this date, and NPHIES rejects it. Use an active code.
+    message_ar: رمز الخدمة ليس رمز SBS فعالًا في الإصدار الثالث في هذا التاريخ، وترفضه منصة نفيس. استخدم رمزًا فعالًا.
+    when:
+      all:
+        - {field: chk_sbs_not_active, op: is_true}

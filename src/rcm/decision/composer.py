@@ -51,11 +51,14 @@ def compose(
     fired rule or an implausible value still sets its light, since neither needs the model.
     A line whose p_cut is within BORDERLINE_MARGIN of its model's threshold is marked borderline: the
     light itself is unchanged, the flag only tells the reader that a small change could flip it.
+    "Rule" above means a soft or hard rule; an info rule only appears in `rules_fired`.
     """
     by_id = ruleset.by_id()
     hard_ids = [i for i, r in by_id.items() if r.action == ACTION_HARD and i in fired.columns]
     any_hard = fired[hard_ids].any(axis=1) if hard_ids else pd.Series(False, index=predictions.index)
-    any_rule = fired.any(axis=1) if fired.shape[1] else pd.Series(False, index=predictions.index)
+    # An "info" rule is listed with the line but never changes its light, its borderline flag or its assessment.
+    light_ids = [i for i in fired.columns if i in by_id and by_id[i].affects_light]
+    any_rule = fired[light_ids].any(axis=1) if light_ids else pd.Series(False, index=predictions.index)
     light = pd.Series(GREEN, index=predictions.index)
     outlier = _flag(checks, "outlier_any", predictions.index)
     novel = _flag(checks, "novel_any", predictions.index)

@@ -1,3 +1,6 @@
+import difflib
+import random
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -6,8 +9,10 @@ from helpers import make_frame
 from rcm.models.calibrate import PROBABILITY_COLUMNS
 from rcm.models.reference import (
     CHECK_COLUMNS,
+    MAX_SUGGESTIONS,
     MIN_KNOWN_COUNT,
     MIN_SERVICE_ROWS,
+    SUGGESTION_CUTOFF,
     ReferenceProfile,
     apply_outlier_penalty,
 )
@@ -82,11 +87,28 @@ def test_empty_frame(reference):
     assert list(out.columns) == list(CHECK_COLUMNS) and len(out) == 0
 
 
+def _with_services(reference, names):
+    profile = ReferenceProfile.loads(reference.dumps())
+    profile.known["service"] = names
+    return profile
+
+
 def test_suggestions_are_close_names_only(reference):
-    reference.known["service"] = ["CREATININE SERUM", "RANDOM BLOOD SUGAR", "COLONOSCOPY"]
-    assert reference.suggest("service", "CREATININE SERRUM") == ["CREATININE SERUM"]
-    assert reference.suggest("service", "XRAY CHEST") == []
-    assert reference.suggest("unknown_field", "A") == []
+    profile = _with_services(reference, ["CREATININE SERUM", "RANDOM BLOOD SUGAR", "COLONOSCOPY"])
+    assert profile.suggest("service", "CREATININE SERRUM") == ["CREATININE SERUM"]
+    assert profile.suggest("service", "XRAY CHEST") == []
+    assert profile.suggest("unknown_field", "A") == []
+
+
+def test_suggestions_match_difflib_over_every_known_name(reference):
+    rng = random.Random(1)
+    names = ["".join(rng.choice("ABCDE (-)") for _ in range(rng.randint(1, 30))) for _ in range(400)]
+    profile = _with_services(reference, names)
+    for word in [*names[:50], *(n[1:] + "X" for n in names[50:150]), "", "Z"]:
+        expected = difflib.get_close_matches(word, names, n=MAX_SUGGESTIONS, cutoff=SUGGESTION_CUTOFF)
+        assert profile.suggest("service", word) == expected
+        profile.suggest("service", word).append("CHANGED")  # a remembered answer is never shared
+        assert profile.suggest("service", word) == expected
 
 
 def test_round_trip_keeps_limits_including_infinite(reference):
@@ -136,8 +158,9 @@ def test_internal_payer_stats_count_only_settled_lines_and_skip_small_payers():
     from rcm.models.reference import internal_payer_stats
 
     frame = pd.concat([
-        _settled("DIRECT ACCOUNT", ["approved"] * 90 + ["rejected"] * 5 + ["partial"] * 5 + ["unknown"] * 40),
-        _settled("CHARITY", ["approved"] * 10),  # too few settled lines for a rate
+        # the outcome values clean_claims really writes
+        _settled("DIRECT ACCOUNT", ["approved_full"] * 90 + ["rejected"] * 5 + ["approved_partial"] * 5 + ["unknown"] * 40),
+        _settled("CHARITY", ["approved_full"] * 10),  # too few settled lines for a rate
         pd.DataFrame({"payer": "BUPA", "payer_type": "commercial", "outcome": ["rejected"] * 100}),
     ])
     stats = internal_payer_stats(frame)

@@ -1,0 +1,504 @@
+{
+ "gold": {
+  "names": 71,
+  "lines": 677830,
+  "top1": 71,
+  "top5": 71,
+  "top1_lines": 677830,
+  "top5_lines": 677830,
+  "confidence": {
+   "medium": {
+    "names": 57,
+    "top1": 57
+   },
+   "low": {
+    "names": 8,
+    "top1": 8
+   },
+   "high": {
+    "names": 6,
+    "top1": 6
+   }
+  },
+  "rerank_top1": 0,
+  "rerank_lines": 0,
+  "rerank_answered": 0,
+  "misses": []
+ },
+ "holdout": {
+  "names": 50,
+  "lines": 113379,
+  "top1": 48,
+  "top5": 49,
+  "top1_lines": 108715,
+  "top5_lines": 110767,
+  "confidence": {
+   "medium": {
+    "names": 34,
+    "top1": 33
+   },
+   "low": {
+    "names": 12,
+    "top1": 11
+   },
+   "high": {
+    "names": 4,
+    "top1": 4
+   }
+  },
+  "rerank_top1": 0,
+  "rerank_lines": 0,
+  "rerank_answered": 0,
+  "misses": [
+   {
+    "name": "REMOVAL OF CALCULUS \u2013 FIRST APPOINTMENT",
+    "confidence": "medium",
+    "ranked": [
+     "97281-00-10",
+     "97115-00-00",
+     "30375-26-00"
+    ],
+    "expected": [
+     "97114-00-00"
+    ]
+   },
+   {
+    "name": "X-RAY CERVICAL SPINE AP & LAT.",
+    "confidence": "low",
+    "ranked": [
+     "58500-00-20",
+     "58100-00-00",
+     "57506-01-11"
+    ],
+    "expected": [
+     "58100-00-00"
+    ]
+   }
+  ]
+ },
+ "test": {
+  "names": 64,
+  "lines": 81253,
+  "top1": 49,
+  "top5": 62,
+  "top1_lines": 61740,
+  "top5_lines": 78703,
+  "confidence": {
+   "medium": {
+    "names": 31,
+    "top1": 24
+   },
+   "low": {
+    "names": 24,
+    "top1": 17
+   },
+   "high": {
+    "names": 9,
+    "top1": 8
+   }
+  },
+  "rerank_top1": 0,
+  "rerank_lines": 0,
+  "rerank_answered": 0,
+  "misses": [
+   {
+    "name": "HIV AG/AB",
+    "confidence": "medium",
+    "ranked": [
+     "73100-23-30",
+     "73100-23-40",
+     "73050-59-90"
+    ],
+    "expected": [
+     "73050-49-40",
+     "73050-49-50",
+     "73050-59-90"
+    ]
+   },
+   {
+    "name": "COMPLETE CHEMO-MECHANICAL PREPARATION OF ROOT CANAL EACH ADDITIONAL CANAL",
+    "confidence": "low",
+    "ranked": [
+     "97415-00-00",
+     "97416-00-00",
+     "97541-04-00"
+    ],
+    "expected": [
+     "97416-00-00"
+    ]
+   },
+   {
+    "name": "ROOT CANAL OBTURATION \u2013 EACH ADDITIONAL CANAL",
+    "confidence": "medium",
+    "ranked": [
+     "97417-00-00",
+     "97418-00-00",
+     "97420-01-00"
+    ],
+    "expected": [
+     "97418-00-00"
+    ]
+   },
+   {
+    "name": "US URINARY TRACT (KUB)",
+    "confidence": "medium",
+    "ranked": [
+     "36546-00-00",
+     "58700-00-00",
+     "55084-00-00"
+    ],
+    "expected": [
+     "55038-00-00"
+    ]
+   },
+   {
+    "name": "SIMPLE EXTRACTION (DECIDIOUS)",
+    "confidence": "medium",
+    "ranked": [
+     "97311-01-00",
+     "90470-01-00",
+     "98002-00-00"
+    ],
+    "expected": [
+     "98002-00-00"
+    ]
+   },
+   {
+    "name": "TOTAL IGE",
+    "confidence": "high",
+    "ranked": [
+     "73100-23-60",
+     "73050-14-20",
+     "73050-14-21"
+    ],
+    "expected": [
+     "73050-14-20"
+    ]
+   },
+   {
+    "name": "PANORAMA (3D) / CONE BEAM VOLUMETRIC TOMOGRAPHY",
+    "confidence": "low",
+    "ranked": [
+     "97083-00-20",
+     "97083-00-40",
+     "97083-00-50"
+    ],
+    "expected": [
+     "97039-00-10",
+     "97039-00-20",
+     "97039-00-30"
+    ]
+   },
+   {
+    "name": "X-RAY ANKLE AP & LAT. & OBL.",
+    "confidence": "medium",
+    "ranked": [
+     "57518-03-11",
+     "57518-03-21",
+     "57518-00-21"
+    ],
+    "expected": [
+     "57518-03-21"
+    ]
+   },
+   {
+    "name": "US. NECK SOFT TISSUE",
+    "confidence": "low",
+    "ranked": [
+     "50402-00-01",
+     "50402-00-02",
+     "90595-00-41"
+    ],
+    "expected": [
+     "55032-00-00"
+    ]
+   },
+   {
+    "name": "REGULAR HEMODIALYSIS W/ STAND.",
+    "confidence": "low",
+    "ranked": [
+     "13100-02-00",
+     "90353-00-00",
+     "13100-05-00"
+    ],
+    "expected": [
+     "83680-00-00"
+    ]
+   },
+   {
+    "name": "X-RAY FOOT AP & LAT. & OBL.",
+    "confidence": "medium",
+    "ranked": [
+     "57518-04-11",
+     "57518-04-21",
+     "57518-00-21"
+    ],
+    "expected": [
+     "57518-04-21"
+    ]
+   },
+   {
+    "name": "REMOVAL OF DENTAL PLAQUE AND/OR STAIN FROM THE SURFACES OF ALL TEETH AND/OR IMPLANTS. THIS ITEM IS I",
+    "confidence": "low",
+    "ranked": [
+     "97114-00-00",
+     "97111-00-00",
+     "97115-00-00"
+    ],
+    "expected": [
+     "97111-00-00"
+    ]
+   },
+   {
+    "name": "FT4",
+    "confidence": "medium",
+    "ranked": [
+     "73000-03-40",
+     "73050-35-20",
+     "73050-35-10"
+    ],
+    "expected": [
+     "73050-35-20"
+    ]
+   },
+   {
+    "name": "EMERGENCY ROOM FEES FOR OBSERVATION (1-3 HOURS)",
+    "confidence": "low",
+    "ranked": [
+     "11003-00-00",
+     "83600-01-85",
+     "83610-00-00"
+    ],
+    "expected": [
+     "83610-00-00",
+     "83610-04-20",
+     "83610-04-30"
+    ]
+   },
+   {
+    "name": "W.H. US. OBSTETRIC + 3D/4D ANAMOLY SCAN",
+    "confidence": "low",
+    "ranked": [
+     "55036-00-00",
+     "55700-00-00",
+     "55030-00-32"
+    ],
+    "expected": [
+     "55700-00-00"
+    ]
+   }
+  ]
+ },
+ "final": {
+  "names": 53,
+  "lines": 39405,
+  "top1": 38,
+  "top5": 48,
+  "top1_lines": 28451,
+  "top5_lines": 35807,
+  "confidence": {
+   "medium": {
+    "names": 36,
+    "top1": 25
+   },
+   "low": {
+    "names": 13,
+    "top1": 10
+   },
+   "none": {
+    "names": 1,
+    "top1": 0
+   },
+   "high": {
+    "names": 3,
+    "top1": 3
+   }
+  },
+  "rerank_top1": 0,
+  "rerank_lines": 0,
+  "rerank_answered": 0,
+  "misses": [
+   {
+    "name": "HBS AG & HCV ABS",
+    "confidence": "medium",
+    "ranked": [
+     "73000-00-80",
+     "73050-48-90",
+     "73050-49-00"
+    ],
+    "expected": [
+     "73050-48-90",
+     "73100-27-60"
+    ]
+   },
+   {
+    "name": "PULPOTOMY (CHILDREN)",
+    "confidence": "low",
+    "ranked": [
+     "97414-01-00",
+     "97414-00-00",
+     "96031-00-00"
+    ],
+    "expected": [
+     "97414-00-00"
+    ]
+   },
+   {
+    "name": "X-RAY HAND AP & LAT. & OBL.",
+    "confidence": "medium",
+    "ranked": [
+     "57506-04-11",
+     "57518-00-21",
+     "57506-04-21"
+    ],
+    "expected": [
+     "57506-04-21"
+    ]
+   },
+   {
+    "name": "NEBULIZER (VENTOLINE/ ATROVENT)",
+    "confidence": "none",
+    "ranked": [],
+    "expected": [
+     "92043-00-00"
+    ]
+   },
+   {
+    "name": "X-RAY FEET AP & LAT. IN STANDING (BILATERAL)",
+    "confidence": "low",
+    "ranked": [
+     "58500-00-20",
+     "57506-01-11",
+     "57506-03-11"
+    ],
+    "expected": [
+     "57518-04-11"
+    ]
+   },
+   {
+    "name": "FREE T4",
+    "confidence": "medium",
+    "ranked": [
+     "73000-03-40",
+     "73050-35-20",
+     "73050-35-10"
+    ],
+    "expected": [
+     "73050-35-20"
+    ]
+   },
+   {
+    "name": "FREE T4 (FT4)",
+    "confidence": "medium",
+    "ranked": [
+     "73000-03-40",
+     "73050-35-20",
+     "73050-35-10"
+    ],
+    "expected": [
+     "73050-35-20"
+    ]
+   },
+   {
+    "name": "HBS AG & HCV AB",
+    "confidence": "medium",
+    "ranked": [
+     "73000-00-80",
+     "73100-27-60",
+     "73100-23-80"
+    ],
+    "expected": [
+     "73050-48-90",
+     "73100-27-60"
+    ]
+   },
+   {
+    "name": "X-RAY WRIST PA. & LAT. & OBLIQUE",
+    "confidence": "medium",
+    "ranked": [
+     "57506-03-11",
+     "57506-03-21",
+     "57518-00-21"
+    ],
+    "expected": [
+     "57506-03-21"
+    ]
+   },
+   {
+    "name": "PTH INTACT",
+    "confidence": "medium",
+    "ranked": [
+     "41566-00-01",
+     "41566-00-02",
+     "73350-07-20"
+    ],
+    "expected": [
+     "73050-26-70"
+    ]
+   },
+   {
+    "name": "DOPPLER. SCROTAL & TESTICULAR",
+    "confidence": "low",
+    "ranked": [
+     "96227-00-00",
+     "96227-01-00",
+     "61401-00-00"
+    ],
+    "expected": [
+     "55048-00-00"
+    ]
+   },
+   {
+    "name": "HCG (HUMAN CHORIONIC GONADOTROPINS)",
+    "confidence": "medium",
+    "ranked": [
+     "73150-01-00",
+     "73050-39-40",
+     "73050-39-50"
+    ],
+    "expected": [
+     "73050-39-30",
+     "73050-39-40",
+     "73050-39-50"
+    ]
+   },
+   {
+    "name": "CT. SPINE (DORSAL REGION)",
+    "confidence": "medium",
+    "ranked": [
+     "56220-00-00",
+     "56221-00-00",
+     "56223-00-00"
+    ],
+    "expected": [
+     "56221-00-00"
+    ]
+   },
+   {
+    "name": "X-RAY ABDOMEN FLAT (KUB)",
+    "confidence": "medium",
+    "ranked": [
+     "58700-00-00",
+     "36546-00-00",
+     "58900-00-90"
+    ],
+    "expected": [
+     "58900-00-10",
+     "58900-00-90"
+    ]
+   },
+   {
+    "name": "ROOT CANAL TREATMENT 3 OR MORE",
+    "confidence": "medium",
+    "ranked": [
+     "97417-00-00",
+     "97415-00-00",
+     "40330-00-00"
+    ],
+    "expected": [
+     "97420-03-00"
+    ]
+   }
+  ]
+ }
+}

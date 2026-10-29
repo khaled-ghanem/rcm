@@ -1,4 +1,9 @@
-"""Runtime settings, read from environment variables prefixed with RCM_ (or from a .env file)."""
+"""Runtime settings, read from environment variables prefixed with RCM_ (or from a .env file).
+
+A few also accept the names AWS and container tooling use (DATABASE_URL, AWS_S3_BUCKET, AWS_REGION, LLM_PROVIDER,
+LOCAL_LLM_BASE_URL); the RCM_ name wins when both are set. AWS credentials are never settings: boto3 reads them from the
+instance role on EC2 (or AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY on a laptop).
+"""
 
 from __future__ import annotations
 
@@ -6,14 +11,14 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import AliasChoices, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_SECRETS = {"change-me", "dev-secret", ""}
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="RCM_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="RCM_", env_file=".env", extra="ignore", populate_by_name=True)
 
     env: Literal["dev", "test", "prod"] = "dev"
     log_level: str = "INFO"
@@ -25,12 +30,70 @@ class Settings(BaseSettings):
     registry_dir: Path = Path("models/registry")
     rules_dir: Path = Path("rules")
     reports_dir: Path = Path("docs/reports")
+    # Labelled lines rules are measured on (the cleaned export the model was trained from; its `valid` months are used).
+    # One history for every tenant until tenants have their own (built from their answered uploads).
+    history_path: Path | None = Path("data/processed/claims_clean.parquet")
 
-    database_url: str = "sqlite:///./rcm.db"
+    database_url: str = Field(default="sqlite:///./rcm.db", validation_alias=AliasChoices("RCM_DATABASE_URL", "DATABASE_URL"))
     redis_url: str = "redis://localhost:6379/0"
 
     jwt_secret: str = "change-me"
+    session_minutes: int = Field(default=720, ge=5)  # how long a web sign-in lasts (12 hours: one shift)
+    # two-step sign-in (rcm.admin.mfa): administrators (Teriaq's owner included) must use an authenticator app, and a
+    # hospital may require it of everyone; off only for local development and tests
+    mfa_required: bool = True
+    mfa_issuer: str = "Teriaq"  # the name the authenticator app shows next to the account
+    # the first admin, made at start when no account has this name (the password only ever comes from the environment)
+    bootstrap_admin_username: str = ""
+    bootstrap_admin_password: str = ""
+    bootstrap_admin_tenant: str = "demo"
+    # demo keys (made by the admin after the introductory meeting) open this synthetic tenant (a sandbox world, never
+    # real data); empty = no demo keys
+    demo_tenant: str = ""
+    demo_invite_days: int = Field(default=7, ge=1, le=60)  # how long a new demo key works unless the admin says otherwise
+    # the public site: the company page and a contact address (the booking page and its service: below)
+    site_linkedin_url: str = ""
+    site_whatsapp: str = ""  # the site's WhatsApp contact, e.g. +201014689818 (only its digits are used); empty = none
+    contact_email: str = ""  # the owner's address: the booking page, the privacy policy and the terms
+    support_email: str = ""  # subscribers who cannot reach the platform write here (/signin); empty = contact_email
+    # booking a meeting + demo (rcm.booking, its own small service): free times from the owner's Google Calendar, the
+    # fee paid with PayPal before the booking exists. booking_fee_usd 0 = free; unset = no fee shown and no payment.
+    booking_fee_usd: float | None = Field(default=None, ge=0)
+    booking_timezone: str = "Africa/Cairo"  # the owner's clock: the hours below are in it
+    booking_hours: str = "sun-thu 10:00-16:00"  # "sun-thu 10:00-16:00; sat 11:00-13:00"
+    booking_slot_minutes: int = Field(default=30, ge=15, le=240)  # the free diagnosis session
+    booking_days_ahead: int = Field(default=21, ge=1, le=90)
+    booking_min_notice_hours: int = Field(default=24, ge=0, le=336)
+    booking_hold_minutes: int = Field(default=15, ge=5, le=60)  # a time is kept for a visitor while they pay
+    booking_database_url: str = ""  # empty = sqlite in <data_dir>/booking/booking.db (its own database, not the app's)
+    google_client_id: str = ""  # an OAuth client of the owner's Google Cloud project (python -m rcm.booking.google_auth)
+    google_client_secret: str = ""
+    google_refresh_token: str = ""  # made once by google_auth; lets the service read free times and add events
+    google_calendar_id: str = "primary"
+    paypal_client_id: str = ""  # a PayPal REST app (developer.paypal.com); the client id is public, the secret is not
+    paypal_client_secret: str = ""
+    paypal_env: Literal["sandbox", "live"] = "sandbox"
+    # paying the fee by card with Paymob (Egypt): the visitor pays on Paymob's page and comes back; Paymob also tells
+    # the server (notification, HMAC-signed). Keys from Paymob's dashboard, Developers (test keys in Test mode)
+    paymob_secret_key: str = ""
+    paymob_public_key: str = ""
+    paymob_integration_id: int | None = None  # the "Card Online" integration (Test or Live, as the keys)
+    paymob_hmac_secret: str = ""
+    paymob_currency: str = "EGP"  # the integration's currency
+    paymob_amount: float | None = Field(default=None, gt=0)  # the fee by card, in paymob_currency; unset = no card
+    paymob_api: str = "https://accept.paymob.com"
+    paymob_checkout: str = "https://eg.checkout.paymob.com/"
+    site_url: str = ""  # the site's public address (Paymob's return and notification); empty = the visitor's page
+    # subscriptions (docs/platform.md): admins of this tenant run Teriaq's owner console; empty = no owner console
+    platform_tenant: str = ""
+    owner_email: str = ""  # gets every subscription reminder; also the renewal contact in them
+    mail_from: str = ""  # a verified Amazon SES sender; empty = reminders are only logged
+    app_url: str = ""  # the platform's address, linked from reminders
+    # hospitals' own models (production@<tenant>) kept loaded at once, ~0.6 GB each; 0 = everyone on the general model
+    tenant_models_max: int = Field(default=2, ge=0, le=20)
     hash_secret: str = "change-me"
+    # Fernet key(s) encrypting clinical text in the claims tables (rcm.db.crypto); required to load real claims in prod
+    data_key: str = ""
     cors_origins: list[str] = Field(default_factory=list)
 
     batch_mode: Literal["inline", "queue"] = "inline"  # inline: API process runs uploads; queue: `make worker` does
@@ -40,6 +103,39 @@ class Settings(BaseSettings):
 
     llm_enabled: bool = False
     llm_base_url: str | None = None
+    gemini_api_key: str = ""  # RCM_GEMINI_API_KEY; empty means advice uses the standard wording only
+    llm_model: str = "gemini-2.5-flash"
+    llm_judge: bool = True  # a second model call checks the advice against the evidence before it is shown
+    translate_names: bool = True  # machine-translate payer, department and service names for the Arabic interface
+    translate_budget_seconds: float = Field(default=90.0, gt=0)
+    advice_per_minute: int = Field(default=30, ge=1)
+    api_key_per_minute: int = Field(default=600, ge=1)  # scoring calls per minute for each hospital-system key
+    member_history_days: int = Field(default=120, ge=0)  # cross-request member history kept (0 = not kept at all)
+    # the language model of every task (rcm/services/llm_engine.py): the local Qwen unless an external one is named
+    llm_provider: Literal["local_qwen", "anthropic", "gemini", "none"] = Field(
+        default="local_qwen", validation_alias=AliasChoices("RCM_LLM_PROVIDER", "LLM_PROVIDER"))
+    llm_gguf_path: str = "models/qwen2.5_7b_instruct_base_gguf/Qwen2.5-7B-Instruct-Q4_K_M.gguf"
+    local_llm_base_url: str = Field(default="", validation_alias=AliasChoices("RCM_LOCAL_LLM_BASE_URL", "LOCAL_LLM_BASE_URL"))
+    llm_n_ctx: int = Field(default=8192, ge=1024)
+    llm_n_gpu_layers: int = Field(default=0, ge=-1)  # -1 = every layer on the GPU (a 7B Q4 needs about 6 GB)
+    llm_threads: int = Field(default=0, ge=0)  # 0 = llama.cpp's choice
+    whisper_model: str = "models/saudi_rcm_whisper_turbo_ct2"  # a faster-whisper (CTranslate2) folder or model name
+    whisper_device: str = "auto"
+    whisper_compute_type: str = "int8"
+    icd_catalog_path: Path = Path("data/reference/icd10am.json.gz")  # built by ml/build_icd10am.py
+    # storage (rcm/storage): with a bucket every file goes to S3 (EC2); without one it stays under data_dir
+    s3_bucket: str = Field(default="", validation_alias=AliasChoices("RCM_S3_BUCKET", "AWS_S3_BUCKET"))
+    s3_prefix: str = ""  # e.g. "prod/" to share a bucket between environments
+    s3_kms_key_id: str = ""  # SSE-KMS key for the bucket objects; empty = SSE-S3 (AES-256)
+    aws_region: str = Field(default="", validation_alias=AliasChoices("RCM_AWS_REGION", "AWS_REGION", "AWS_DEFAULT_REGION"))
+    dictation_per_minute: int = Field(default=10, ge=1)
+    # process dictations in the background (202, the page polls): for CPU servers where a dictation takes minutes
+    dictation_async: bool = False
+    # recovery agent models: "auto" follows llm_provider; a name picks that provider for the agent only
+    recovery_llm: str = "auto"  # auto | local_qwen | anthropic | gemini | none
+    anthropic_api_key: str = ""  # RCM_ANTHROPIC_API_KEY
+    recovery_reader_model: str = "claude-haiku-5-5"  # reads records and remarks the rules cannot (many cheap calls)
+    recovery_writer_model: str = "claude-opus-5-5"  # polishes appeal letters (few calls, quality matters)
     advise_timeout_ms: int = 1500
     alert_webhook_url: str | None = None
 

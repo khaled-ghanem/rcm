@@ -1,0 +1,30 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ListTheBucket",
+      "Effect": "Allow",
+      "Action": "s3:ListBucket",
+      "Resource": "arn:aws:s3:::teriaq-dev-assets-651236577715"
+    },
+    {
+      "Sid": "ReadModelsAndReferenceData",
+      "Effect": "Allow",
+      "Action": "s3:GetObject",
+      "Resource": [
+        "arn:aws:s3:::teriaq-dev-assets-651236577715/models/*",
+        "arn:aws:s3:::teriaq-dev-assets-651236577715/reference_data/*"
+      ]
+    },
+    {
+      "Sid": "AppFilesOnly",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+      "Resource": [
+        "arn:aws:s3:::teriaq-dev-assets-651236577715/batches/*",
+        "arn:aws:s3:::teriaq-dev-assets-651236577715/uploads/*",
+        "arn:aws:s3:::teriaq-dev-assets-651236577715/exports/*"
+      ]
+    }
+  ]
+}

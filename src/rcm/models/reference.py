@@ -20,6 +20,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from rcm.data.membership import is_in
+from rcm.data.schema import OUTCOME_APPROVED
 from rcm.features.blocks.common import safe_divide
 
 # check name -> column of the cleaned frame that holds the name
@@ -31,6 +33,7 @@ DEFAULT_AMOUNT_CAP_SAR = 150_000.0
 DEFAULT_OUTLIER_CUT_BOOST = 0.25
 SUGGESTION_CUTOFF = 0.8
 MAX_SUGGESTIONS = 3
+MAX_REMEMBERED_SUGGESTIONS = 10_000  # per loaded profile; cleared when full
 MIN_INTERNAL_LINES = 50
 
 NOVEL_COLUMNS = tuple(f"novel_{f}" for f in NAME_FIELDS)
@@ -99,8 +102,7 @@ class ReferenceProfile:
         out = pd.DataFrame(index=frame.index)
         for name, column in NAME_FIELDS.items():
             values = frame[column]
-            known = set(self.known.get(name, []))
-            out[f"novel_{name}"] = (_present(values) & ~values.astype("string").isin(known)).astype(bool)
+            out[f"novel_{name}"] = (_present(values) & ~is_in(values, self.known_set(name))).astype(bool)
         service = frame["service_key"].astype(str)
         qty = pd.to_numeric(frame["request_qty"], errors="coerce")
         amount = pd.to_numeric(frame["request_amount"], errors="coerce")
@@ -114,9 +116,49 @@ class ReferenceProfile:
         out["outlier_any"] = out[list(OUTLIER_COLUMNS)].any(axis=1)
         return out[list(CHECK_COLUMNS)]
 
+    def known_set(self, name: str) -> frozenset[str]:
+        """The known names of a field as a set, built once per loaded profile (every request checks against it)."""
+        cache = self.__dict__.setdefault("_known_sets", {})
+        if name not in cache:
+            cache[name] = frozenset(self.known.get(name, []))
+        return cache[name]
+
     def suggest(self, name: str, value: str) -> list[str]:
-        """Known names that look like `value`. Suggestions only; the caller never applies them."""
-        return difflib.get_close_matches(str(value), self.known.get(name, []), n=MAX_SUGGESTIONS, cutoff=SUGGESTION_CUTOFF)
+        """Known names that look like `value`. Suggestions only; the caller never applies them.
+
+        The same answer as difflib.get_close_matches over every known name, faster: difflib's own second test (shared
+        characters, `quick_ratio`) runs for all names at once, so only the few that can reach the cutoff are compared
+        in full, and answers are remembered, since every line with the same unseen name asks again.
+        """
+        word = str(value)
+        memo = self.__dict__.setdefault("_suggestions", {})
+        if (name, word) not in memo:
+            if len(memo) >= MAX_REMEMBERED_SUGGESTIONS:
+                memo.clear()
+            memo[(name, word)] = difflib.get_close_matches(word, self._could_match(name, word),
+                                                           n=MAX_SUGGESTIONS, cutoff=SUGGESTION_CUTOFF)
+        return list(memo[(name, word)])
+
+    def _could_match(self, name: str, word: str) -> list[str]:
+        """Known names whose quick_ratio with `word` (2 x shared characters / total length) reaches the cutoff."""
+        cache = self.__dict__.setdefault("_char_counts", {})
+        if name not in cache:
+            names = list(self.known.get(name, []))
+            alphabet = {c: i for i, c in enumerate(sorted({c for n in names for c in n}))}
+            counts = np.zeros((len(names), len(alphabet)), dtype=np.int32)
+            for row, known in enumerate(names):
+                for c in known:
+                    counts[row, alphabet[c]] += 1
+            cache[name] = (names, alphabet, counts, np.array([len(n) for n in names], dtype=float))
+        names, alphabet, counts, lengths = cache[name]
+        mine = np.zeros(len(alphabet), dtype=np.int32)
+        for c in word:
+            if c in alphabet:
+                mine[alphabet[c]] += 1
+        total = lengths + len(word)
+        shared = np.minimum(counts, mine).sum(axis=1)
+        ratio = np.where(total > 0, 2.0 * shared / np.maximum(total, 1.0), 1.0)
+        return [names[i] for i in np.flatnonzero(ratio >= SUGGESTION_CUTOFF - 1e-9)]
 
     # ---- persistence -------------------------------------------------------------------
     def to_dict(self) -> dict[str, Any]:
@@ -156,7 +198,7 @@ def internal_payer_stats(clean: pd.DataFrame, min_lines: int = MIN_INTERNAL_LINE
     if not needed <= set(clean.columns):
         return {}
     internal = clean.loc[clean["payer_type"].eq("internal") & clean["outcome"].ne("unknown")]
-    stats = internal.groupby("payer")["outcome"].agg(n="size", approved=lambda o: float(o.eq("approved").sum()))
+    stats = internal.groupby("payer")["outcome"].agg(n="size", approved=lambda o: float(o.eq(OUTCOME_APPROVED).sum()))
     stats = stats[stats["n"] >= min_lines]
     return {str(p): {"n": int(r.n), "approval_rate": float(r.approved / r.n)} for p, r in stats.iterrows()}
 

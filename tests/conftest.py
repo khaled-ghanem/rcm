@@ -1,5 +1,10 @@
+import os
 import sys
 from pathlib import Path
+
+# No test loads the 4.4 GB local model or reaches AWS by accident: a test that needs either sets it up itself.
+os.environ["RCM_LLM_PROVIDER"] = "none"
+os.environ["RCM_S3_BUCKET"] = ""
 
 ROOT = Path(__file__).resolve().parents[1]
 for path in (ROOT / "src", ROOT / "tests"):

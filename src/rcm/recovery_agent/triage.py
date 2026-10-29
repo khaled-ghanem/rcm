@@ -1,0 +1,539 @@
+"""The two-stage intake (docs/recovery_two_stage.md): every denied line sorted the way a denial specialist sorts it, then
+the one paper a line needs read when a person uploads it.
+
+Stage 1 runs the agent's own investigation (the playbooks over the claim, its approvals, coverage, contract and
+history) on every denied item and puts each in one bucket:
+
+* **ready**, no paper needed: the agent answers from what is on file (an approval, the contract, the payer's own
+  payments, the coverage dates, the filing date), or the claim is corrected and sent again (cancel with reason WI and a
+  new claim), or a technical NPHIES error is fixed and the claim resent, or the payer is asked for its reason;
+* **document**: one named paper answers it (rcm.recovery_agent.router): from the clinicians (a note, a report, an
+  addendum), the approval notice, or the contract for the administrator;
+* **close**: the denial is right (a true duplicate, filed late, not covered, the approval expired ...): no time is spent
+  on it and the team where it started is named, for prevention;
+* **review**: a reason no playbook covers yet; a person decides.
+
+Stage 2 (`TriageService.evaluate`) reads the paper (rcm.recovery_agent.sufficiency): enough -> the justification and the
+NPHIES Communication (reasonCode re-adjudication); not enough -> a documentation query to the treating doctor. For a real
+organization the paper's text (encrypted) and the outcome are kept, so the line moves to "ready" and the agent's package
+cites the paper; for a synthetic tenant nothing is kept and no model reads the paper.
+"""
+
+from __future__ import annotations
+
+import io
+import re
+from collections import OrderedDict
+from collections.abc import Callable
+from datetime import date, timedelta
+from threading import Lock
+from typing import Any
+
+import pandas as pd
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from rcm.admin import branches
+from rcm.advice.llm import LlmClient
+from rcm.batch.excel import sanitize_cell
+from rcm.db.models import AuditLog
+from rcm.db.world_models import (
+    ORIGIN_UPLOADED,
+    Claim,
+    ClaimDecision,
+    ClaimDocument,
+    Contract,
+    ContractClause,
+    ContractPrice,
+    Member,
+    PayerSetting,
+    PriorAuthorization,
+    RecoveryPackage,
+    RecoveryResolution,
+)
+from rcm.explain.nphies import error_name, is_error_code, reason_name
+from rcm.localize.glossary import arabic_name
+from rcm.recovery_agent import router, sufficiency
+from rcm.recovery_agent.intake import DeniedItem, denied_items
+from rcm.recovery_agent.playbooks import Finding, Investigator
+from rcm.recovery_agent.tools import CaseView, DocView, Toolbox
+from rcm.recovery_agent.types import (
+    ACTION_APPEAL,
+    ACTION_ASK_REASON,
+    ACTION_CLINICIAN,
+    ACTION_KNOWLEDGE,
+    ACTION_NOT_RECOVERABLE,
+    ROUTE_SETTLEMENT,
+)
+from rcm.world.kb import is_sandbox
+from rcm.world.mechanisms import ROUTE_CORRECTED, ROUTE_DISPUTE, ROUTE_INFORMATION, ROUTE_JUSTIFIED
+from rcm.world.official import PAYER_REVIEW_DAYS, SOURCE_EXEC
+
+READY, DOCUMENT, CLOSE, REVIEW = "ready", "document", "close", "review"
+BUCKETS = (READY, DOCUMENT, CLOSE, REVIEW)
+RE_ADJUDICATION, CANCEL_REISSUE, INFORMATION, DISPUTE, SETTLEMENT, ASK_REASON, FIX_RESEND, NO_SUBMISSION = (
+    "re_adjudication", "cancel_reissue", "information_submission", "dispute", "settlement", "ask_reason", "fix_resend",
+    "none")
+PATHWAYS = (RE_ADJUDICATION, CANCEL_REISSUE, INFORMATION, DISPUTE, SETTLEMENT, ASK_REASON, FIX_RESEND, NO_SUBMISSION)
+ROUTE_PATHWAY = {ROUTE_CORRECTED: CANCEL_REISSUE, ROUTE_JUSTIFIED: RE_ADJUDICATION, ROUTE_INFORMATION: INFORMATION,
+                 ROUTE_DISPUTE: DISPUTE, ROUTE_SETTLEMENT: SETTLEMENT}
+APPROVAL_CODES = ("BE-1-4", "BE-1-5", "AD-2-6")
+CODING = {  # the diagnosis does not fit; the coder fixes it, then the claim is cancelled (WI) and sent again
+    "AD-1-1": ("the provider type", "نوع مقدم الخدمة"), "AD-1-2": ("the clinician's specialty", "تخصص الطبيب"),
+    "AD-1-3": ("the encounter type", "نوع الزيارة"), "AD-1-4": ("the service", "الخدمة"),
+}
+OWNERS = ("registration", "approvals", "coding", "documentation", "billing", "coverage", "integration", "payer", "other")
+OWNER_BY_CODE = {"BE-1-4": "approvals", "BE-1-5": "approvals", "AD-2-6": "approvals", "BE-1-3": "billing",
+                 "BE-1-6": "billing", "AD-2-5": "billing", "AD-2-4": "billing", "CV-2-1": "registration",
+                 "AD-2-3": "registration", "SE-1-7": "coding", "CV-1-3": "coding"}
+OWNER_BY_FAMILY = {"MN": "documentation", "SE": "documentation", "CV": "coverage", "AD": "billing", "BE": "billing"}
+CACHE_SIZE = 32  # triages kept (tenant x branches x revision)
+REFERENCE = re.compile(r"(?=[A-Z0-9\-_/]*\d)[A-Z0-9][A-Z0-9\-_/]{3,}")  # an approval reference: has a digit
+SHEET_COLUMNS = ("claim", "item", "payer", "service", "code", "meaning", "amount", "deadline", "bucket", "pathway",
+                 "action", "paper", "why", "look_for", "owner", "status")
+HEADERS = {
+    "en": {"claim": "Claim", "item": "Item", "payer": "Payer", "service": "Service", "code": "Denial code",
+           "meaning": "Meaning", "amount": "Denied (SAR)", "deadline": "Answer by", "bucket": "Bucket",
+           "pathway": "NPHIES pathway", "action": "What to do", "paper": "Paper to upload", "why": "Why this paper",
+           "look_for": "What the agent looks for in it", "owner": "Where it started", "status": "After the paper",
+           "text_en": "English", "text_ar": "Arabic"},
+    "ar": {"claim": "المطالبة", "item": "البند", "payer": "شركة التأمين", "service": "الخدمة", "code": "رمز الرفض",
+           "meaning": "المعنى", "amount": "المرفوض (ريال)", "deadline": "آخر موعد للرد", "bucket": "السلة",
+           "pathway": "مسار نفيس", "action": "الإجراء", "paper": "المستند المطلوب", "why": "سبب طلبه",
+           "look_for": "ما يبحث عنه الوكيل فيه", "owner": "مصدر المشكلة", "status": "بعد رفع المستند",
+           "text_en": "بالإنجليزية", "text_ar": "بالعربية"},
+}
+WORDS: dict[str, dict[str, Any]] = {
+    "en": {"bucket": {READY: "Ready, no paper needed", DOCUMENT: "Needs one paper", CLOSE: "Close", REVIEW: "Review"},
+           "pathway": {RE_ADJUDICATION: "Communication: re-adjudication", CANCEL_REISSUE: "Cancel (WI) and a new claim",
+                       INFORMATION: "Communication answering the payer's request", DISPUTE: "Dispute under the contract",
+                       SETTLEMENT: "CHI Conciliation and Settlement Center", ASK_REASON: "Ask the payer for the reason",
+                       FIX_RESEND: "Fix the field and resend", NO_SUBMISSION: "Do not resubmit"},
+           "owner": {"registration": "Registration", "approvals": "Approvals", "coding": "Coding",
+                     "documentation": "Documentation", "billing": "Billing", "coverage": "Coverage",
+                     "integration": "NPHIES integration", "payer": "Payer", "other": "Other"},
+           "status": {"ready": "Justification ready", "cdi": "Query to the doctor"},
+           "sheets": ("Triage", "Justifications", "Doctor queries")},
+    "ar": {"bucket": {READY: "جاهز دون مستندات", DOCUMENT: "يحتاج مستندًا واحدًا", CLOSE: "إغلاق", REVIEW: "مراجعة"},
+           "pathway": {RE_ADJUDICATION: "رسالة Communication لإعادة التقييم", CANCEL_REISSUE: "إلغاء (WI) ومطالبة جديدة",
+                       INFORMATION: "رسالة Communication ردًا على طلب شركة التأمين", DISPUTE: "اعتراض بموجب العقد",
+                       SETTLEMENT: "مركز الصلح والتسويات", ASK_REASON: "طلب سبب الرفض من شركة التأمين",
+                       FIX_RESEND: "تصحيح الحقل وإعادة الإرسال", NO_SUBMISSION: "لا يُعاد التقديم"},
+           "owner": {"registration": "التسجيل", "approvals": "الموافقات", "coding": "الترميز", "documentation": "التوثيق",
+                     "billing": "الفوترة", "coverage": "التغطية", "integration": "الربط مع نفيس", "payer": "شركة التأمين",
+                     "other": "أخرى"},
+           "status": {"ready": "التبرير جاهز", "cdi": "استفسار للطبيب"},
+           "sheets": ("الفرز", "التبريرات", "استفسارات الأطباء")},
+}
+
+
+class NotDenied(LookupError):
+    """The claim is not the tenant's, or the item was not denied."""
+
+
+class NoPaperNeeded(ValueError):
+    """The item does not wait for a paper a person can upload here (it is ready, closed, under review, or it waits for
+    the contract, which the administrator uploads)."""
+
+
+def owner(code: str | None) -> str:
+    """Where the denial started (for prevention): the team that owns its cause."""
+    if not code:
+        return "payer"
+    if is_error_code(code):
+        return "integration"
+    if code in CODING:
+        return "coding"
+    return OWNER_BY_CODE.get(code) or OWNER_BY_FAMILY.get(code[:2], "other")
+
+
+def meaning(code: str | None, lang: str) -> str | None:
+    if code and is_error_code(code):
+        return error_name(code)
+    return reason_name(code, lang)
+
+
+def _coding_fix(code: str, service: str) -> tuple[str, str]:
+    what_en, what_ar = CODING[code]
+    return (f"The diagnosis sent does not fit {what_en}. The coder checks the diagnoses recorded for this visit and puts "
+            f"first the one that explains {service}; the claim is then cancelled (reason WI) and sent again.",
+            f"التشخيص المرسل لا يتوافق مع {what_ar}. يراجع المرمّز التشخيصات المسجلة لهذه الزيارة ويضع أولًا التشخيص الذي "
+            f"يفسّر {router.iso(service)}، ثم تُلغى المطالبة (السبب WI) وتُرسل من جديد.")
+
+
+def classify(case: CaseView, d: DeniedItem, f: Finding) -> dict[str, Any]:
+    """Bucket, NPHIES pathway, what to do and the paper to ask for (if any) for one denied item and its finding."""
+    item, code = d.item, d.code
+    service = f"{item.service_code} {item.service_name}".strip()
+    out: dict[str, Any] = {"bucket": REVIEW, "pathway": NO_SUBMISSION, "summary_en": f.note, "summary_ar": f.note_ar,
+                           "fix_en": None, "fix_ar": None, "request": None}
+    errors = [c for c in (item.last.get("reason_codes") or []) if is_error_code(c)] if item.decisions else []
+    if errors:  # NPHIES refused the message itself: never adjudicated, so it is fixed and sent again
+        names = "; ".join(f"{c} {error_name(c)}" for c in errors)
+        out.update(bucket=READY, pathway=FIX_RESEND,
+                   summary_en=f"NPHIES refused the message before the payer read it: {names}.",
+                   summary_ar=f"رفضت منصة نفيس الرسالة قبل أن تصل إلى شركة التأمين: {router.iso(names)}.",
+                   fix_en="Correct that field in the claim and send it again; no appeal and no letter are needed.",
+                   fix_ar="صحّح هذا الحقل في المطالبة وأعد إرسالها؛ لا حاجة لاعتراض ولا لخطاب.")
+        return out
+    if f.action == ACTION_APPEAL:
+        out.update(bucket=READY, pathway=ROUTE_PATHWAY.get(f.route or "", RE_ADJUDICATION))
+        if f.route == ROUTE_CORRECTED and f.corrections.get("pa_refs"):
+            refs = ", ".join(f.corrections["pa_refs"])
+            out.update(fix_en=f"Cancel claim {case.claim_ref} (reason WI, wrong information), then send it again with "
+                              f"Claim.insurance.preAuthRef = {refs}.",
+                       fix_ar=f"ألغِ المطالبة {case.claim_ref} (السبب WI، معلومة خاطئة)، ثم أرسلها من جديد مع "
+                              f"{router.iso(f'Claim.insurance.preAuthRef = {refs}')}.")
+        return out
+    if f.action == ACTION_NOT_RECOVERABLE:
+        out.update(bucket=CLOSE)
+        return out
+    pathway = INFORMATION if d.info_request else RE_ADJUDICATION
+    if f.action == ACTION_ASK_REASON:
+        if router.named_by_payer(d.info_request, d.remark) is not None:  # the words name a paper: send that paper
+            request = router.request_for(code, item, case, d.remark, d.info_request)
+            out.update(bucket=DOCUMENT, pathway=pathway, request=request,
+                       summary_en=request.why_en if request else f.note, summary_ar=request.why_ar if request else f.note_ar)
+        else:
+            out.update(bucket=READY, pathway=ASK_REASON)
+        return out
+    if code in CODING:
+        fix = _coding_fix(code, service)
+        out.update(bucket=READY, pathway=CANCEL_REISSUE, summary_en=fix[0], summary_ar=fix[1], fix_en=fix[0], fix_ar=fix[1])
+        return out
+    if code == "SE-1-7":
+        out.update(bucket=READY, pathway=CANCEL_REISSUE,
+                   summary_en="The type of each diagnosis (principal or secondary) is missing or wrong on the claim.",
+                   summary_ar="نوع كل تشخيص (رئيسي أو ثانوي) ناقص أو خاطئ في المطالبة.",
+                   fix_en="Mark each diagnosis's type as recorded for the visit, then cancel the claim (WI) and send it "
+                          "again.",
+                   fix_ar="حدّد نوع كل تشخيص كما سُجّل للزيارة، ثم ألغِ المطالبة (WI) وأرسلها من جديد.")
+        return out
+    if code == "CV-1-3":
+        out.update(bucket=READY, pathway=CANCEL_REISSUE,
+                   summary_en="The payer does not cover the diagnosis sent.",
+                   summary_ar="لا تغطي شركة التأمين التشخيص المرسل.",
+                   fix_en=f"The coder checks whether a covered diagnosis recorded for the visit explains {service}; if so, "
+                          "cancel the claim (WI) and send it again with that diagnosis; if not, the denial stands.",
+                   fix_ar=f"يتحقق المرمّز من وجود تشخيص مغطى مسجل للزيارة يفسّر {router.iso(service)}؛ إن وُجد تُلغى المطالبة (WI) "
+                          "وتُرسل به من جديد، وإلا فالرفض قائم.")
+        return out
+    if f.action == ACTION_KNOWLEDGE:
+        if code in APPROVAL_CODES:  # no approval on file: its notice, then a corrected claim with its number
+            request = router.request_for(code, item, case, d.remark, d.info_request, approval_on_file=False)
+            out.update(bucket=DOCUMENT, pathway=CANCEL_REISSUE, request=request)
+        else:  # the contract: the administrator uploads it once for every claim of the payer
+            out.update(bucket=DOCUMENT, pathway=DISPUTE,
+                       request=router.DocRequest("contract", f.note, f.note_ar, ()))
+        return out
+    request = router.request_for(code, item, case, d.remark, d.info_request)
+    if request is not None:  # a clinician task, or a reason no playbook argues that one paper answers
+        out.update(bucket=DOCUMENT, pathway=pathway, request=request)
+        if f.action != ACTION_CLINICIAN:
+            out.update(summary_en=request.why_en, summary_ar=request.why_ar)
+    return out
+
+
+def _deadline(windows: Callable[[str, date], int], case: CaseView, item, waiting: bool) -> date | None:
+    """The day the hospital must answer this denial by; none while a sent package waits for the payer."""
+    if waiting or not item.decisions:
+        return None
+    return item.last["decided_on"] + timedelta(days=windows(case.payer, case.service_date))
+
+
+def triage_case(tools: Toolbox, case: CaseView, windows: Callable[[str, date], int],
+                resolutions: dict[tuple[str, int], dict], package: dict | None = None) -> list[dict[str, Any]]:
+    """One row per denied item of the claim."""
+    investigator = Investigator(tools, case)
+    waiting = package is not None and package["status"] == "sent"
+    payer_due = (date.fromisoformat(package["sent_on"]) + timedelta(days=PAYER_REVIEW_DAYS)
+                 if waiting and package and package.get("sent_on") else None)
+    out = []
+    for d in denied_items(case):
+        f = investigator.investigate(d)
+        c = classify(case, d, f)
+        item = d.item
+        request: router.DocRequest | None = c.pop("request")
+        on_file = router.on_file(request, case) if request is not None and request.doc_type != "contract" else []
+        resolution = resolutions.get((case.claim_ref, item.seq))
+        if resolution is not None and c["bucket"] == DOCUMENT and resolution.get("sufficient"):
+            c["bucket"] = READY  # the paper a person uploaded answers the payer: the justification is ready
+        out.append({
+            "claim_ref": case.claim_ref, "payer": case.payer, "payer_ar": arabic_name(case.payer),
+            "encounter_class": router.encounter_class(case), "service_date": case.service_date,
+            "item_seq": item.seq, "service_code": item.service_code, "sbs_code": item.sbs_code,
+            "service_name": item.service_name, "service_kind": router.service_kind(item),
+            "code": d.code, "code_source": d.code_source, "meaning_en": meaning(d.code, "en"),
+            "meaning_ar": meaning(d.code, "ar"), "payer_note": d.remark or None, "info_request": d.info_request,
+            "at_stake": d.at_stake, **c, "action": f.action, "route": f.route, "confidence": round(f.confidence, 2),
+            "owner": owner(d.code), "deadline": _deadline(windows, case, item, waiting), "waiting": waiting,
+            "payer_due": payer_due, "package": package,
+            "request": request.as_dict() if request is not None else None,
+            "on_file": [{"doc_ref": doc.doc_ref, "doc_type": doc.doc_type, "title": doc.title} for doc in on_file],
+            "resolution": resolution,
+        })
+    claim_stake = round(sum(x["at_stake"] for x in out), 2)
+    for x in out:  # the claim's own totals, for the package of the whole claim
+        x["claim_lines"], x["claim_at_stake"] = len(out), claim_stake
+    return out
+
+
+def _cut_claims(db: Session, tenant: str, sites: frozenset[int] | None) -> list[str]:
+    """The tenant's claims (or some branches') with an item whose latest decision cut it."""
+    query = (select(Claim.claim_ref, ClaimDecision.item_seq, ClaimDecision.round, ClaimDecision.outcome)
+             .join(Claim, Claim.id == ClaimDecision.claim_id).where(Claim.tenant_id == tenant))
+    if sites is not None:
+        query = query.where(branches.clause(Claim.site_id, sites))
+    latest: dict[tuple[str, int], tuple[int, str]] = {}
+    for ref, seq, round_, outcome in db.execute(query):
+        if (ref, seq) not in latest or round_ > latest[(ref, seq)][0]:
+            latest[(ref, seq)] = (round_, outcome)
+    return sorted({ref for (ref, _seq), (_r, outcome) in latest.items() if outcome != "approved"})
+
+
+def _packages(db: Session, tenant: str) -> dict[str, dict]:
+    """The latest package of each claim (superseded drafts left out)."""
+    out: dict[str, RecoveryPackage] = {}
+    for p in db.scalars(select(RecoveryPackage).where(RecoveryPackage.tenant_id == tenant,
+                                                      RecoveryPackage.status != "superseded")):
+        if p.claim_ref not in out or (p.round, p.id) > (out[p.claim_ref].round, out[p.claim_ref].id):
+            out[p.claim_ref] = p
+    return {ref: {"id": p.id, "status": p.status, "round": p.round,
+                  "sent_on": p.sent_on.isoformat() if p.sent_on else None} for ref, p in out.items()}
+
+
+def stored_resolutions(db: Session, tenant: str) -> dict[tuple[str, int], dict]:
+    """The latest stage 2 outcome per denied item."""
+    out: dict[tuple[str, int], dict] = {}
+    for r in db.scalars(select(RecoveryResolution).where(RecoveryResolution.tenant_id == tenant)
+                        .order_by(RecoveryResolution.id)):
+        out[(r.claim_ref, r.item_seq)] = {**(r.body or {}), "id": r.id, "doc_ref": r.doc_ref,
+                                          "created_at": r.created_at, "stored": True}
+    return out
+
+
+def revision(db: Session, tenant: str) -> tuple:
+    """What a triage depends on; when any of it changes, the triage is computed again."""
+    parts: list = []
+    for model in (Claim, ClaimDocument, RecoveryResolution, PriorAuthorization, Member, Contract):
+        parts += list(db.execute(select(func.count(model.id), func.max(model.id)).where(model.tenant_id == tenant)).one())
+    parts += list(db.execute(select(func.count(ClaimDecision.id), func.max(ClaimDecision.id))
+                             .join(Claim, Claim.id == ClaimDecision.claim_id).where(Claim.tenant_id == tenant)).one())
+    for part in (ContractPrice, ContractClause):
+        parts += list(db.execute(select(func.count(part.id), func.max(part.id))
+                                 .join(Contract, Contract.id == part.contract_id).where(Contract.tenant_id == tenant)).one())
+    parts += list(db.execute(select(func.count(PayerSetting.id), func.max(PayerSetting.updated_at))
+                             .where(PayerSetting.tenant_id == tenant)).one())
+    parts += list(db.execute(select(func.count(RecoveryPackage.id), func.max(RecoveryPackage.id),
+                                    func.max(RecoveryPackage.reviewed_at)).where(RecoveryPackage.tenant_id == tenant)).one())
+    return tuple(str(p) for p in parts)
+
+
+def summarize(items: list[dict]) -> dict[str, Any]:
+    """Lines, claims and money per bucket, and the closed lines by the team where they started."""
+    buckets = {b: {"items": 0, "claims": 0, "at_stake": 0.0} for b in BUCKETS}
+    claims: dict[str, set[str]] = {b: set() for b in BUCKETS}
+    owners: dict[str, dict[str, float]] = {}
+    for it in items:
+        b = buckets[it["bucket"]]
+        b["items"] += 1
+        b["at_stake"] = round(b["at_stake"] + it["at_stake"], 2)
+        claims[it["bucket"]].add(it["claim_ref"])
+        if it["bucket"] == CLOSE:
+            o = owners.setdefault(it["owner"], {"items": 0, "at_stake": 0.0})
+            o["items"] += 1
+            o["at_stake"] = round(o["at_stake"] + it["at_stake"], 2)
+    for name, refs in claims.items():
+        buckets[name]["claims"] = len(refs)
+    return {"buckets": buckets, "items": len(items), "claims": len({i["claim_ref"] for i in items}),
+            "at_stake": round(sum(i["at_stake"] for i in items), 2),
+            "close_owners": dict(sorted(owners.items(), key=lambda kv: -kv[1]["at_stake"]))}
+
+
+def _urgency(row: dict) -> tuple:
+    """Within a bucket: live deadlines (soonest first), then lines waiting for the payer, then lapsed deadlines; the
+    larger amount first within each."""
+    today = date.today()
+    if row["deadline"] is not None and row["deadline"] >= today:
+        group, when = 0, row["deadline"]
+    elif row["waiting"]:
+        group, when = 1, row["payer_due"] or date.max
+    else:
+        group, when = 2, date.min
+    return BUCKETS.index(row["bucket"]), group, when, -row["at_stake"], row["claim_ref"], row["item_seq"]
+
+
+def _approval_number(found: list[sufficiency.Quote]) -> str | None:
+    """The approval reference in the notice's own words (the sentence the gate quoted), if it has one."""
+    quote = next((q for q in found if q.key == "approval_number"), None)
+    if quote is None:
+        return None
+    after = re.split(r"(?i)pre-?auth\w*|authori[sz]ation|approval|موافقة", quote.text, maxsplit=1)[-1]
+    m = REFERENCE.search(after.upper())
+    return m.group(0) if m and m.group(0) in quote.text.upper() else None
+
+
+class TriageService:
+    """The tenant's triage, computed once per change of its claims, answers, documents, packages or knowledge base."""
+
+    def __init__(self, sessions: sessionmaker[Session], client: LlmClient | None = None) -> None:
+        self.sessions, self.client = sessions, client
+        self._cache: OrderedDict[tuple, list[dict]] = OrderedDict()
+        self._lock = Lock()
+
+    def items(self, tenant: str, sites: frozenset[int] | None = None) -> list[dict]:
+        with self.sessions() as db:
+            key = (tenant, tuple(sorted(sites)) if sites is not None else None, revision(db, tenant))
+            with self._lock:
+                if key in self._cache:
+                    self._cache.move_to_end(key)
+                    return self._cache[key]
+            refs = _cut_claims(db, tenant, sites)
+            resolutions = stored_resolutions(db, tenant)
+            packages = _packages(db, tenant)
+        windows = Toolbox(self.sessions, tenant).resubmission_windows()
+        out: list[dict] = []
+        for ref in refs:
+            tools = Toolbox(self.sessions, tenant)
+            out += triage_case(tools, tools.get_case(ref), windows, resolutions, packages.get(ref))
+        out.sort(key=_urgency)
+        with self._lock:
+            self._cache[key] = out
+            while len(self._cache) > CACHE_SIZE:
+                self._cache.popitem(last=False)
+        return out
+
+    def one(self, tenant: str, claim_ref: str, seq: int) -> tuple[Toolbox, CaseView, DeniedItem, dict]:
+        tools = Toolbox(self.sessions, tenant)
+        try:
+            case = tools.get_case(claim_ref)
+        except LookupError as exc:
+            raise NotDenied(claim_ref) from exc
+        denied = next((d for d in denied_items(case) if d.item.seq == seq), None)
+        if denied is None:
+            raise NotDenied(f"{claim_ref}/{seq}")
+        with self.sessions() as db:
+            resolutions = stored_resolutions(db, tenant)
+            package = _packages(db, tenant).get(claim_ref)
+        row = next(r for r in triage_case(tools, case, tools.resubmission_windows(), resolutions, package)
+                   if r["item_seq"] == seq)
+        return tools, case, denied, row
+
+    def evaluate(self, tenant: str, claim_ref: str, seq: int, user: str, *, sections: list[tuple[str, str]] | None = None,
+                 title: str = "", content_type: str = "text/plain", doc_ref: str | None = None) -> dict[str, Any]:
+        """Stage 2 for one denied item: the paper uploaded for it (`sections`, `title`), or one already on file
+        (`doc_ref`), read against what the router asked for."""
+        tools, case, denied, row = self.one(tenant, claim_ref, seq)
+        spec = row["request"]
+        if spec is None or spec["doc_type"] == "contract":
+            raise NoPaperNeeded(f"{claim_ref}/{seq}")
+        request = router.DocRequest(spec["doc_type"], spec["why_en"], spec["why_ar"],
+                                    tuple(tuple(g) for g in spec["groups"]), spec["named_by_payer"],
+                                    tuple(spec["alternatives"]), tuple(spec.get("extras") or ()))
+        on_file: DocView | None = None
+        if doc_ref is not None:
+            on_file = next((d for d in case.documents if d.doc_ref == doc_ref), None)
+            if on_file is None:
+                raise NotDenied(doc_ref)
+            sections = [(s["ref"], s.get("text") or "") for s in on_file.sections]
+            title = on_file.title
+        with self.sessions() as db:
+            synthetic = is_sandbox(db, tenant)
+        item = denied.item
+        others = tuple(i.service_name for i in case.items if i.seq != seq)
+        assessment = sufficiency.assess(request, sections or [], item.service_name, (item.service_code, item.sbs_code),
+                                        None if synthetic else self.client, others)
+        facts = sufficiency.Item(case.claim_ref, item.seq, item.service_code, item.service_name, item.sbs_code,
+                                 denied.code, denied.at_stake, case.service_date.isoformat(), case.payer,
+                                 denied.info_request or denied.remark or "")
+        body: dict[str, Any] = {
+            "claim_ref": claim_ref, "item_seq": seq, "doc_type": request.doc_type, "title": title,
+            "sufficient": assessment.sufficient, "read_by": assessment.read_by,
+            "found": [q.as_dict() for q in assessment.found],
+            "missing": [{"key": k, "en": router.CRITERIA[k].en, "ar": router.CRITERIA[k].ar} for k in assessment.missing],
+            "justification": None, "cdi_query": None, "communication": None, "communication_notes": [],
+            "correction": None, "unsupported": []}
+        kind = on_file.doc_type if on_file is not None else request.doc_type
+        if not assessment.sufficient:
+            body["cdi_query"] = sufficiency.cdi_query(facts, request, assessment, title, kind)
+        elif request.doc_type == "prior_auth_response" and (number := _approval_number(assessment.found)):
+            body["correction"] = {  # an approval not on the claim: wrong information, so cancel and send again
+                "pa_ref": number,
+                "en": f"The approval notice ({title}) gives approval {number} for this service. Cancel claim {claim_ref} "
+                      f"(reason WI, wrong information) and send it again with Claim.insurance.preAuthRef = {number}.",
+                "ar": f"إشعار الموافقة ({router.iso(title)}) يذكر الموافقة {number} لهذه الخدمة. ألغِ المطالبة {claim_ref} "
+                      f"(السبب WI، معلومة خاطئة) وأرسلها من جديد مع {router.iso(f'Claim.insurance.preAuthRef = {number}')}."}
+        else:
+            regulation = {"ref": "90-13"} if tools.regulation(SOURCE_EXEC, "90-13") is not None else None
+            note = sufficiency.justification(facts, request, assessment, title, regulation, kind)
+            body["justification"] = note
+            body["unsupported"] = sufficiency.unsupported(note["en"], facts, assessment, regulation, title)
+            body["communication"] = sufficiency.communication(facts, note["en"], title, content_type)
+            body["communication_notes"] = sufficiency.communication_notes(facts, solicited=bool(denied.info_request))
+        if synthetic:
+            return {**body, "stored": False}
+        with self.sessions() as db:
+            from rcm.claims.ingest import _guard  # real clinical text is kept only encrypted in prod
+
+            _guard(db, tenant)
+            claim = db.scalar(select(Claim).where(Claim.tenant_id == tenant, Claim.claim_ref == claim_ref))
+            if claim is None:  # deleted while the paper was read
+                raise NotDenied(claim_ref)
+            if on_file is None:
+                doc_ref = self._new_ref(db, tenant, claim_ref)
+                db.add(ClaimDocument(tenant_id=tenant, claim_id=claim.id, doc_ref=doc_ref, doc_type=request.doc_type,
+                                     title=title[:300] or request.doc_type, origin=ORIGIN_UPLOADED,
+                                     sections=[{"ref": ref, "heading": ref, "text": text} for ref, text in sections or []]))
+            row_ = RecoveryResolution(tenant_id=tenant, claim_ref=claim_ref, item_seq=seq, doc_type=request.doc_type,
+                                      doc_ref=doc_ref, sufficient=assessment.sufficient, body=body, created_by=user)
+            db.add(row_)
+            db.add(AuditLog(tenant_id=tenant, user_id=user, action="recovery_paper_read", object_type="claim",
+                            object_id=claim_ref, detail={"item": seq, "doc_type": request.doc_type,
+                                                         "sufficient": assessment.sufficient}))
+            db.commit()
+            return {**body, "id": row_.id, "doc_ref": doc_ref, "stored": True}
+
+    @staticmethod
+    def _new_ref(db: Session, tenant: str, claim_ref: str) -> str:
+        n = 1
+        while db.scalar(select(ClaimDocument.id).where(ClaimDocument.tenant_id == tenant,
+                                                       ClaimDocument.doc_ref == f"DOC-{claim_ref}-U{n}")):
+            n += 1
+        return f"DOC-{claim_ref}-U{n}"
+
+
+def export(items: list[dict], lang: str = "en") -> bytes:
+    """The triage as a workbook: one row per denied line, then the justifications and the doctors' queries."""
+    ar = lang == "ar"
+    w, head = WORDS["ar" if ar else "en"], HEADERS["ar" if ar else "en"]
+    rows, notes, queries = [], [], []
+    for it in items:
+        req = it.get("request") or {}
+        res = it.get("resolution") or {}
+        rows.append({
+            "claim": it["claim_ref"], "item": it["item_seq"], "payer": (it.get("payer_ar") if ar else None) or it["payer"],
+            "service": f"{it['service_code']} {it['service_name']}".strip(), "code": it["code"] or "",
+            "meaning": (it["meaning_ar"] if ar else it["meaning_en"]) or "", "amount": it["at_stake"],
+            "deadline": it["deadline"].isoformat() if it.get("deadline") else "",
+            "bucket": w["bucket"][it["bucket"]], "pathway": w["pathway"][it["pathway"]],
+            "action": ((it.get("fix_ar") or it.get("summary_ar")) if ar else (it.get("fix_en") or it.get("summary_en"))) or "",
+            "paper": req.get("label_ar" if ar else "label_en", ""), "why": req.get("why_ar" if ar else "why_en", ""),
+            "look_for": ("، " if ar else "; ").join(x["ar" if ar else "en"] for x in req.get("look_for", [])),
+            "owner": w["owner"][it["owner"]],
+            "status": w["status"]["ready" if res.get("sufficient") else "cdi"] if res else ""})
+        text = res.get("correction") or res.get("justification")
+        if text:
+            notes.append({"claim": it["claim_ref"], "item": it["item_seq"], "text_en": text["en"], "text_ar": text["ar"]})
+        if res.get("cdi_query"):
+            queries.append({"claim": it["claim_ref"], "item": it["item_seq"], "text_en": res["cdi_query"]["en"],
+                            "text_ar": res["cdi_query"]["ar"]})
+    frames = (pd.DataFrame(rows, columns=list(SHEET_COLUMNS)),
+              pd.DataFrame(notes, columns=["claim", "item", "text_en", "text_ar"]),
+              pd.DataFrame(queries, columns=["claim", "item", "text_en", "text_ar"]))
+    buffer = io.BytesIO()
+    with pd.ExcelWriter(buffer, engine="openpyxl") as writer:
+        for name, frame in zip(w["sheets"], frames, strict=True):
+            frame.map(sanitize_cell).rename(columns=head).to_excel(writer, index=False, sheet_name=name)
+            if ar:
+                writer.sheets[name].sheet_view.rightToLeft = True
+    return buffer.getvalue()

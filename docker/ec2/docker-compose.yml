@@ -1,0 +1,84 @@
+# Teriaq on one small EC2 instance (m7i-flex.large: 2 vCPU, 8 GiB, no GPU), development only (synthetic data).
+#
+#   ~/teriaq/models           models pulled from S3 (deploy.sh), mounted read-only
+#   ~/teriaq/reference_data   the ICD-10-AM catalogue, mounted read-only
+#   ~/teriaq/.env             secrets made on the instance (deploy.sh), never in git or chat
+#
+# The subscribers' platform only: the model behind llama.cpp's server, the API (SQLite on a volume, uploads run
+# inline), the reminders and nginx with the built platform at /app/. The landing page and its booking run on the demo
+# server (docker/demo), which is always on. Every port binds to 127.0.0.1: reach the app through an SSH tunnel
+#   ssh -i ~/.ssh/teriaq-dev-key.pem -L 8080:127.0.0.1:8080 ubuntu@<instance>   then open http://localhost:8080
+name: teriaq
+services:
+  llm:
+    image: ghcr.io/ggml-org/llama.cpp:server
+    command: ["-m", "/models/qwen2.5_7b_instruct_base_gguf/Qwen2.5-7B-Instruct-Q4_K_M.gguf", "--host", "0.0.0.0", "--port", "8080",
+              "-c", "4096", "-t", "2", "-tb", "2", "--parallel", "1", "--alias", "local-qwen2.5-7b"]
+    volumes:
+      - ${HOME}/teriaq/models:/models:ro
+    ports:
+      - "127.0.0.1:8091:8080"
+    mem_limit: 5g
+    restart: unless-stopped
+  api:
+    image: teriaq-api
+    build:
+      context: ../..
+      dockerfile: docker/Dockerfile.api
+      args:
+        EXTRAS: aws,dictation
+    env_file: ${HOME}/teriaq/.env
+    environment:
+      RCM_ENV: prod
+      RCM_DATABASE_URL: sqlite:////app/data/db/rcm.db
+      RCM_BATCH_MODE: inline
+      # the model provider comes from ~/teriaq/.env (make server-llm-key); unset = the local Qwen
+      RCM_LOCAL_LLM_BASE_URL: http://llm:8080
+      RCM_WHISPER_MODEL: models/saudi_rcm_whisper_turbo_ct2
+      RCM_WHISPER_DEVICE: cpu
+      RCM_WHISPER_COMPUTE_TYPE: int8
+      RCM_DICTATION_ASYNC: "1"
+      RCM_PULL_MODELS_ON_START: "0"
+      # the API is reached only through nginx (its port binds to 127.0.0.1), so it may trust nginx's X-Forwarded-For:
+      # without this every visitor has nginx's address and the sign-in limits would be shared by everyone
+      FORWARDED_ALLOW_IPS: "*"
+    volumes:
+      - ${HOME}/teriaq/models:/app/models:ro
+      - ${HOME}/teriaq/reference_data:/app/data/reference:ro
+      - appdata:/app/data/db
+      - batches:/app/data/batches
+    ports:
+      - "127.0.0.1:8001:8000"
+    depends_on:
+      - llm
+    mem_limit: 4500m
+    restart: unless-stopped
+  # the subscription reminders, once a day (docs/platform.md); mail only when RCM_MAIL_FROM is set in .env
+  notifier:
+    image: teriaq-api  # the image the api service builds; never pulled
+    pull_policy: never
+    env_file: ${HOME}/teriaq/.env
+    environment:
+      RCM_ENV: prod
+      RCM_DATABASE_URL: sqlite:////app/data/db/rcm.db
+      RCM_PULL_MODELS_ON_START: "0"
+    entrypoint: ["sh", "-c", "while true; do python -m rcm.subscriptions.notify || true; sleep 86400; done"]
+    volumes:
+      - appdata:/app/data/db
+    depends_on:
+      - api
+    mem_limit: 256m
+    restart: unless-stopped
+  web:
+    image: nginx:1.27-alpine
+    volumes:
+      - ./web-dist:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      - api
+    restart: unless-stopped
+volumes:
+  appdata:
+  batches:

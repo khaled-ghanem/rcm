@@ -40,7 +40,7 @@ NOT_ASSESSED_HEADLINE = "Not assessed: the model has not seen this payer or serv
 NOT_ASSESSED_BULLET = "A score would be a guess, so none is shown."
 NOT_ASSESSED_STEP = "Pick the payer and service from the list, or map the name to a known one, then score again."
 BORDERLINE_HEADLINE = "Borderline: close to the review threshold."
-BORDERLINE_BULLET = "This line sits close to the review threshold, so a small change (for example the amount) can move it either way."
+BORDERLINE_BULLET = "This line sits close to the review threshold, so the estimate could fall either way; a quick check is enough."
 BORDERLINE_STEP = "Review this line if time allows."
 GENERIC_NEXT_STEP = "Review this line before sending."
 LOW_CONFIDENCE_CAVEAT = "Clinical details were missing, so this estimate is less reliable."
@@ -60,6 +60,7 @@ FACTOR_DETAIL_BULLET = "{label} ({detail}) {direction}."
 YES = "yes"
 NO = "no"
 MISSING = "missing"
+CURRENCY = "SAR"
 PRESENT = "present"
 
 FEATURE_LABELS: dict[str, str] = {
@@ -109,3 +110,40 @@ DATA_NOTE_TEXT = {
 }
 DID_YOU_MEAN = "Did you mean: {options}?"
 OPTION_SEPARATOR = "; "
+
+# The result workbook: sheet names, the columns this tool adds, and the words in them. Same keys in every language.
+WORKBOOK = {
+    "sheets": {"results": "RCM results", "summary": "Summary", "unmapped": "Unmapped names"},
+    "summary_columns": {"light": "light", "lines": "lines"},
+    "unmapped_columns": {"Field": "Field", "Name in the file": "Name in the file", "Lines": "Lines", "Did you mean": "Did you mean"},
+    "columns": {
+        "RCM_Light": "RCM_Light", "RCM_Borderline": "RCM_Borderline", "RCM_P_Cut": "RCM_P_Cut", "RCM_P_Reject": "RCM_P_Reject",
+        "RCM_Model": "RCM_Model", "RCM_Confidence": "RCM_Confidence", "RCM_Reason_Family": "RCM_Reason_Family",
+        "RCM_Reason_Code": "RCM_Reason_Code", "RCM_Rules": "RCM_Rules", "RCM_Advice": "RCM_Advice", "RCM_Data_Notes": "RCM_Data_Notes",
+    },
+    "light": {"GREEN": "GREEN", "YELLOW": "YELLOW", "RED": "RED", "NOT ASSESSED": "NOT ASSESSED"},
+    "yes": "yes",
+    "model": {"full": "full", "no_clinical": "no_clinical"},
+    "confidence": {"high": "high", "medium": "medium", "low": "low"},
+    "light_summary": {"green": "green", "yellow": "yellow", "red": "red", "grey": "grey"},
+}
+
+# The correction worklist (rcm/batch/worklist.py): the title of an issue the model raised, by its cause.
+WORKLIST_TITLES = {
+    "no_diagnosis": "No diagnosis on the request",
+    "no_complaint": "No complaint documented on the request",
+    "price": "The price is far from the usual price for this service",
+    "amount": "The amount is high for this service",
+    "duplicate": "The same service is repeated in the request",
+    "outlier": "A value is far above what this service usually has",
+    "family_MN": "The payer may question the medical necessity",
+    "family_SE": "The payer may ask for supporting documents",
+    "family_CV": "The payer may question the coverage",
+    "family_BE": "The payer may question the billing",
+    "family_AD": "The payer may give an administrative reason",
+    "review": "A cut is likely: review the request before sending",
+}
+WORKLIST_FIX = {
+    "outlier": "Check the quantity and the price for a data-entry error.",
+    "review": "Review the request against the payer's usual answers before sending.",
+}

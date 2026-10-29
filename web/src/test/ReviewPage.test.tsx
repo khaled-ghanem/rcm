@@ -1,15 +1,15 @@
 import { render, screen, within } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
-import { AuthContext } from "../auth";
-import { LanguageProvider } from "../i18n";
-import { ReviewPage } from "../pages/ReviewPage";
+import { AuthContext } from "../app/auth";
+import { LanguageProvider } from "../shared/i18n";
+import { ReviewPage } from "../app/pages/ReviewPage";
 
 const auth = {
   token: "tok",
   me: { user: "op", role: "operator", tenant_id: "demo" },
   status: "ready" as const,
   error: null,
-  setToken: () => {},
+  ended: null, signIn: async () => {}, signInDemo: async () => {}, signOut: () => {},
 };
 
 const show = () =>
@@ -33,7 +33,8 @@ describe("ReviewPage", () => {
     expect(first.getByText("7")).toBeInTheDocument();
     expect(first.getByText("2026-10-09 10:30")).toBeInTheDocument();
     expect(within(rows[2]).getByText("Service")).toBeInTheDocument();
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
+    const [url, init] = calls.find(([u]) => u.startsWith("/v1/review/names"))!; // the saved mappings load beside it
     expect(url).toContain("/v1/review/names?limit=100");
     expect(new Headers(init.headers).get("Authorization")).toBe("Bearer tok");
   });

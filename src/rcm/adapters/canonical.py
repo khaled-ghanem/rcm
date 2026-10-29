@@ -11,6 +11,7 @@ from rcm.data.claims_parser import RAW_COLUMNS
 
 RAW_DATE_FORMAT = "%m/%d/%Y %I:%M:%S %p"
 MAX_LINES = 500
+REQUEST_REF = "RequestRef"  # the caller's request id: the request's identity in the member history (rcm.db.member_history)
 
 
 class CanonicalLine(BaseModel):
@@ -32,6 +33,8 @@ class CanonicalLine(BaseModel):
     icd_codes: list[str] = Field(default_factory=list, max_length=20)
     chief_complaint: str | None = Field(default=None, max_length=5_000)
     company_name: str | None = Field(default=None, max_length=300)
+    # optional: the hospital's patient id (MRN). Used only for repeat visits; stored as a per-tenant HMAC, never as is
+    patient_id: str | None = Field(default=None, max_length=64)
 
     @field_validator("icd_codes")
     @classmethod
@@ -86,5 +89,6 @@ def to_raw_frame(request: CanonicalRequest) -> tuple[pd.DataFrame, dict[str, int
             "RequestAmount": f"{line.amount:.2f}", "ApprovedQuantity": "", "ApprovedAmount": "", "LastStatus": "",
             "LastApprovalDateTime": "", "LastApprovalStaffRemarks": "", "rejection_reason": "",
             "ICDCODE": ";".join(line.icd_codes), "ChiefComplains": line.chief_complaint or "", "Age": age,
+            "PatientID": line.patient_id or "", REQUEST_REF: line.request_id,
         })
-    return pd.DataFrame(rows, columns=list(RAW_COLUMNS), dtype=object), numbers
+    return pd.DataFrame(rows, columns=[*RAW_COLUMNS, "PatientID", REQUEST_REF], dtype=object), numbers

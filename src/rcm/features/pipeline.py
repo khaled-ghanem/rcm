@@ -100,16 +100,16 @@ class FeaturePipeline:
 
     def _finalize(self, raw: pd.DataFrame) -> pd.DataFrame:
         assert self.vocabulary is not None
-        out = pd.DataFrame(index=raw.index)
+        columns: dict[str, pd.Series] = {}  # built together: adding 76 columns one by one was most of a request's time
         for spec in get_features(self.groups):
             col = raw[spec.name]
             if spec.kind == "cat":
-                out[spec.name] = self.vocabulary.transform_column(spec.name, col)
+                columns[spec.name] = self.vocabulary.transform_column(spec.name, col)
             elif spec.kind == "bool":
-                out[spec.name] = col.fillna(False).astype("int8")
+                columns[spec.name] = col.fillna(False).astype("int8")
             else:
-                out[spec.name] = pd.to_numeric(col, errors="coerce").astype("float32")
-        return out
+                columns[spec.name] = pd.to_numeric(col, errors="coerce").astype("float32")
+        return pd.DataFrame(columns, index=raw.index)
 
     def save(self, directory: str | Path) -> None:
         if self.vocabulary is None:

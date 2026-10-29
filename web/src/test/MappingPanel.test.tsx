@@ -1,13 +1,13 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, vi } from "vitest";
-import { AuthContext } from "../auth";
-import { LanguageProvider } from "../i18n";
-import { MappingPanel, SavedMappings } from "../components/MappingPanel";
-import type { UnresolvedName } from "../api/client";
+import { AuthContext } from "../app/auth";
+import { LanguageProvider } from "../shared/i18n";
+import { MappingPanel, SavedMappings } from "../app/components/MappingPanel";
+import type { UnresolvedName } from "../shared/api/client";
 
 const authFor = (role: string) => ({
-  token: "tok", me: { user: "u", role, tenant_id: "demo" }, status: "ready" as const, error: null, setToken: () => {},
+  token: "tok", me: { user: "u", role, tenant_id: "demo" }, status: "ready" as const, error: null, ended: null, signIn: async () => {}, signInDemo: async () => {}, signOut: () => {},
 });
 const wrap = (ui: React.ReactNode, role = "operator") =>
   render(<AuthContext.Provider value={authFor(role)}><LanguageProvider>{ui}</LanguageProvider></AuthContext.Provider>);

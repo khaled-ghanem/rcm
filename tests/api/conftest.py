@@ -10,7 +10,9 @@ from rcm.models.service import ScoringService
 @pytest.fixture()
 def settings(tmp_path):
     return Settings(_env_file=None, env="test", database_url=f"sqlite:///{tmp_path / 't.db'}", jwt_secret="s" * 32,
-                    hash_secret="h" * 32)
+                    hash_secret="h" * 32, translate_names=False, history_path=None,  # never measure on the real export
+                    data_dir=tmp_path / "data",  # files (batches, audio) never land in the repository's data/
+                    mfa_required=False)  # sign-in tests of one step; tests/api/test_mfa.py turns it on
 
 
 @pytest.fixture()

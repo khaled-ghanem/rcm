@@ -1,0 +1,287 @@
+"""Tables of the knowledge base and of the claims world, filled either by the synthetic world or by real uploads.
+
+One schema, two fillers: `rcm.world.synthetic` writes a coherent simulated world into a sandbox tenant, and the admin
+API (`rcm.api.kb_routes`) writes a real tenant's contracts, payer settings and regulations. Every row carries `origin`:
+
+* `synthetic` — generated (only ever in a sandbox tenant; a real tenant's agent never sees it);
+* `uploaded`  — supplied by the tenant's admin;
+* `official`  — published text (NPHIES, CHI), shared by every tenant;
+* `curated`   — written by the team from official sources (for example a summary of the CHI prior-auth framework).
+
+The answer key of the synthetic world (which denial is winnable and why) is NOT stored here: it lives in the world's
+case-bank file, where no tool of the recovery agent can read it.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime
+
+from sqlalchemy import JSON, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from rcm.db.crypto import EncryptedJSON
+from rcm.db.models import Base
+
+ORIGIN_SYNTHETIC, ORIGIN_UPLOADED, ORIGIN_OFFICIAL, ORIGIN_CURATED = "synthetic", "uploaded", "official", "curated"
+ORIGINS = (ORIGIN_SYNTHETIC, ORIGIN_UPLOADED, ORIGIN_OFFICIAL, ORIGIN_CURATED)
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+# ---- knowledge base ------------------------------------------------------------------------------------------------
+class PayerSetting(Base):
+    """What the tenant knows about one payer: prior-auth threshold, submission and resubmission windows, notes."""
+
+    __tablename__ = "kb_payers"
+    __table_args__ = (UniqueConstraint("tenant_id", "payer", name="uq_kb_payer"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    payer: Mapped[str] = mapped_column(String(200))  # canonical payer name, as `normalize_payer` writes it
+    settings: Mapped[dict] = mapped_column(JSON, default=dict)
+    origin: Mapped[str] = mapped_column(String(16))
+    updated_by: Mapped[str] = mapped_column(String(100))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class Contract(Base):
+    """A provider-payer contract. `terms` holds the machine-readable part (windows, thresholds, exclusions, documents)."""
+
+    __tablename__ = "kb_contracts"
+    __table_args__ = (UniqueConstraint("tenant_id", "reference", name="uq_kb_contract"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    payer: Mapped[str] = mapped_column(String(200), index=True)
+    reference: Mapped[str] = mapped_column(String(100))  # e.g. CT-BUPA-2025; evidence ids use it
+    title: Mapped[str] = mapped_column(String(300))
+    effective_from: Mapped[date] = mapped_column(Date)
+    effective_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+    terms: Mapped[dict] = mapped_column(JSON, default=dict)
+    origin: Mapped[str] = mapped_column(String(16))
+    world_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ContractPrice(Base):
+    __tablename__ = "kb_contract_prices"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    contract_id: Mapped[int] = mapped_column(ForeignKey("kb_contracts.id"), index=True)
+    service_code: Mapped[str] = mapped_column(String(64), index=True)
+    service_name: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    price: Mapped[float] = mapped_column(Float)
+    effective_from: Mapped[date] = mapped_column(Date)
+    effective_to: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+
+class ContractClause(Base):
+    """One clause of a contract, citable as `clause:<contract reference>#<ref>`."""
+
+    __tablename__ = "kb_contract_clauses"
+    __table_args__ = (UniqueConstraint("contract_id", "ref", name="uq_kb_clause"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    contract_id: Mapped[int] = mapped_column(ForeignKey("kb_contracts.id"), index=True)
+    ref: Mapped[str] = mapped_column(String(32))  # e.g. "5.2"
+    topic: Mapped[str] = mapped_column(String(32))  # pricing | authorization | submission | resubmission | coverage | documents | emergency | general
+    title: Mapped[str] = mapped_column(String(300))
+    text_en: Mapped[str] = mapped_column(Text)
+    text_ar: Mapped[str | None] = mapped_column(Text, nullable=True)
+    meaning: Mapped[dict] = mapped_column(JSON, default=dict)  # the structured fact the clause states, when it has one
+
+
+class RegulationSection(Base):
+    """A section of a regulation or standard (NPHIES, CHI), citable as `reg:<source>#<ref>`. tenant_id NULL = shared."""
+
+    __tablename__ = "kb_regulation_sections"
+    __table_args__ = (UniqueConstraint("tenant_id", "source", "ref", name="uq_kb_regulation"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    source: Mapped[str] = mapped_column(String(64))  # e.g. NPHIES-IG, NPHIES-REASONS, CHI-PA
+    ref: Mapped[str] = mapped_column(String(64))
+    title: Mapped[str] = mapped_column(String(300))
+    text: Mapped[str] = mapped_column(Text)
+    text_ar: Mapped[str | None] = mapped_column(Text, nullable=True)
+    url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    origin: Mapped[str] = mapped_column(String(16))
+
+
+# ---- the claims world ----------------------------------------------------------------------------------------------
+class Member(Base):
+    """A covered member: only a keyed hash, the payer, the policy class and the coverage dates."""
+
+    __tablename__ = "members"
+    __table_args__ = (UniqueConstraint("tenant_id", "member_key", "payer", name="uq_member"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    member_key: Mapped[str] = mapped_column(String(64), index=True)
+    payer: Mapped[str] = mapped_column(String(200))
+    policy_class: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    policy_start: Mapped[date] = mapped_column(Date)
+    policy_end: Mapped[date] = mapped_column(Date)
+    origin: Mapped[str] = mapped_column(String(16))
+    world_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class PriorAuthorization(Base):
+    """One service of a prior authorization (an approval can cover several services under one reference)."""
+
+    __tablename__ = "pa_records"
+    __table_args__ = (UniqueConstraint("tenant_id", "pa_ref", "service_code", name="uq_pa_service"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    pa_ref: Mapped[str] = mapped_column(String(64))
+    member_key: Mapped[str] = mapped_column(String(64), index=True)
+    payer: Mapped[str] = mapped_column(String(200))
+    service_code: Mapped[str] = mapped_column(String(64))
+    requested_qty: Mapped[float] = mapped_column(Float)
+    approved_qty: Mapped[float] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(16))  # approved | partial | rejected
+    decided_on: Mapped[date] = mapped_column(Date)
+    valid_until: Mapped[date] = mapped_column(Date)
+    origin: Mapped[str] = mapped_column(String(16))
+    world_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class Claim(Base):
+    """A claim as submitted (NPHIES-like). Immutable once submitted; a resubmission is a new claim with `related_ref`."""
+
+    __tablename__ = "claims"
+    __table_args__ = (UniqueConstraint("tenant_id", "claim_ref", name="uq_claim_ref"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    claim_ref: Mapped[str] = mapped_column(String(64))
+    related_ref: Mapped[str | None] = mapped_column(String(64), nullable=True)  # the original, for a resubmission ("prior")
+    member_key: Mapped[str] = mapped_column(String(64), index=True)
+    payer: Mapped[str] = mapped_column(String(200), index=True)
+    encounter_type: Mapped[str] = mapped_column(String(32))  # outpatient | emergency | inpatient
+    department: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    service_date: Mapped[date] = mapped_column(Date)
+    submitted_on: Mapped[date] = mapped_column(Date)
+    diagnoses: Mapped[list] = mapped_column(EncryptedJSON, default=list)  # encrypted when RCM_DATA_KEY is set
+    pa_refs: Mapped[list] = mapped_column(JSON, default=list)  # approvals referenced on the claim
+    attachments: Mapped[list] = mapped_column(JSON, default=list)  # document refs sent with the claim
+    origin: Mapped[str] = mapped_column(String(16))
+    world_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    # the branch the claim was uploaded for (rcm.admin.branches); None = the whole hospital
+    site_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+
+
+class ClaimItem(Base):
+    __tablename__ = "claim_items"
+    __table_args__ = (UniqueConstraint("claim_id", "seq", name="uq_claim_item"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    claim_id: Mapped[int] = mapped_column(ForeignKey("claims.id"), index=True)
+    seq: Mapped[int] = mapped_column(Integer)
+    service_code: Mapped[str] = mapped_column(String(64))
+    service_name: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    service_category: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    quantity: Mapped[float] = mapped_column(Float)
+    unit_price: Mapped[float] = mapped_column(Float)
+    amount: Mapped[float] = mapped_column(Float)
+    invoice_no: Mapped[str] = mapped_column(String(64))
+    sbs_code: Mapped[str | None] = mapped_column(String(16), nullable=True)  # the standard code sent to NPHIES, when known
+
+
+class ClaimDecision(Base):
+    """The payer's decision on one item in one round (round 1 = the original adjudication)."""
+
+    __tablename__ = "claim_decisions"
+    __table_args__ = (UniqueConstraint("claim_id", "round", "item_seq", name="uq_claim_decision"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    claim_id: Mapped[int] = mapped_column(ForeignKey("claims.id"), index=True)
+    round: Mapped[int] = mapped_column(Integer, default=1)
+    item_seq: Mapped[int] = mapped_column(Integer)
+    outcome: Mapped[str] = mapped_column(String(16))  # approved | partial | denied
+    approved_qty: Mapped[float | None] = mapped_column(Float, nullable=True)
+    approved_amount: Mapped[float] = mapped_column(Float)
+    reason_codes: Mapped[list] = mapped_column(JSON, default=list)
+    remark: Mapped[str | None] = mapped_column(Text, nullable=True)
+    info_request: Mapped[str | None] = mapped_column(Text, nullable=True)  # what the payer asked for (NPHIES CommunicationRequest)
+    decided_on: Mapped[date] = mapped_column(Date)
+
+
+class ClaimDocument(Base):
+    """A clinical or administrative document the provider holds for a claim, split into citable sections."""
+
+    __tablename__ = "claim_documents"
+    __table_args__ = (UniqueConstraint("tenant_id", "doc_ref", name="uq_claim_document"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    claim_id: Mapped[int] = mapped_column(ForeignKey("claims.id"), index=True)
+    doc_ref: Mapped[str] = mapped_column(String(64))
+    doc_type: Mapped[str] = mapped_column(String(48))  # clinical_note | radiology_request | treatment_plan | consultant_report | lab_result
+    title: Mapped[str] = mapped_column(String(300))
+    sections: Mapped[list] = mapped_column(EncryptedJSON, default=list)  # [{"ref", "heading", "text"}], encrypted with a key
+    origin: Mapped[str] = mapped_column(String(16))
+
+
+# ---- recovery work ----------------------------------------------------------------------------------------------------
+class RecoveryResolution(Base):
+    """Stage 2 of the two-stage intake (rcm.recovery_agent.sufficiency): what the agent made of the one paper a person
+    uploaded for a denied item. `body` holds the quotes, what is missing, the justification or the documentation query
+    and the NPHIES message, and is encrypted (the quotes are clinical text). Never written for a synthetic tenant."""
+
+    __tablename__ = "recovery_resolutions"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    claim_ref: Mapped[str] = mapped_column(String(64), index=True)
+    item_seq: Mapped[int] = mapped_column(Integer)
+    doc_type: Mapped[str] = mapped_column(String(40))
+    doc_ref: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    sufficient: Mapped[bool] = mapped_column(default=False)
+    body: Mapped[dict] = mapped_column(EncryptedJSON, default=dict)
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class RecoveryPackage(Base):
+    """What the recovery agent prepared for one claim and round, and what people did with it.
+
+    status: draft (the agent's proposal) -> approved (a person checked it, maybe edited the letters) -> sent; or rejected;
+    a newer draft for the same claim and round supersedes an older one. `body` holds the package (actions, letters,
+    citations, tasks, corrections) and the evidence it was built from, so an edited letter can be checked again.
+    """
+
+    __tablename__ = "recovery_packages"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    claim_ref: Mapped[str] = mapped_column(String(64), index=True)
+    round: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(16), default="draft")
+    agent: Mapped[str] = mapped_column(String(64))
+    payer: Mapped[str] = mapped_column(String(200))
+    at_stake: Mapped[float] = mapped_column(Float, default=0.0)
+    priority: Mapped[float] = mapped_column(Float, default=0.0)  # expected recovery in SAR
+    deadline: Mapped[date | None] = mapped_column(Date, nullable=True)
+    sending: Mapped[bool] = mapped_column(default=False)  # does it send anything to the payer
+    body: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    reviewed_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    sent_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+
+class CodeMapping(Base):
+    """A tenant's internal service code and the standard code(s) it is billed with: proposed by the matcher (and
+    optionally a language model), decided by a person. A decision is never overwritten by a later suggestion."""
+
+    __tablename__ = "code_mappings"
+    __table_args__ = (UniqueConstraint("tenant_id", "system", "internal_code", name="uq_code_mapping"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    system: Mapped[str] = mapped_column(String(16), default="SBS")
+    internal_code: Mapped[str] = mapped_column(String(64))
+    internal_name: Mapped[str] = mapped_column(String(300))
+    category: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lines: Mapped[int] = mapped_column(Integer, default=0)  # how often the hospital bills it, to review the biggest first
+    status: Mapped[str] = mapped_column(String(16), default="suggested")  # suggested | confirmed | rejected | unmatched
+    standard_codes: Mapped[list] = mapped_column(JSON, default=list)
+    confidence: Mapped[str | None] = mapped_column(String(8), nullable=True)  # high | medium | low | none
+    method: Mapped[str] = mapped_column(String(16), default="matcher")  # matcher | llm | person
+    candidates: Mapped[list] = mapped_column(JSON, default=list)  # the ranked candidates shown to the reviewer
+    updated_by: Mapped[str] = mapped_column(String(100))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

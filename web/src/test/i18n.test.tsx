@@ -1,10 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, vi } from "vitest";
-import { en } from "../i18n/en";
-import { ar } from "../i18n/ar";
-import { LanguageProvider, STORAGE_KEY, detectLang, makeTranslator } from "../i18n";
-import { LanguageToggle } from "../components/LanguageToggle";
+import { en } from "../shared/i18n/en";
+import { ar } from "../shared/i18n/ar";
+import { LanguageProvider, STORAGE_KEY, detectLang, makeTranslator } from "../shared/i18n";
+import { LanguageToggle } from "../shared/components/LanguageToggle";
 
 describe("dictionaries", () => {
   it("have identical key sets", () => {
@@ -35,27 +35,23 @@ describe("LanguageToggle", () => {
 
   const setup = () => render(<LanguageProvider><LanguageToggle /></LanguageProvider>);
 
-  it("defaults from navigator.language", () => {
-    vi.spyOn(navigator, "languages", "get").mockReturnValue(["ar-EG"]);
+  it("starts in Arabic whatever the browser's language", () => {
     expect(detectLang()).toBe("ar");
-    vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-US"]);
-    expect(detectLang()).toBe("en");
   });
 
-  it("sets lang/dir on change and persists the choice", async () => {
-    vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-US"]);
+  it("opens in Arabic for a first visit, then switches and keeps the choice", async () => {
+    vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-US"]); // an English browser still opens in Arabic
     setup();
-    expect(document.documentElement.lang).toBe("en");
-    expect(document.documentElement.dir).toBe("ltr");
-
-    await userEvent.click(screen.getByRole("button", { name: /Switch language/ }));
     expect(document.documentElement.lang).toBe("ar");
     expect(document.documentElement.dir).toBe("rtl");
-    expect(window.localStorage.getItem(STORAGE_KEY)).toBe("ar");
 
     await userEvent.click(screen.getByRole("button"));
     expect(document.documentElement.lang).toBe("en");
     expect(document.documentElement.dir).toBe("ltr");
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBe("en");
+
+    await userEvent.click(screen.getByRole("button"));
+    expect(document.documentElement.lang).toBe("ar");
   });
 
   it("restores the stored language", () => {
@@ -67,9 +63,9 @@ describe("LanguageToggle", () => {
   it("still works when localStorage throws", async () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); });
-    vi.spyOn(navigator, "languages", "get").mockReturnValue(["en-US"]);
     setup();
+    expect(document.documentElement.dir).toBe("rtl"); // Arabic first, nothing stored
     await userEvent.click(screen.getByRole("button"));
-    expect(document.documentElement.dir).toBe("rtl");
+    expect(document.documentElement.dir).toBe("ltr");
   });
 });

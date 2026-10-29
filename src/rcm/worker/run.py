@@ -19,12 +19,18 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from rcm.batch.jobs import next_queued_batch_id, requeue_stale, run_batch
 from rcm.config import Settings, get_settings
+from rcm.db.member_history import member_history
 from rcm.db.models import Batch
 from rcm.db.review import record_unseen
 from rcm.db.session import create_schema, make_engine, make_session_factory
+from rcm.localize.factory import make_localizer
+from rcm.localize.translator import NameLocalizer
 from rcm.logging import configure_logging, get_logger
 from rcm.models.registry import Registry
 from rcm.models.service import ScoringService
+from rcm.rules.store import RuleStore, seeds_from_yaml
+from rcm.services.s3_storage import configure as configure_store
+from rcm.world.kb import pa_thresholds
 
 log = get_logger("worker")
 
@@ -37,21 +43,29 @@ def claim(sessions: sessionmaker[Session], batch_id: str) -> bool:
         return result.rowcount == 1
 
 
-def process_one(sessions: sessionmaker[Session], service: ScoringService, work_dir: Path) -> bool:
+def process_one(
+    sessions: sessionmaker[Session], service: ScoringService, work_dir: Path, localizer: NameLocalizer | None = None
+) -> bool:
     """Process the oldest queued batch. Returns True when a batch was handled."""
     batch_id = next_queued_batch_id(sessions)
     if batch_id is None or not claim(sessions, batch_id):
         return False
     log.info("processing batch %s", batch_id)
-    run_batch(batch_id, sessions, service, work_dir)
+    run_batch(batch_id, sessions, service, work_dir, localizer=localizer)
     return True
 
 
 def build_service(settings: Settings, sessions: sessionmaker[Session]) -> ScoringService:
+    """The same service as the API's, with the same per-tenant rules (both read them from the shared database)."""
     rules = settings.rules_dir / "rules.yaml"
+    rules_path = str(rules) if rules.exists() else None
+    store = RuleStore(sessions, seeds_from_yaml(rules_path))
     return ScoringService(
-        Registry(settings.registry_dir), str(rules) if rules.exists() else None, outlier_cut_boost=settings.outlier_cut_boost,
-        novelty_sink=lambda tenant, counts: record_unseen(sessions, tenant, counts),
+        Registry(settings.registry_dir), rules_path, outlier_cut_boost=settings.outlier_cut_boost,
+        novelty_sink=lambda tenant, counts: record_unseen(sessions, tenant, counts), rule_source=store.active_ruleset,
+        threshold_source=lambda tenant: pa_thresholds(sessions, tenant),  # the payers' PA thresholds, as in the API
+        member_history=member_history(settings, sessions),
+        tenant_models_max=settings.tenant_models_max,
     )
 
 
@@ -64,8 +78,10 @@ def main(argv: list[str] | None = None) -> int:
     engine = make_engine(settings.database_url)
     create_schema(engine)
     sessions = make_session_factory(engine)
+    configure_store(settings)  # the batch files the API wrote are in S3 when a bucket is set
     service = build_service(settings, sessions)
     work_dir = settings.data_dir / "batches"
+    localizer = make_localizer(settings, sessions)
     stopping = False
 
     def _stop(*_: object) -> None:
@@ -78,7 +94,7 @@ def main(argv: list[str] | None = None) -> int:
     if requeued:
         log.warning("requeued %d stale batches", requeued)
     while not stopping:
-        if process_one(sessions, service, work_dir):
+        if process_one(sessions, service, work_dir, localizer):
             continue
         if args.once:
             break
