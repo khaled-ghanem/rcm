@@ -92,8 +92,6 @@ def test_network_ranges_monitor_then_enforce_without_locking_the_admin_out(clien
     assert locked.status_code == 409 and locked.json()["error"]["code"] == "network_lockout"
     assert outside.put("/v1/admin/settings/network", headers=admin, json={"mode": "monitor"}).status_code == 200
     assert outside.get("/v1/admin/users", headers=admin).status_code == 200  # monitor refuses nothing ...
-        import time
-        time.sleep(1.5)
     import time
     time.sleep(1.5)
     events = inside.get("/v1/admin/audit?action=network_would_block", headers=admin).json()["events"]
