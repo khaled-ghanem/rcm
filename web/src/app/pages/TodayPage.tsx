@@ -47,14 +47,19 @@ export function TodayPage() {
     getWorklist(token, latestId, { lang, page_size: TOP, open_only: true }).then(setWork).catch(setError);
   }, [token, latestId, lang]);
 
-  const hour = new Date().getHours();
   const open = work ? work.summary.requests - work.summary.corrected : 0;
   return (
     <section aria-labelledby="today-h" className="today">
+      <h2 id="today-h" className="sr-only">{t("svc.prior_auth.view.overview")}</h2>
+      {batches && (
+        <IntakeCard step="1" title={t("intake.pa.title")} lede={t("intake.pa.lede")} hasData={latest != null} template="requests"
+          summary={latest ? t("intake.pa.loaded", { file: latest.filename }) : undefined}>
+          {me?.role === "viewer" ? <p className="muted">{t("up.viewer")}</p> : <><BranchNote /><UploadPage embedded /></>}
+          <RecentFiles />
+        </IntakeCard>
+      )}
       <div className="today-head">
         <div className="today-intro">
-          <p className="muted small">{fmt.date(new Date().toISOString())}</p>
-          <h2 id="today-h" className="view-title">{t(hour < 12 ? "today.morning" : "today.evening")}</h2>
           {work && open > 0 && (
             <p className="today-lede">
               {t("today.summary", { n: fmt.num(open), amount: fmt.amount(work.summary.at_risk) })}
@@ -74,13 +79,6 @@ export function TodayPage() {
       </div>
       <ErrorBanner message={error ? errorMessage(error, t) : null} />
       {!batches && !error && <Spinner label={t("common.loading")} />}
-      {batches && (
-        <IntakeCard step="1" title={t("intake.pa.title")} lede={t("intake.pa.lede")} hasData={latest != null} template="requests"
-          summary={latest ? t("intake.pa.loaded", { file: latest.filename }) : undefined}>
-          {me?.role === "viewer" ? <p className="muted">{t("up.viewer")}</p> : <><BranchNote /><UploadPage embedded /></>}
-          <RecentFiles />
-        </IntakeCard>
-      )}
 
       <div className="today-grid">
         {latest && work && work.requests.length > 0 && (

@@ -165,28 +165,12 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
             </div>
           </div>
 
-          <dl className="kpi-strip" data-testid="tri-kpis">
-            <div className="kpi-cell">
-              <dt>{t("tri.kpi.denied")}</dt>
-              <dd><Ltr>{fmt.amount(summary.at_stake)}</Ltr> <small>{t("kpi.sar")}</small></dd>
-              <dd className="kpi-note">{t("tri.bucketCount", loaded)}</dd>
-            </div>
-            <div className="kpi-cell">
-              <dt>{t("tri.kpi.recoverable")}</dt>
-              <dd><Ltr>{fmt.amount(Math.max(0, summary.at_stake - summary.buckets.close.at_stake))}</Ltr> <small>{t("kpi.sar")}</small></dd>
-              <dd className="kpi-note">{t("tri.kpi.recoverableNote")}</dd>
-            </div>
-            <div className="kpi-cell is-green">
-              <dt>{t("tri.kpi.ready")}</dt>
-              <dd><Ltr>{fmt.num(summary.buckets.ready.items)}</Ltr> <small>{t("tri.kpi.lines")}</small></dd>
-              <dd className="kpi-note"><Ltr>{fmt.amount(summary.buckets.ready.at_stake)}</Ltr> {t("kpi.sar")}</dd>
-            </div>
-            <div className="kpi-cell is-amber">
-              <dt>{t("tri.kpi.document")}</dt>
-              <dd><Ltr>{fmt.num(summary.buckets.document.items)}</Ltr> <small>{t("tri.kpi.lines")}</small></dd>
-              <dd className="kpi-note"><Ltr>{fmt.amount(summary.buckets.document.at_stake)}</Ltr> {t("kpi.sar")}</dd>
-            </div>
-          </dl>
+          <p className="tri-summary" data-testid="tri-kpis">
+            {t("tri.summary", {
+              denied: fmt.amount(summary.at_stake), lines: fmt.num(summary.items), claims: fmt.num(summary.claims),
+              recoverable: fmt.amount(Math.max(0, summary.at_stake - summary.buckets.close.at_stake)),
+            })}
+          </p>
 
           <div className="wl-tabs" role="tablist" aria-label={t("svc.recovery.view.triage")} data-testid="tri-tabs">
             {TABS.filter((b) => b !== "review" || tabCount("review") > 0 || bucket === "review").map((b) => (

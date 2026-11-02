@@ -72,15 +72,12 @@ const mount = (role = "operator") =>
   render(<MemoryRouter><AuthContext.Provider value={auth(role)}><LanguageProvider><TriagePanel canEdit={role !== "viewer"} /></LanguageProvider></AuthContext.Provider></MemoryRouter>);
 
 describe("TriagePanel", () => {
-  it("shows four numbers from the loaded lines, the tabs, and one action per row", async () => {
+  it("sums the money in one sentence, counts on the tabs, and one action per row", async () => {
     const fetchMock = vi.fn(async (url: string) => (url.startsWith("/v1/recovery/triage") ? json(PAGE) : json({}, 404)));
     vi.stubGlobal("fetch", fetchMock);
     mount();
-    const kpis = await screen.findByTestId("tri-kpis");
-    expect(kpis).toHaveTextContent("Total denied1,550");
-    expect(kpis).toHaveTextContent("Recoverable1,100");  // everything but the 450 closed as right
-    expect(kpis).toHaveTextContent("Ready to send now1 lines");
-    expect(kpis).toHaveTextContent("Waiting for one paper1 lines");
+    const summary = await screen.findByTestId("tri-kpis");
+    expect(summary).toHaveTextContent("Denied: 1,550 SAR in 5 lines of 4 claims. Recoverable: 1,100 SAR");  // all but the 450 closed
     const tabs = screen.getByTestId("tri-tabs");
     expect(within(tabs).getAllByRole("tab").map((x) => x.textContent)).toEqual(
       ["All5", "Ready now, no paper1", "Needs one paper1", "Not recoverable3"]);  // no "a person decides" tab when empty

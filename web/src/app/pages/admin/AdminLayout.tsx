@@ -75,9 +75,9 @@ export function AdminLayout({ children }: { children: ReactNode }) {
     else signOut();
   };
   return (
-    <>
+    <div className="app-shell console-shell">
       <header className="site-header admin-bar">
-        <div className="site-header-row app-shell">
+        <div className="site-header-row">
           <Logo to="/admin" tone="light" />
           <span className="admin-tag"><Icon name="shield" size={14} /><span className="hide-xs">{t("site.adminConsole")}</span></span>
           <div className="header-actions">
@@ -109,7 +109,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
       <main id="main" className="site-main">
         <div className="page">{children}</div>
       </main>
-    </>
+    </div>
   );
 }
 

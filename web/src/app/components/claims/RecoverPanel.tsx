@@ -8,8 +8,6 @@ import { useAuth } from "../../auth";
 import { enumLabel, useNameIn, useT } from "../../../shared/i18n";
 import { useFmt } from "../../../shared/i18n/format";
 import { Disclosure, ErrorBanner, Ltr, Spinner } from "../../../shared/components/Common";
-import { Icon } from "../../../shared/components/Icon";
-import { LetterVignette } from "../../../shared/components/Vignettes";
 import { RowDeadline } from "./Deadline";
 import { PackageDrawer } from "./PackageDrawer";
 
@@ -58,17 +56,10 @@ export function RecoverPanel({ canEdit, canApprove = canEdit, reloadKey }: { can
       <h2 id="recover-h" className="sr-only">{t("claims.tab.recover")}</h2>
       <ErrorBanner message={error == null ? null : errorMessage(error, t)} />
       {queue && queue.total === 0 && !filtered && (
-        <section className="onboard is-dark" data-testid="agent-empty" aria-labelledby="agent-empty-h">
-          <div>
-            <h3 id="agent-empty-h">{t("agent.empty.title")}</h3>
-            <p>{t("agent.empty.body")}</p>
-            <ol>{(["rec.onboard.1", "rec.onboard.2", "rec.onboard.3"] as const).map((k) => <li key={k}>{t(k)}</li>)}</ol>
-            <div className="onboard-actions">
-              {canEdit && <Link to="/recovery#intake" className="btn btn-primary btn-lg"><Icon name="upload" size={18} />{t("svc.recovery.action")}</Link>}
-              <Link to="/recovery/cases" className="btn btn-lg hero-secondary">{t("rec.onboard.cases")}</Link>
-            </div>
-          </div>
-          <LetterVignette />
+        <section className="empty-plain" data-testid="agent-empty" aria-labelledby="agent-empty-h">
+          <h3 id="agent-empty-h">{t("agent.empty.title")}</h3>
+          <p>{t("agent.empty.body")}</p>
+          <Link to="/recovery" className="btn">{t("agent.empty.go")}</Link>
         </section>
       )}
       {queue && (queue.total > 0 || filtered) && (

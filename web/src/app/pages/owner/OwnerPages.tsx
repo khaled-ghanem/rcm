@@ -34,9 +34,9 @@ export function OwnerLayout({ children }: { children: ReactNode }) {
   // a hospital's own page belongs to the hospitals tab
   const hospitals = () => tab({ isActive: pathname === "/owner" || pathname.startsWith("/owner/hospitals/") });
   return (
-    <>
+    <div className="app-shell console-shell">
       <header className="site-header admin-bar owner-bar">
-        <div className="site-header-row app-shell">
+        <div className="site-header-row">
           <Logo to="/owner" tone="light" />
           <span className="admin-tag owner-tag"><Icon name="key" size={14} /><span className="hide-xs">{t("owner.console")}</span></span>
           <div className="header-actions">
@@ -62,7 +62,7 @@ export function OwnerLayout({ children }: { children: ReactNode }) {
       <main id="main" className="site-main">
         <div className="page">{children}</div>
       </main>
-    </>
+    </div>
   );
 }
 

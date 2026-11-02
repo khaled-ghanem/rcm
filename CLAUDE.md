@@ -934,6 +934,14 @@ mapping was already there. Recent updates and invariants for Claude to keep in m
   or Excel / CSV, by extension; approvals and coverage optional), step 2 the worklist (four numbers from the data,
   tabs ready / one paper / not recoverable, one action per row; the drawer leads with the one paper or the fix).
   Prior auth, Claim Check and Insights each take their own file on their own page. Header: teal-navy, services as tabs.
+- **One restrained system (2026-11-03, the owner: "the colours are not coherent; number boxes look AI-made")**: in
+  the platform one accent (teal) and no gold; plain icons, never icon tiles; figures as a ruled row of plain text
+  (`.kpis`), never boxes of big numbers; the workspace is a list of the person's services, one sentence each
+  ("label: number", grammar-safe for any count), no greeting and no money band; Recovery's figures are one sentence
+  (the counts are on its tabs); service headers are title + one plain line (`svc.<id>.work`, no "AI agent") + tabs,
+  no breadcrumb, icon or second upload button; empty lists are a sentence and a link, never an illustration; the
+  admin and owner homes are lists; the consoles' bar is the same teal-navy. Fixed with it: `app-shell` had landed on
+  the consoles' header row (a pale bar with unreadable text). Rules in the last block of site.css.
 - **Look**: `.app-shell` (last block of site.css) flattens the platform (no gradients or glows, 12px cards, 1px
   borders, slate page, teal `#0f766e` action, status colours only for status, tabular figures); site unchanged.
 - **Hardening**: security headers on every API answer (nosniff, X-Frame-Options DENY, Referrer-Policy, COOP,
