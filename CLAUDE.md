@@ -958,5 +958,9 @@ mapping was already there. Recent updates and invariants for Claude to keep in m
   integrity check, `~/teriaq-backups` on each server, newest 14; `make server-backup | demo-backup | cloud-backup`).
 - **Not done** (judged out of scope or needing the owner): a content-security policy for the web pages (PayPal and
   the dictation microphone need a tested list); a batch scrub of all unbilled claims at once (Claim Check still checks
-  one claim at a time); per-branch scope for the trusted-browser list; the dev server was not redeployed.
+  one claim at a time); per-branch scope for the trusted-browser list.
+- **Deployed 2026-11-02 22:20 UTC** to both servers with `make cloud-deploy` (each database copied first to
+  `~/teriaq-backups`; checked after: services up with no restart or OOM, healthz/readyz 200, `auth_grants` and the
+  indexes present, WAL on, the public links 200, the refresh cookie Secure + HttpOnly, HSTS over https). The SSH rule
+  of `teriaq-dev-ssh` now allows the owner's address of that day (it changes with the home connection).
 
