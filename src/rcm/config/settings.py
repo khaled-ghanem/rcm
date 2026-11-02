@@ -38,10 +38,18 @@ class Settings(BaseSettings):
     redis_url: str = "redis://localhost:6379/0"
 
     jwt_secret: str = "change-me"
-    session_minutes: int = Field(default=720, ge=5)  # how long a web sign-in lasts (12 hours: one shift)
-    # two-step sign-in (rcm.admin.mfa): administrators (Teriaq's owner included) must use an authenticator app, and a
-    # hospital may require it of everyone; off only for local development and tests
-    mfa_required: bool = True
+    session_minutes: int = Field(default=720, ge=5)  # how long one web session lasts (12 hours: one shift)
+    # staying signed in (rcm.api.grants): the browser renews its session without the password while it is used at least
+    # once in this many days (0 = sign in every session)
+    refresh_days: int = Field(default=30, ge=0, le=90)
+    # a browser where the person passed the second step skips it for this many days if they tick "trust this browser"
+    # (0 = always ask); a new password or a reset second step ends it
+    trusted_device_days: int = Field(default=30, ge=0, le=90)
+    # two-step sign-in (rcm.admin.mfa): when on, administrators (Teriaq's owner included) must use an authenticator app,
+    # and a hospital may require it of everyone. Unset: on in prod, off in dev and test. REQUIRE_MFA=0 turns it off on a
+    # server (the demo); people who turned it on themselves are still asked for their code.
+    mfa_required: bool = Field(default=False, validation_alias=AliasChoices(
+        "mfa_required", "RCM_MFA_REQUIRED", "REQUIRE_MFA", "RCM_REQUIRE_MFA"))
     mfa_issuer: str = "Teriaq"  # the name the authenticator app shows next to the account
     # the first admin, made at start when no account has this name (the password only ever comes from the environment)
     bootstrap_admin_username: str = ""
@@ -141,6 +149,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _reject_default_secrets_in_prod(self) -> Settings:
+        if "mfa_required" not in self.model_fields_set:  # nobody said: required on a production server only
+            self.mfa_required = self.env == "prod"
         if self.env == "prod":
             for name in ("jwt_secret", "hash_secret"):
                 if getattr(self, name) in _DEFAULT_SECRETS:

@@ -17,6 +17,9 @@ x-env: &env
   RCM_BOOTSTRAP_ADMIN_TENANT: teriaq
   RCM_PULL_MODELS_ON_START: "0"
   RCM_TENANT_MODELS_MAX: "0"
+  # synthetic data only: nobody is made to set up two-step sign-in here (whoever turned it on is still asked, and a
+  # browser they trust skips the code for 30 days); the subscribers' platform (docker/ec2) keeps it required
+  REQUIRE_MFA: "0"
 services:
   api:
     image: teriaq-demo-api

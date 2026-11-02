@@ -12,6 +12,8 @@ import re
 import zipfile
 from xml.etree import ElementTree
 
+from rcm.data.archive import ArchiveError, check_zip
+
 MAX_BYTES = 15 * 1024 * 1024
 MAX_PAGES = 60
 MIN_CHARS = 20  # less text than this in the whole paper: a scan or an empty page
@@ -116,9 +118,10 @@ def _pdf(content: bytes) -> list[tuple[str, str]]:
 
 def _docx(content: bytes) -> list[tuple[str, str]]:
     try:
+        check_zip(content)
         with zipfile.ZipFile(io.BytesIO(content)) as z:
             root = ElementTree.fromstring(z.read("word/document.xml"))
-    except (zipfile.BadZipFile, KeyError, ElementTree.ParseError):
+    except (zipfile.BadZipFile, KeyError, ElementTree.ParseError, ArchiveError):
         raise Unreadable("The Word file could not be opened.", "تعذّر فتح ملف Word.") from None
     paragraphs = ["".join(t.text or "" for t in p.iter(f"{WORD_NS}t")) for p in root.iter(f"{WORD_NS}p")]
     return [("p1", _clean("\n".join(p for p in paragraphs if p.strip())))]

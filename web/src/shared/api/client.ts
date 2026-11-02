@@ -554,24 +554,81 @@ export async function parseError(res: Response): Promise<ApiError> {
 }
 
 let onUnauthorized: (() => void) | null = null;
+let onRefreshed: ((session: Session) => void) | null = null;
+/** The session the browser's refresh cookie may renew: the person's own (never a support tab's or a demo's). */
+let refreshable: string | null = null;
+/** A session that was renewed -> the one that replaced it, so a call made with the old one uses the new one. */
+const replaced = new Map<string, string>();
+let refreshing: Promise<Session | null> | null = null;
 
-/** Called when a signed-in call answers 401 (the session ended): the app signs out and asks to sign in again. */
+/** Called when a signed-in call answers 401 and the session cannot be renewed: the app asks to sign in again. */
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
   onUnauthorized = handler;
 }
 
-export async function request(path: string, init: RequestInit = {}, token?: string): Promise<Response> {
+/** Called with the new session after a silent renewal (the app keeps it and re-renders with it). */
+export function setRefreshedHandler(handler: ((session: Session) => void) | null): void {
+  onRefreshed = handler;
+}
+
+/** Which session a 401 may renew from the refresh cookie (null: none, e.g. a support tab). */
+export function setRefreshable(token: string | null): void {
+  refreshable = token;
+}
+
+function latest(token?: string): string | undefined {
+  let current = token;
+  for (let hops = 0; current && replaced.has(current) && hops < 20; hops += 1) current = replaced.get(current);
+  return current;
+}
+
+/**
+ * A new session from the browser's refresh cookie (HttpOnly: this page never reads it), or null when there is none
+ * that works. One request at a time: calls that fail together wait for the same renewal.
+ */
+export function refreshSession(): Promise<Session | null> {
+  if (!refreshing) {
+    refreshing = fetch(`${BASE}/v1/auth/refresh`, { method: "POST", credentials: "include" })
+      .then(async (res) => (res.ok ? ((await res.json()) as Session) : null))
+      .catch(() => null)
+      .finally(() => { refreshing = null; });
+  }
+  return refreshing;
+}
+
+/** Ends this browser's refresh cookie on the server (signing out); trusted browsers stay trusted. */
+export function signOutServer(): Promise<void> {
+  return fetch(`${BASE}/v1/auth/logout`, { method: "POST", credentials: "include" }).then(() => undefined, () => undefined);
+}
+
+async function send(path: string, init: RequestInit, token?: string): Promise<Response> {
   const headers = new Headers(init.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  let res: Response;
   try {
-    res = await fetch(`${BASE}${path}`, { ...init, headers });
+    // the sign-in routes read and set the HttpOnly sign-in cookies, also when the API is on another origin
+    return await fetch(`${BASE}${path}`, { ...init, headers, ...(path.startsWith("/v1/auth/") ? { credentials: "include" as const } : {}) });
   } catch {
     throw new ApiError(0, "network_error", "Cannot reach the server. Check your connection and try again.");
   }
+}
+
+export async function request(path: string, init: RequestInit = {}, token?: string): Promise<Response> {
+  let used = latest(token);
+  let res = await send(path, init, used);
+  if (res.status === 401 && used && used === refreshable) {
+    // the short session ended: renew it from the refresh cookie and try once more, without asking for the password
+    const session = await refreshSession();
+    if (session) {
+      if (used !== session.access_token) replaced.set(used, session.access_token);
+      refreshable = session.access_token;
+      onRefreshed?.(session);
+      used = session.access_token;
+      res = await send(path, init, used);
+    }
+  }
   if (!res.ok) {
     const error = await parseError(res);
-    if (res.status === 401 && token) onUnauthorized?.();
+    if (res.status === 401 && used) onUnauthorized?.();
     throw error;
   }
   return res;
@@ -597,6 +654,8 @@ export interface MfaChallenge {
   mfa_token: string;
   expires_in: number;
   console: "app" | "admin";
+  /** How long "trust this browser" lasts, in days (0 or absent: not offered). */
+  trust_days?: number;
 }
 export const isChallenge = (x: Session | MfaChallenge): x is MfaChallenge => "mfa" in x;
 export const signIn = (username: string, password: string, console: "app" | "admin") =>

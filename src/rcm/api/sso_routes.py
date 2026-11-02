@@ -27,6 +27,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import delete, func, select
 
 from rcm.admin import invites, network, sso
+from rcm.api import grants
 from rcm.api.accounts import AccountError, create_account
 from rcm.api.mfa_routes import finish_sign_in
 from rcm.api.owner_routes import require_owner
@@ -290,4 +291,4 @@ def register_sso_routes(app: FastAPI) -> None:
         res = RedirectResponse(f"{root}/sso#t={session['access_token']}&e={session['expires_in']}"
                                f"&r={session['role']}&c={console}", status_code=303)
         res.delete_cookie(COOKIE, path=COOKIE_PATH)
-        return res
+        return grants.attach(request, res)  # the refresh cookie: staying signed in, as after a password

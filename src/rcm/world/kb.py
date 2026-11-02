@@ -26,6 +26,7 @@ import pandas as pd
 from sqlalchemy import delete, func, insert, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from rcm.data.archive import check_zip
 from rcm.data.claims_parser import normalize_payer
 from rcm.db.models import AuditLog, Tenant
 from rcm.db.world_models import (
@@ -363,6 +364,7 @@ def read_price_table(content: bytes, filename: str) -> list[dict]:
     name = (filename or "").lower()
     try:
         if name.endswith(".xlsx"):
+            check_zip(content)
             frame = pd.read_excel(io.BytesIO(content), dtype=str)
         elif name.endswith(".csv"):
             text = content.decode("utf-8-sig")

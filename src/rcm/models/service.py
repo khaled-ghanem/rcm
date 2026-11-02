@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal, cast
 
 import pandas as pd
 
@@ -88,6 +88,11 @@ class ModelSet:
 # calls for different hospitals (threads, background batches) never see each other's.
 _ACTIVE: ContextVar[ModelSet | None] = ContextVar("rcm_model_set", default=None)
 
+
+
+def _lang(lang: str) -> Literal["en", "ar"]:
+    """The response's language: one of the two the app speaks (anything else answers in English)."""
+    return cast(Literal["en", "ar"], lang if lang in ("en", "ar") else "en")
 
 class ScoringService:
     def __init__(
@@ -441,7 +446,7 @@ class ScoringService:
     def _all_grey(self, request: CanonicalRequest, error: str, started: float, lang: str, rules: RuleSet) -> ScoreResponse:
         lines = [LineResult(line_id=ln.line_id, light="grey", error=error) for ln in request.lines]
         return ScoreResponse(
-            tenant_id=request.tenant_id, lang=lang, model=self.info_for(rules),
+            tenant_id=request.tenant_id, lang=_lang(lang), model=self.info_for(rules),
             latency_ms=(time.perf_counter() - started) * 1000, lines=lines,
         )
 
@@ -464,7 +469,7 @@ class ScoringService:
             no_clinical_share = float((quality != "ok").mean())
             warning = BATCH_WARNING_TEXT if len(clean) > 1 and no_clinical_share > BATCH_WARNING_SHARE else None
             return ScoreResponse(
-                tenant_id=request.tenant_id, lang=lang, model=self.info_for(rules), batch_warning=warning,
+                tenant_id=request.tenant_id, lang=_lang(lang), model=self.info_for(rules), batch_warning=warning,
                 latency_ms=(time.perf_counter() - started) * 1000, lines=results,
             )
 

@@ -7,7 +7,7 @@ development.
 | GET /v1/site | anyone | company links, contact and support addresses, the WhatsApp number, the fee shown, whether booking is open (+ PayPal's public id) |
 | POST /v1/site/visit | anyone | {path, source?} -> 204: one page view, counted as a daily total (rcm.booking.visits) |
 | GET /v1/booking/slots | anyone | the free start times (UTC ISO); the page shows them on the visitor's clock |
-| POST /v1/booking | anyone | {start, name, email, organization, role?, notes?, lang, visitor_tz, provider paypal\|paymob} -> 201 held (+ PayPal order id, or Paymob's checkout_url), or confirmed when free |
+| POST /v1/booking | anyone | {start, name, email, organization, role?, notes?, lang, visitor_tz, provider paypal\\|paymob} -> 201 held (+ PayPal order id, or Paymob's checkout_url), or confirmed when free |
 | GET /v1/booking/{id} | anyone | the booking as it stands (the site's return page) |
 | POST /v1/booking/paymob/notify?hmac= | Paymob | the signed transaction notification: settles a card payment |
 | POST /v1/booking/{id}/paymob-return | anyone | {params}: the signed result Paymob put in the visitor's return address |

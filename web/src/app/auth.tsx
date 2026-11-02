@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  getMe, isChallenge, setUnauthorizedHandler, signIn as apiSignIn, signInDemo, type Me, type MfaChallenge, type Session,
+  getMe, isChallenge, refreshSession, setRefreshable, setRefreshedHandler, setUnauthorizedHandler, signIn as apiSignIn,
+  signInDemo, signOutServer, type Me, type MfaChallenge, type Session,
 } from "../shared/api/client";
 
 export type Console = "app" | "admin";
@@ -54,16 +55,25 @@ interface Kept {
   expires: number; // epoch milliseconds
 }
 
-function readKept(): Kept | null {
+function readKept(): (Kept & { support: boolean }) | null {
   try {
     const support = window.sessionStorage.getItem(SUPPORT_KEY);
     const tab = support ? (JSON.parse(support) as Kept) : null;
-    if (tab && typeof tab.token === "string" && tab.expires > Date.now()) return tab;
+    if (tab && typeof tab.token === "string" && tab.expires > Date.now()) return { ...tab, support: true };
     const raw = window.localStorage.getItem(STORAGE_KEY);
     const kept = raw ? (JSON.parse(raw) as Kept) : null;
-    return kept && typeof kept.token === "string" && kept.expires > Date.now() ? kept : null;
+    return kept && typeof kept.token === "string" && kept.expires > Date.now() ? { ...kept, support: false } : null;
   } catch {
     return null;
+  }
+}
+
+/** A support session lives in this tab only and is never renewed from the owner's own refresh cookie. */
+function inSupportTab(): boolean {
+  try {
+    return window.sessionStorage.getItem(SUPPORT_KEY) != null;
+  } catch {
+    return false;
   }
 }
 
@@ -91,6 +101,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const live = useRef(true);
 
   const signOut = useCallback(() => {
+    if (!inSupportTab()) void signOutServer();  // ending a support tab never signs the owner out
+    setRefreshable(null);
     keep(null);
     setToken(null);
     setMe(null);
@@ -101,6 +113,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const start = useCallback(async (session: Session, support = false) => {
     const who = await getMe(session.access_token);
     keep(session, support);
+    // a demo session is never renewed (the server holds no refresh cookie for it); a support tab's never here
+    setRefreshable(support ? null : session.access_token);
     if (!live.current) return;
     setToken(session.access_token);
     setMe(who);
@@ -112,25 +126,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     live.current = true;
     const kept = readKept();
-    if (!kept) {
-      setStatus("signed_out");
-    } else {
-      getMe(kept.token)
-        .then((who) => {
-          if (!live.current) return;
-          setToken(kept.token);
-          setMe(who);
-          setStatus("ready");
-        })
-        .catch(() => {
-          if (!live.current) return;
-          keep(null);
-          setStatus("signed_out");
-        });
-    }
+    if (kept && !kept.support) setRefreshable(kept.token);
+    // a kept session that ended (yesterday's shift) is renewed from the refresh cookie before the sign-in page shows
+    const opening: Promise<string | null> = kept ? Promise.resolve(kept.token)
+      : inSupportTab() ? Promise.resolve(null)
+      : refreshSession().then((session) => {
+        if (!session) return null;
+        keep(session);
+        setRefreshable(session.access_token);
+        return session.access_token;
+      });
+    opening
+      .then(async (opened) => {
+        if (!opened) {
+          if (live.current) setStatus("signed_out");
+          return;
+        }
+        const who = await getMe(opened);  // a 401 here is renewed by the client (the handler below keeps the new one)
+        if (!live.current) return;
+        setToken((current) => current ?? opened);
+        setMe(who);
+        setStatus("ready");
+      })
+      .catch(() => {
+        if (!live.current) return;
+        keep(null);
+        setStatus("signed_out");
+      });
     return () => {
       live.current = false;
     };
+  }, []);
+
+  useEffect(() => {
+    // a call renewed the session on its own (rcm.api.grants): keep the new one and use it from now on
+    setRefreshedHandler((session) => {
+      keep(session);
+      if (live.current) setToken(session.access_token);
+    });
+    return () => setRefreshedHandler(null);
   }, []);
 
   useEffect(() => {

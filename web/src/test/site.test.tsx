@@ -16,7 +16,6 @@ import { PRIVACY, TERMS } from "../site/pages/legalText";
 import { LoginPage } from "../app/pages/LoginPage";
 import { ServiceIntroPage } from "../site/pages/ServiceIntroPage";
 import SiteApp from "../site/SiteApp";
-import { UploadCenterPage } from "../app/pages/UploadCenterPage";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 afterEach(() => { vi.unstubAllGlobals(); window.localStorage.clear(); forgetSiteSettings(); delete window.paypal; });
@@ -196,53 +195,6 @@ describe("navigation", () => {
     expect(await screen.findByRole("heading", { level: 1, name: "Sign in to Teriaq" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Home/ })).toHaveAttribute("href", "/");
     expect(screen.getByRole("link", { name: /Book the free diagnosis session/ })).toHaveAttribute("href", "/book");
-  });
-});
-
-describe("UploadCenterPage", () => {
-  it("lists the file kinds of the hospital's services and explains the one picked", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json({ batches: [] })));
-    mount(<UploadCenterPage />, "/upload", auth({ role: "operator", products: ["recovery", "insights"] }));
-    const kinds = screen.getAllByRole("radio");
-    expect(kinds.map((k) => within(k).getByText(/./, { selector: ".upc-type-name" }).textContent)).toEqual([
-      "Claims and denials", "Prior approvals", "Member coverage", "Payer answers from NPHIES", "Payer answer file",
-    ]);
-    expect(screen.getByText("Choose a file type above first.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("radio", { name: /Prior approvals/ }));
-    const panel = screen.getByTestId("upc-panel");
-    expect(within(panel).getByText("pa_ref")).toBeInTheDocument();
-    expect(within(panel).getByText(/Goes to Denial Recovery/)).toBeInTheDocument();
-    expect(within(panel).getByRole("button", { name: /Download a template/ })).toBeInTheDocument();
-  });
-
-  it("takes the payers' NPHIES messages as JSON, without a CSV template, and says what landed", async () => {
-    const calls: { url: string; init?: RequestInit }[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-      calls.push({ url, init });
-      if (url.startsWith("/v1/claims/upload")) {
-        return json({ kind: "nphies", answers: 2, already_stored: 0, information_requests: 1, claims_not_on_file: 3, examples_not_on_file: [], not_answers: {} }, 201);
-      }
-      return json({ batches: [] });
-    }));
-    mount(<UploadCenterPage />, "/upload", auth({ role: "operator", products: ["recovery"] }));
-    await userEvent.click(screen.getByRole("radio", { name: /Payer answers from NPHIES/ }));
-    const panel = screen.getByTestId("upc-panel");
-    expect(within(panel).getByText("ClaimResponse")).toBeInTheDocument();
-    expect(within(panel).queryByRole("button", { name: /Download a template/ })).toBeNull();
-    const input = within(panel).getByTestId("file-input") as HTMLInputElement;
-    expect(input.accept).toContain(".json");
-    await userEvent.upload(input, new File(["{}"], "answers.csv", { type: "text/csv" }), { applyAccept: false });
-    expect(await within(panel).findByText(/Choose the NPHIES messages as a .json or .ndjson file/)).toBeInTheDocument();
-    await userEvent.upload(input, new File(['{"resourceType":"Bundle"}'], "answers.json", { type: "application/json" }));
-    expect(await within(panel).findByText(/2 answer\(s\) stored \(0 already there\), 1 information request\(s\); 3 claim\(s\) not on file/)).toBeInTheDocument();
-    expect(calls.some((c) => c.url === "/v1/claims/upload?kind=nphies" && c.init?.method === "POST")).toBe(true);
-  });
-
-  it("a viewer sees what can be uploaded but cannot pick", () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json({ batches: [] })));
-    mount(<UploadCenterPage />, "/upload", auth({ role: "viewer" }));
-    expect(screen.getByText(/Your account can view results only/)).toBeInTheDocument();
-    expect(screen.getAllByRole("radio").every((r) => (r as HTMLButtonElement).disabled)).toBe(true);
   });
 });
 

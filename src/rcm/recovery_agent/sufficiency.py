@@ -30,7 +30,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from rcm.advice.llm import LlmClient, LlmError
+from rcm.advice.llm import UNTRUSTED, LlmClient, LlmError, data_block
 from rcm.dictation.facts import vital_signs
 from rcm.explain.nphies import reason_name
 from rcm.localize.glossary import document_name
@@ -121,7 +121,7 @@ GENERIC = {"TEST", "LEVEL", "SERUM", "WITH", "WITHOUT", "CONTRAST", "PROTOCOL", 
 EXTRACT_SYSTEM = (
     "You read one clinical document for a health-insurance claims specialist. For each element asked, copy the ONE "
     "sentence of the document that states it, character for character. If the document does not state an element, "
-    "leave it out. Never paraphrase, translate, summarise or combine sentences.")
+    "leave it out. Never paraphrase, translate, summarise or combine sentences. " + UNTRUSTED)
 EXTRACT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["quotes"], "properties": {"quotes": {
     "type": "array", "maxItems": 12, "items": {"type": "object", "additionalProperties": False,
                                                "required": ["element", "quote"],
@@ -303,13 +303,16 @@ def _model_quotes(client: LlmClient, keys: list[str], parts: list[tuple[str, str
     paper = "\n".join(s for _r, s in parts)
     asked = "\n".join(f"- {k}: {CRITERIA[k].en}" for k in keys)
     try:
-        answer = json.loads(client.generate_json(EXTRACT_SYSTEM, f"Elements:\n{asked}\n\nDocument:\n{paper[:12000]}",
-                                                 EXTRACT_SCHEMA))
+        answer = json.loads(client.generate_json(
+            EXTRACT_SYSTEM, f"Elements:\n{asked}\n\nDocument:\n{data_block(paper[:12000])}", EXTRACT_SCHEMA))
     except (LlmError, json.JSONDecodeError, TypeError, AttributeError) as exc:
         log.warning("document reading by the model failed: %s", type(exc).__name__)
         return {}
     out: dict[str, Quote] = {}
-    for q in answer.get("quotes") or []:
+    quotes = answer.get("quotes") if isinstance(answer, dict) else None
+    for q in quotes if isinstance(quotes, list) else []:
+        if not isinstance(q, dict):
+            continue  # a model that answered in another shape: its quotes are not read
         key, quote = str(q.get("element") or ""), _norm(str(q.get("quote") or ""))
         if key not in keys or len(quote) < 8 or key in out:
             continue

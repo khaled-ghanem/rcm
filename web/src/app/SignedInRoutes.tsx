@@ -32,10 +32,10 @@ import { RecoveryPage } from "./pages/RecoveryPage";
 import { ReviewPage } from "./pages/ReviewPage";
 import { RulesPage } from "./pages/RulesPage";
 import { TodayPage } from "./pages/TodayPage";
-import { UploadCenterPage } from "./pages/UploadCenterPage";
 import { WorkspacePage } from "./pages/WorkspacePage";
 import { WorklistPage } from "./pages/WorklistPage";
 import { productsOf, type Product } from "../shared/products";
+import { INTAKE, type FileType } from "../shared/templates";
 
 /*
  * The signed-in app and the admin console, loaded after sign-in (their own chunk): the home page and the sign-in
@@ -46,7 +46,7 @@ import { productsOf, type Product } from "../shared/products";
 function AppFrame({ children }: { children: ReactNode }) {
   return (
     <BranchProvider>
-      <div className="site">
+      <div className="site app-shell">
         <SkipLink />
         <AppHeader />
         <SubscriptionBanner />
@@ -79,6 +79,13 @@ function Codes() {
   return <CodesPanel canEdit={canChange(me, "documentation") || canChange(me, "claims")} />;
 }
 
+/** The old upload centre: each file now goes to the service that reads it, in that service's own intake. */
+export function UploadMoved() {
+  const { search } = useLocation();
+  const type = new URLSearchParams(search).get("type") as FileType | "nphies" | null;
+  return <Navigate to={type && type in INTAKE ? INTAKE[type] : "/"} replace />;
+}
+
 /** Old addresses (bookmarks, links in e-mails) keep working. */
 function OldWorklist() {
   const { id } = useParams();
@@ -90,7 +97,7 @@ function Claims() {
   const { search } = useLocation();
   const tab = new URLSearchParams(search).get("tab");
   if (tab === "codes") return <Navigate to="/documentation/codes" replace />;
-  if (tab === "data") return <Navigate to="/upload?type=claims" replace />;
+  if (tab === "data") return <Navigate to="/claims#intake" replace />;
   if (tab === "recover") return <Navigate to="/recovery" replace />;
   return <ServicePage service="claims" actions={null}><CheckPanel /></ServicePage>;
 }
@@ -140,7 +147,7 @@ export function AppRoutes() {
     <AppFrame>
       <Routes>
         <Route path="/" element={<WorkspacePage />} />
-        <Route path="/upload" element={<UploadCenterPage />} />
+        <Route path="/upload" element={<UploadMoved />} />
         <Route path="/account" element={<AccountPage />} />
         <Route path="/recovery" element={<Has product="recovery"><ServicePage service="recovery"><Triage /></ServicePage></Has>} />
         <Route path="/recovery/queue" element={<Has product="recovery"><ServicePage service="recovery"><Recovery /></ServicePage></Has>} />
@@ -156,7 +163,7 @@ export function AppRoutes() {
         <Route path="/insights" element={<Has product="insights"><ServicePage service="insights"><IntelligencePage /></ServicePage></Has>} />
         <Route path="/worklist" element={<OldWorklist />} />
         <Route path="/worklist/:id" element={<OldWorklist />} />
-        <Route path="/files" element={<Navigate to="/upload?type=requests" replace />} />
+        <Route path="/files" element={<Navigate to="/prior-auth#intake" replace />} />
         <Route path="/live" element={<Navigate to="/prior-auth/live" replace />} />
         <Route path="/intelligence" element={<Navigate to="/insights" replace />} />
         <Route path="/dictation" element={<Navigate to="/documentation" replace />} />

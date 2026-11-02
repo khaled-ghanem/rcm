@@ -37,7 +37,7 @@ class ClaimNotFound(LookupError):
 
 def note_sections(form: dict, diagnoses: list[dict], doc_ref: str) -> list[dict]:
     """The form as citable sections (S1, S2, ...): what was said, then the approved diagnoses."""
-    sections = []
+    sections: list[dict] = []
     for key in SECTIONS:
         text = str((form or {}).get(key) or "").strip()
         if text and text != NOT_DOCUMENTED:

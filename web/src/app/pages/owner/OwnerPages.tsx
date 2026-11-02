@@ -36,7 +36,7 @@ export function OwnerLayout({ children }: { children: ReactNode }) {
   return (
     <>
       <header className="site-header admin-bar owner-bar">
-        <div className="site-header-row">
+        <div className="site-header-row app-shell">
           <Logo to="/owner" tone="light" />
           <span className="admin-tag owner-tag"><Icon name="key" size={14} /><span className="hide-xs">{t("owner.console")}</span></span>
           <div className="header-actions">

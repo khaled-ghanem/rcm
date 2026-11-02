@@ -77,7 +77,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
   return (
     <>
       <header className="site-header admin-bar">
-        <div className="site-header-row">
+        <div className="site-header-row app-shell">
           <Logo to="/admin" tone="light" />
           <span className="admin-tag"><Icon name="shield" size={14} /><span className="hide-xs">{t("site.adminConsole")}</span></span>
           <div className="header-actions">
@@ -133,14 +133,6 @@ export function AdminHome() {
             <span className="go-link">{t("admin.open")}<Icon name="arrow" flip size={16} /></span>
           </Link>
         ))}
-        {!me?.support && (  // the hospital's files are its data: not for a support session
-          <Link to="/upload" className="tile">
-            <span className="svc-glyph is-lg is-gold" aria-hidden="true"><Icon name="upload" size={22} /></span>
-            <h2>{t("up.title")}</h2>
-            <p>{t("admin.upload.lede")}</p>
-            <span className="go-link">{t("admin.open")}<Icon name="arrow" flip size={16} /></span>
-          </Link>
-        )}
       </div>
     </section>
   );

@@ -64,7 +64,7 @@ export function RecoverPanel({ canEdit, canApprove = canEdit, reloadKey }: { can
             <p>{t("agent.empty.body")}</p>
             <ol>{(["rec.onboard.1", "rec.onboard.2", "rec.onboard.3"] as const).map((k) => <li key={k}>{t(k)}</li>)}</ol>
             <div className="onboard-actions">
-              {canEdit && <Link to="/upload?type=claims" className="btn btn-gold btn-lg"><Icon name="upload" size={18} />{t("svc.recovery.action")}</Link>}
+              {canEdit && <Link to="/recovery#intake" className="btn btn-primary btn-lg"><Icon name="upload" size={18} />{t("svc.recovery.action")}</Link>}
               <Link to="/recovery/cases" className="btn btn-lg hero-secondary">{t("rec.onboard.cases")}</Link>
             </div>
           </div>

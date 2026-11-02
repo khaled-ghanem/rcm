@@ -63,6 +63,9 @@ Details live in the linked documents.
 
 | Date | Decision | Why | Where |
 |---|---|---|---|
+| 2026-11-02 | Two-step sign-in is required by default only in prod (`REQUIRE_MFA`; the demo sets 0); "trust this browser" for 30 days; sessions renewed silently for 30 days of use (refresh cookie, rotated, revocable); the owner may make it optional for one organization | the owner: the code at every sign-in slowed work and testing | docs/admin.md (Sessions) |
+| 2026-11-02 | Each service takes its own file in its own workspace: the shared upload centre and the header's upload button are gone (old `/upload?type=` links land in the owning service); Recovery is two steps (the denied claims file, then the worklist with one paper asked on the line that needs it) | the owner: the services are sold and used apart, and the shared upload confused specialists | docs/app.md |
+| 2026-11-02 | The platform's surface is calm: flat white cards on slate, teal-navy header with the services as tabs, status colours only for status, at most four numbers over a worklist and none before data is loaded; the marketing site keeps its look | the owner: the app looked generated and cluttered for people who work in lists all day | docs/app.md |
 | 2026-10-27 | Booking is free and called "free diagnosis session (30 minutes)"; no person's name or title anywhere on the site; WhatsApp number is a setting (RCM_SITE_WHATSAPP) | | docs/booking.md |
 | 2026-10-27 | Owner console apart from each hospital's admin; branches with network ranges (monitor before enforce); invitations instead of passwords; support sessions only with the hospital's permission; two-step sign-in required for admins; the hospital's own sign-in through OpenID Connect | | docs/admin.md |
 | 2026-10-27 | Roles per service, branch admins, optional four eyes per organization | | docs/access_model.md |

@@ -21,8 +21,9 @@ Claims + the recovery agent (the user's most important component): [docs/claims_
 from each hospital's `/admin`; branches with network ranges (off / monitor / enforce, anti-lockout, owner break-glass);
 invitations instead of passwords; support sessions only with the hospital's permission (administration only, audited);
 per-hospital history uploads -> training. Phases 2 (two-step sign-in, TOTP) and 3 (the hospital's own sign-in through
-OpenID Connect; each branch's data) built the same day; administrators must set two-step sign-in up at their next
-sign-in (`RCM_MFA_REQUIRED=0` only for development).
+OpenID Connect; each branch's data) built the same day. Since 2026-11-02 (section 30) two-step sign-in is required
+by default only in prod (`REQUIRE_MFA`; the demo sets 0), a browser can be trusted for 30 days, and sessions renew
+silently from an HttpOnly refresh cookie for 30 days of use.
 **Service review (2026-10-27): [docs/service_review.md](docs/service_review.md)**: each service judged against how
 the Saudi revenue cycle really runs (research + hands-on): Recovery and Insights lead; the Auditor belongs in the
 approvals desk (API), its batch is a back-test; Claim Check folds into Recovery for now; Documentation becomes a
@@ -332,7 +333,8 @@ grace_days, seats, suspended_at, note) + **subscription_notices** (sent once per
 `user_accounts.sites`, `api_keys.site_id`, `audit_log.detail` (alembic 0019; docs/admin.md); `user_accounts.mfa_*`
 (alembic 0020); **sso_connections**, **sso_logins** (0021); `batches.site_id`, `claims.site_id` (0022);
 `tenants.kind`, **platform_settings** (price book), `user_accounts.service_roles`, `invitations.service_roles`,
-`subscriptions.sites_limit` / `site_ids` / `monthly_price` / `billing` (0023, docs/access_model.md). `claims.diagnoses` and `claim_documents.sections` are `EncryptedJSON` (db/crypto.py: {"enc": token} with
+`subscriptions.sites_limit` / `site_ids` / `monthly_price` / `billing` (0023, docs/access_model.md). **auth_grants** (refresh and
+trusted-browser grants, HMACs only) and the composite indexes of `session.ADDED_INDEXES` (0025, section 30). `claims.diagnoses` and `claim_documents.sections` are `EncryptedJSON` (db/crypto.py: {"enc": token} with
 RCM_DATA_KEY, plain JSON without). `session.py` and `alembic/env.py` import world_models to register them.
 SQLite by default (`./rcm.db`), Postgres in docker. Schema is created by `create_schema` (create_all + `ADDED_COLUMNS`
 ALTERs for old DBs) at API/worker start; alembic 0001-0017 mirror it idempotently.
@@ -393,6 +395,7 @@ ALTERs for old DBs) at API/worker start; alembic 0001-0017 mirror it idempotentl
 | GET /v1/me/sites | viewer | the branches whose data this person sees (`all` = the whole hospital); lists take `site=`, uploads `site_id=` (422 `site_required`, 403 `site_scope`) |
 | GET/PUT /v1/owner/pricing, POST /pricing/quote; PUT /v1/owner/tenants/{id} {name, kind} | owner | price book and quotes (api/plan_routes.py) |
 | GET /v1/admin/subscription; PUT /v1/admin/subscription/{service}/sites; PUT /v1/admin/settings/recovery {four_eyes} | admin (GET: branch admin too) | 409 `sites_limit` / `sites_all`; approving one's own package with four eyes on: 409 `four_eyes` |
+| POST /v1/auth/refresh; POST /v1/auth/logout; DELETE /v1/me/sessions; DELETE /v1/me/trusted-browsers; PUT /v1/owner/tenants/{id}/mfa | refresh cookie / person / owner | section 30: a new session from the HttpOnly refresh cookie (401 `session_ended`), sign out, sign out everywhere, forget trusted browsers, policy `admins\|all\|optional` |
 | POST /v1/dev/token | dev only | |
 **Subscriptions** (`rcm/subscriptions/access.py`, 2026-10-26): `current_user` calls `enforce`: every route maps to
 services (`ROUTES`, shared routes need any one); a tenant with `subscriptions` rows gets only those: active / trial,
@@ -427,7 +430,7 @@ demo; a menu sheet under 900 px) over three frames: the public site (`/` HomePag
 Services (`products.ts` SERVICES, `components/site/ServicePage.tsx` header + view tabs): `/recovery` (the denied
 lines, TriagePanel; +`/queue` the claims queue, RecoverPanel; +`/cases`),
 `/prior-auth` (+`/worklist[/:id]`, `/live`, and `/batches/:id`), `/claims`, `/documentation` (+`/codes`), `/insights`;
-`/upload` is the one upload centre (file kinds -> the right service, required columns, CSV templates); old paths
+since 2026-11-02 each service takes its own file in its own intake (section 30); `/upload?type=` and other old paths
 redirect. Public pages: `/services/<slug>` introduces a service to a visitor (header menu, home cards and footer lead
 there when signed out; `products.serviceLink`), `/book` books the meeting + demo (settings from `/v1/site`,
 `useSiteSettings`). The logo's Latin "ia" flips to "AI" on load and hover. Marketing copy names NO country or region
@@ -484,7 +487,8 @@ only), demo_tenant (empty = no demo keys), demo_invite_days (7), site_linkedin_u
 number; empty = no button), contact_email, booking_fee_usd (0/unset = free; the demo server is 0 since 2026-10-27), booking_timezone/hours/slot_minutes (30: the diagnosis session)/days_ahead/min_notice_hours/hold_minutes/database_url,
 google_client_id/secret/refresh_token/calendar_id, paypal_client_id/secret/env (docs/booking.md), platform_tenant (owner console),
 owner_email, mail_from (SES sender), app_url (also the hospital sign-in's redirect origin: set it on every server),
-mfa_required (default on), mfa_issuer, dictation_async (202 + background work, for
+mfa_required (REQUIRE_MFA / RCM_MFA_REQUIRED; unset = on only with env prod), refresh_days (30), trusted_device_days (30),
+mfa_issuer, dictation_async (202 + background work, for
 CPU servers). No LLM key is configured on this machine (checked by presence, never printed). Declared but unused: llm_enabled, llm_base_url, advise_timeout_ms,
 alert_webhook_url, redis_url.
 
@@ -566,9 +570,9 @@ sentences about intent and edge cases. Tests: pytest, synthetic data from `tests
 - FIXED 2026-10-23: the 1 MB body cap exempted only paths ending in /upload, so a real Excel/CSV over 1 MB sent to
   POST /v1/batches or /v1/mapping/check got 413 before reaching the route (which allows 50 MB). Multipart is now exempt
   (test in tests/api/test_kb_routes.py).
-- mypy: 16 errors in files that predate the world package (explain_model, service lang Literal, worker rowcount,
-  app api_error detail typing, ...); `src/rcm/world`, `recovery_agent`, `claims`, `db/crypto.py` and the kb / recovery /
-  claims routes are clean.
+- mypy: clean on all of `src` since 2026-11-03 (the 21 old errors in explain_model, metrics, thresholds, words,
+  notes, name_mapping, worklist, service, link, admin_routes, worker, app were typing only; fixed without behaviour
+  change). Keep it so: `mypy src` must stay at zero.
 
 ## 18. Test run log
 
@@ -632,6 +636,15 @@ sentences about intent and edge cases. Tests: pytest, synthetic data from `tests
   both builds clean. Found by the full run: two test files named `test_nphies.py` (adapters, explain) broke collection;
   the importer's is now `test_nphies_messages.py`. No headless-Chrome pass this time (only the X-ray page was shot).
 
+- 2026-11-03 audit before deploying section 30: mypy zero on all of src (21 fixed), the all-routes sweep test (no
+  500), the migrations on SQLite and Postgres, the 42-page browser sweep (see section 30); results below.
+- 2026-11-02 after section 30 (sessions, per-service intake, hardening): ruff clean, mypy clean on the changed modules,
+  `1230 passed, 2 skipped in 545s` (new: tests/api/test_auth_sessions.py, tests/unit/data/test_hardening.py, a
+  cross-tenant test in tests/api/test_recovery_routes.py); web 225 vitest tests, tsc and both builds clean; headless
+  Chrome QA of the workspace and the five services (AR/EN, 1440/390, light/dark): no sideways overflow, no console
+  errors. Found by tests and QA: a trusted-browser cookie of one account opened another (now checked); `.worklist-head`
+  already belonged to the prior-auth list (renamed `tri-work-head`); the platform rules lost to site.css (now its last
+  block); white text on the dark scheme's bright teal (now `--accent-ink`); the workspace's pale red figure on white.
 - 2026-10-29 after the two-stage intake (section 29): ruff clean, mypy clean on recovery_agent + recovery_routes,
   `1204 passed in 520s` (new: tests/unit/recovery_agent/test_two_stage.py, two-stage tests in
   tests/api/test_recovery_routes.py); web 221 vitest tests (new: triage.test.tsx), tsc and both builds clean; headless
@@ -888,7 +901,9 @@ sentences about intent and edge cases. Tests: pytest, synthetic data from `tests
 
 ## Recovery Agent Two-Stage Intake & NPHIES Alignment (2026-10-29 Patch)
 
-Recent updates and invariants for Claude to keep in mind when working on `src/rcm/recovery_agent/`:
+Correction 2026-11-02: the commit of this patch (1d382e0) changed only this file. The medication regex with MCG/GM/IU and
+the fence stripping became real code on 2026-11-02 (section 30: `advice.llm.json_text` in every client); the triage code
+mapping was already there. Recent updates and invariants for Claude to keep in mind when working on `src/rcm/recovery_agent/`:
 
 1. **Two-Stage Conditional Document Intake (`router.py`, `triage.py`, `sufficiency.py`)**:
    - **Stage 1 (Triage & Single-Paper Routing)**: Never ask the user to upload the full clinical record for every denied claim. Lines are sorted into `ready` (argue immediately from existing approvals/contracts/rules or fix coding via Cancel `WI` & Re-issue), `document` (request **one specific paper** via `DocumentRouter` based on payer note + NPHIES code `SE-1-*`/`BE-1-*`/`MN-1-*` + `SBS` service category + encounter class `AMB`/`EMER`/`IMP`), `close` (non-recoverable/duplicate/expired), or `review`.
@@ -896,9 +911,52 @@ Recent updates and invariants for Claude to keep in mind when working on `src/rc
 2. **Regex & NPHIES Code Alignment Fixes Applied**:
    - `router.py`: `MEDICATION_NAME` regex uses `\b\d+(?:\.\d+)?\s?(?:MG|ML|MCG|GM|IU)\b` so dosage strings like `500MG` or `10ML` classify accurately as `medication`.
    - `triage.py`: Official NPHIES code families (`AD-1-*`, `AD-3-*`, `BE-1-3`, `BE-1-6`, `BE-1-7`, `CV-1-*`, `CV-2-1`, `CV-3-*`, `SE-1-*`) are explicitly mapped alongside legacy codes.
-   - `llm_assist.py`: Strips Markdown code fences (` ```json `) before `json.loads()` to prevent silent LLM reader failures.
+   - Model answers: every client (`GeminiClient`, `ClaudeClient`, `LocalLlmClient`) strips a Markdown fence (` ```json `) through `advice.llm.json_text`, and the readers skip answers of the wrong shape.
    - `verify.py`: `PackageVerifier` enforces zero hallucination—every assertion must cite a tool-returned `evidence_id` and every token (date, code, number) in the drafted letter must exist in the case or cited evidence pool.
 3. **Deployment to Both AWS EC2 Servers (`Makefile`)**:
    - `make server-deploy`: Builds the web app and deploys backend + frontend to the **Dev / Subscribers EC2 server** (`docker/ec2`).
    - `make demo-deploy`: Builds the landing site + demo app and deploys to the **Demo EC2 server** (`docker/demo`).
    - `make cloud-deploy`: Deploys sequentially to **both** `server` and `demo` EC2 instances (`make server-deploy && make demo-deploy`).
+
+## 30. Sessions, one intake per service, a calm platform, hardening (2026-11-02)
+
+- **Sign-in** (docs/admin.md, "Sessions"; `rcm/api/grants.py`, table `auth_grants`, alembic 0025): `REQUIRE_MFA`
+  (alias of `RCM_MFA_REQUIRED`) is on by default only with `RCM_ENV=prod`; `docker/demo` sets 0; the owner may set an
+  organization's policy to `optional` (`PUT /v1/owner/tenants/{id}/mfa`). "Trust this browser for N days" on the code
+  step (`trusted_device_days`, cookie `tq_dev_<hash>` per account; ends with a new password, a reset second step,
+  deactivation or `DELETE /v1/me/trusted-browsers`). Every sign-in sets `tq_refresh` (HttpOnly, SameSite=Lax, path
+  `/v1/auth`, Secure in prod; `refresh_days` after last use; rotated on use with 60 s grace, reuse after that revokes;
+  checked like a sign-in: active, same password, network, SSO, newly required MFA; role and console as they are now).
+  The web client renews once on a 401 (shared by concurrent calls) and retries; on opening the app with an ended
+  session it renews first. Demo and support sessions are never renewed. Tokens are random and stored as HMACs.
+- **Each service its own workspace** (docs/app.md): the upload centre and the header's upload button are gone;
+  `IntakeCard` + `ClaimsFileDrop` + `shared/templates.ts`. Recovery: step 1 the denied claims file (ClaimResponse JSON
+  or Excel / CSV, by extension; approvals and coverage optional), step 2 the worklist (four numbers from the data,
+  tabs ready / one paper / not recoverable, one action per row; the drawer leads with the one paper or the fix).
+  Prior auth, Claim Check and Insights each take their own file on their own page. Header: teal-navy, services as tabs.
+- **Look**: `.app-shell` (last block of site.css) flattens the platform (no gradients or glows, 12px cards, 1px
+  borders, slate page, teal `#0f766e` action, status colours only for status, tabular figures); site unchanged.
+- **Hardening**: security headers on every API answer (nosniff, X-Frame-Options DENY, Referrer-Policy, COOP,
+  Permissions-Policy, CSP `default-src 'none'` except /docs; HSTS in prod over https) and on nginx's pages (both
+  servers); CORS lists methods/headers and allows credentials; SQLite in WAL with a 15 s busy timeout; composite
+  indexes (`session.ADDED_INDEXES`: packages, resolutions, claims by payer, batches, audit log, dictations); zipped
+  uploads (.xlsx/.docx) refused when they unpack to far more than they weigh (`rcm/data/archive.py`); model answers
+  read through `json_text` (fences) and shape-checked; outside text in prompts marked as material, never orders
+  (`advice.llm.UNTRUSTED`, `data_block`); medication names with MCG/GM/IU doses; a SyntaxWarning in booking/routes.py.
+- **Checked, no change needed**: every id lookup is scoped by the caller's tenant (now with a cross-tenant regression
+  test for packages and claims); passwords are scrypt; login, MFA codes and refresh are rate-limited; error answers
+  and logs carry exception type names only; no secret in the source or the built bundles.
+- **Audit 2026-11-03** (before the first deploy of this): `mypy src` zero errors on 220 files; ruff clean on src,
+  tests, ml, scripts; `tests/api/test_route_sweep.py` calls every API route (about 1,950 calls: unknown ids, empty
+  bodies, odd query values, five callers from an outsider to the owner) and fails on any 500 or an error outside
+  the `{"error": ...}` shape (none found); every `/v1/...` path the web app calls exists on the server; the 25
+  migrations are one linear chain, each idempotent, run fresh, on a copy of the dev database (stamped 0003, 6,228
+  claims) and on Postgres 17 (up, down to 0024, up), with `create_schema` on top a no-op; nginx -t passes for both
+  servers; a headless-Chrome sweep of 42 pages (platform, admin, owner, site) x AR/EN x 1440/390 with every in-page
+  tab clicked found no console error, exception, 5xx, blank page or sideways overflow (scripts in the session
+  scratchpad: sweep.py, shot.py). Deploys now copy the databases first (`docker/backup_db.sh`, SQLite online backup +
+  integrity check, `~/teriaq-backups` on each server, newest 14; `make server-backup | demo-backup | cloud-backup`).
+- **Not done** (judged out of scope or needing the owner): a content-security policy for the web pages (PayPal and
+  the dictation microphone need a tested list); a batch scrub of all unbilled claims at once (Claim Check still checks
+  one claim at a time); per-branch scope for the trusted-browser list; the dev server was not redeployed.
+

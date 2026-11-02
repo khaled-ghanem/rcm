@@ -36,7 +36,7 @@ function LatestRedirect() {
     <section className="empty-state">
       <h2 className="view-title">{t("nav.worklist")}</h2>
       <p className="lede">{t("worklist.none")}</p>
-      <Link className="btn btn-primary" to="/upload?type=requests">{t("today.upload")}</Link>
+      <Link className="btn btn-primary" to="/prior-auth#intake">{t("today.upload")}</Link>
     </section>
   );
 }

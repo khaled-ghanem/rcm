@@ -73,6 +73,17 @@ from rcm.world.kb import pa_thresholds, seed_official
 
 log = get_logger("rcm.access")
 MAX_JSON_BYTES = 1_000_000
+# on every answer (a route may set its own first): no sniffing a JSON answer as a page, never inside another site's frame,
+# no full address sent onwards, no stored copies of patients' data, no camera / microphone / location from an answer
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), geolocation=(), microphone=(), payment=()",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    "Cache-Control": "no-store",
+}
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 PRODUCTS = SERVICES  # what a tenant may have: its subscriptions (rcm.subscriptions), or `tenants.config_json["products"]`
 
@@ -139,8 +150,10 @@ def create_app(
         seed_official(app.state.sessions)  # shared NPHIES / CHI sections of the knowledge base (idempotent)
     except Exception as exc:
         log.error("regulation seed failed: %s", type(exc).__name__)
-    if settings.cors_origins:
-        app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
+    if settings.cors_origins:  # credentials: the sign-in cookies (rcm.api.grants) when the web app is on another origin
+        app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
+                           allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+                           allow_headers=["Authorization", "Content-Type", "X-API-Key", "X-Request-ID"])
 
     if service is None:
         try:
@@ -172,15 +185,18 @@ def create_app(
             response = await call_next(request)
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Response-Time-Ms"] = f"{(time.perf_counter() - started) * 1000:.1f}"
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Cache-Control"] = "no-store"
+        for name, value in SECURITY_HEADERS.items():
+            if name != "Content-Security-Policy" or not request.url.path.startswith("/docs"):  # dev's API page
+                response.headers.setdefault(name, value)
+        if settings.env == "prod" and request.headers.get("x-forwarded-proto", request.url.scheme) == "https":
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
         log.info("%s %s %s %.1fms", request.method, request.url.path, response.status_code,
                  (time.perf_counter() - started) * 1000, extra={"request_id": request_id})
         return response
 
     @app.exception_handler(ApiError)
     async def api_error(_: Request, exc: ApiError):
-        d = exc.detail
+        d: dict = exc.detail if isinstance(exc.detail, dict) else {"code": "error", "message": str(exc.detail), "details": []}
         return _error(exc.status_code, d["code"], d["message"], d["details"])
 
     @app.exception_handler(RequestValidationError)
@@ -299,8 +315,8 @@ def create_app(
         """How much cross-request history the tenant keeps (rows, members, oldest date) and for how long."""
         query = select(func.count(), func.count(func.distinct(MemberEvent.member_key)), func.min(MemberEvent.event_date)).where(
             MemberEvent.tenant_id == user.tenant_id)
-        rows, members, oldest = db.execute(query).one()
-        oldest = oldest.isoformat() if hasattr(oldest, "isoformat") else oldest  # SQLite gives MIN(date) back as text
+        rows, members, first = db.execute(query).one()
+        oldest = first.isoformat() if hasattr(first, "isoformat") else first  # SQLite gives MIN(date) back as text
         return {"rows": int(rows), "members": int(members), "oldest": oldest,
                 "keep_days": settings.member_history_days}
 

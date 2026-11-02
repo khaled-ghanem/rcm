@@ -12,8 +12,8 @@ section per product. Phase 5 (2026-10-23) built the pages this frame now holds.
 |---|---|---|
 | `/` | everyone | HomePage: hero with the live recovery-agent picture, the five services (Denial Recovery first and largest), how it works, trust, call to action, footer. Signed in, its buttons open the services directly |
 | `/login`, `/admin/login` | everyone | LoginPage: two doors. The admin door accepts administrators only and opens the console |
-| `/upload` | signed in | UploadCenterPage: pick what the file is (claims, approvals, coverage, requests, payer answers), see its required columns, download a template, upload; recent files |
-| `/recovery`, `/recovery/cases` | recovery | the agent's queue (RecoverPanel + PackageDrawer) and the cases from answer files (RecoveryPage) |
+| `/upload` | signed in | gone since 2026-11-02: `/upload?type=X` lands in the intake of the service that reads X (`templates.INTAKE`) |
+| `/recovery`, `/recovery/queue`, `/recovery/cases` | recovery | the two-step workspace (TriagePanel: intake, then the worklist; TriageDrawer), the agent's queue (RecoverPanel + PackageDrawer) and the cases from answer files (RecoveryPage) |
 | `/prior-auth`, `/prior-auth/worklist[/:id]`, `/prior-auth/live`, `/batches/:id` | prior_auth | overview (TodayPage), correction list, Live API, a file's result |
 | `/claims` | claims | the claim check (CheckPanel) |
 | `/documentation`, `/documentation/codes` | documentation | dictation, service-code mapping (CodesPanel) |
@@ -33,7 +33,9 @@ the home and sign-in pages load 328 KB of script instead of 574 KB.
 * **Service pages** (`components/site/ServicePage.tsx`): breadcrumb, icon, name, one-line promise, the main action
   (gold for Recovery), the views as tabs; the page content below. Inner page titles are `h2.view-title`.
 * **Sign-in** (`auth.tsx`): `POST /v1/auth/login` (or `/v1/auth/demo`) -> the JWT is kept in localStorage
-  `rcm.session` with its expiry; any 401 of a signed-in call signs out and the sign-in page says the session ended.
+  `rcm.session` with its expiry; a 401 first renews the session from the refresh cookie (`client.request`, one
+  renewal shared by the calls that failed together) and retries; only when that fails does the app sign out and the
+  sign-in page say the session ended (docs/admin.md, Sessions).
   The dev token is no longer used by the web app.
 * **Vignettes** (`components/site/Vignettes.tsx`): small true-to-life pictures of each service's screen, in both
   languages, decorative (aria-hidden). The hero one animates the agent (reduced motion: the last step, still).
@@ -51,6 +53,30 @@ the home and sign-in pages load 328 KB of script instead of 574 KB.
   and 390 px, Arabic and English, light and dark, with a sweep for sideways overflow on every page (it found a
   `.sr-only` label escaping a scrolled table, which widened phone pages in Arabic: `.sr-only` now pins
   `inset-inline-start`, and `.table-wrap` is positioned).
+
+## Each service is its own workspace (2026-11-02)
+
+The services are sold and used apart, so nothing is uploaded "for the platform". Each service page starts with its own
+intake (`components/Intake.tsx` IntakeCard: open and large while the service has nothing, a one-line bar saying what is
+loaded once it has, `#intake` opens it from the header's main button) and its own template (`shared/templates.ts`):
+
+* Recovery: step 1 the denied claims file, one drop that reads NPHIES ClaimResponse JSON or Excel / CSV by extension
+  (`claims/ClaimsFileDrop.tsx`), approvals and coverage as optional extras; no clinical paper here. Step 2 the
+  worklist: four numbers from the loaded lines (total denied, recoverable = all but closed, ready now, waiting for
+  one paper; none before data), tabs All | Ready now | Needs one paper | Not recoverable (| A person decides when any),
+  one action per row (ready: approve the fix / generate the letter; one paper: upload the paper; else open). The
+  drawer of a line that needs a paper opens on "only one paper is needed for this line", the drop reads it at once
+  (stage 2) and shows the justification + Communication or the question to the doctor; a ready line's drawer leads
+  with the recommended fix. The demo organization says uploads are off and offers "open a sample line".
+* Prior authorization: the draft requests file (UploadPage embedded) and recent files on the overview.
+* Claim Check: the unbilled claims (drafts) above the checker. Insights: the payer answer files. Documentation:
+  the dictation itself.
+
+The header (`AppHeader.tsx`, class `app-bar`) is teal-navy with the person's services as tabs (`svc.<id>.short`); no
+upload button and no services dropdown. The platform's surface (`.app-shell`, last block of site.css): flat white cards
+on slate, 1px borders, teal for action, status colours only for status, tabular figures; the marketing site keeps its
+look. New classes are named by feature (`tri-work-*`, `intake-*`, `wl-*`, `kpi-strip`): `.worklist-head` already
+belonged to the prior-auth correction list.
 
 ## Overview (`/prior-auth`, TodayPage)
 

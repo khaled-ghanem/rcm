@@ -13,7 +13,8 @@ with synthetic data at `/app/`), or on both servers at once (`cloud-*`).
 | `make cloud-start` | Starts both servers (dev and demo), waits for them, then prints their public links |
 | `make cloud-stop` | Stops both servers. Nothing is lost; the public links stop until the next start |
 | `make cloud-status` | The state and address of both servers |
-| `make cloud-deploy` | Sends the current code to both servers and rebuilds them, one after the other |
+| `make cloud-deploy` | Sends the current code to both servers and rebuilds them, one after the other, each after a copy of its database |
+| `make cloud-backup` | Copies both servers' databases now (`~/teriaq-backups` on each server, newest 14 kept) |
 | `make cloud-links` | The public links of both servers |
 
 ## On this laptop, one part at a time
@@ -40,7 +41,8 @@ Every command exists for both: write `server-` for the dev server or `demo-` for
 | `make server-start` / `make demo-start` | Starts the server and waits until it answers; the services start by themselves |
 | `make server-stop` / `make demo-stop` | Stops the server (its disk and data stay) |
 | `make server-status` / `make demo-status` | State, address and type |
-| `make server-deploy` / `make demo-deploy` | Sends the current code and web build, then rebuilds the services there: the platform (dev), the landing page + booking + demo platform (demo). `make deploy` = `server-deploy` |
+| `make server-deploy` / `make demo-deploy` | Sends the current code and web build, copies the database(s) (`docker/backup_db.sh`), then rebuilds the services there: the platform (dev), the landing page + booking + demo platform (demo). `make deploy` = `server-deploy` |
+| `make server-backup` / `make demo-backup` | A consistent copy of the server's SQLite database (the demo: also the booking database) in `~/teriaq-backups` on that server |
 | `make server-logs` / `make demo-logs` | Follows the services' logs; `SVC=api` for one service; Ctrl+C to stop following |
 | `make server-restart` / `make demo-restart` | Restarts the services; `SVC=api` for one |
 | `make server-ssh` / `make demo-ssh` | A shell on the server; `CMD="docker ps"` runs one command |

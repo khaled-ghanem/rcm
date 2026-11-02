@@ -157,7 +157,7 @@ export function WorkspacePage() {
     ),
     prior_auth: () => (
       <Card id="prior_auth" action={pa && pa !== "none" ? { to: `/prior-auth/worklist/${pa.batchId}`, label: t("ws.pa.open") }
-        : { to: canUpload ? "/upload?type=requests" : SERVICES.prior_auth.home, label: t(canUpload ? "ws.pa.upload" : "ws.open") }}>
+        : { to: canUpload ? "/prior-auth#intake" : SERVICES.prior_auth.home, label: t(canUpload ? "ws.pa.upload" : "ws.open") }}>
         {pa === undefined ? <Waiting /> : pa === null ? <Unavailable /> : pa === "none" ? <p className="ws-lede">{t("ws.pa.empty")}</p> : (
           <div className="ws-figures">
             <Figure value={fmt.num(Math.max(0, pa.summary.requests - pa.summary.corrected))} label={t("ws.pa.toFix")} />

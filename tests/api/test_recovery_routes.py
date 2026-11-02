@@ -166,3 +166,25 @@ def test_the_demo_test_bench_runs_and_serves_its_papers(client, token, sandbox):
     assert client.get("/v1/recovery/bench/papers/nope", headers=viewer).status_code == 404
     real = client.get("/v1/recovery/bench", headers=token("viewer", "h1"))
     assert real.status_code == 409 and real.json()["error"]["code"] == "not_synthetic"
+
+
+def test_another_organization_reaches_none_of_the_packages_claims_or_lines(client, token, sandbox):
+    """Every id is looked up within the caller's own organization: guessing another's id answers 404, never its data."""
+    operator, outsider = token("operator", tenant="sandbox"), token("admin", tenant="h2")
+    case = sandbox.cases[0]
+    package = client.post(f"/v1/recovery/claims/{case['claim_ref']}/prepare", headers=operator).json()
+    for method, path, body in (
+        ("get", f"/v1/recovery/packages/{package['id']}", None),
+        ("post", f"/v1/recovery/packages/{package['id']}/approve", {"note": "x"}),
+        ("post", f"/v1/recovery/packages/{package['id']}/reject", {"note": "x"}),
+        ("post", f"/v1/recovery/packages/{package['id']}/sent", {"sent_on": "2026-01-05"}),
+        ("get", f"/v1/claims/{case['claim_ref']}", None),
+        ("post", f"/v1/claims/{case['claim_ref']}/check", None),
+        ("post", f"/v1/recovery/claims/{case['claim_ref']}/prepare", None),
+        ("delete", f"/v1/claims/{case['claim_ref']}", None),
+    ):
+        res = client.request(method.upper(), path, json=body, headers=outsider)
+        assert res.status_code == 404, (path, res.status_code, res.text)
+    triage = client.get("/v1/recovery/triage", headers=outsider).json()
+    assert triage["total"] == 0 and triage["summary"]["items"] == 0
+    assert client.get(f"/v1/recovery/packages/{package['id']}", headers=operator).json()["status"] == "draft"  # untouched

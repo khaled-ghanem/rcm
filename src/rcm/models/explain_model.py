@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -31,7 +32,7 @@ ACTIONABLE_FEATURES = frozenset({
 })
 KIND_ACTIONABLE, KIND_CONTEXT = "actionable", "context"
 
-_Detail = Callable[[pd.Series, pd.Series, object], str | None]
+_Detail = Callable[[pd.Series, pd.Series, Any], str | None]  # the third: the language's strings module
 
 
 def _percent(feature: str) -> _Detail:
@@ -79,7 +80,7 @@ def missing_labels(lang: str = DEFAULT_LANGUAGE) -> list[str]:
 def contributions(model: TrainedModel, features: pd.DataFrame) -> pd.DataFrame:
     """Raw-margin contributions of the first 'cut' booster, one column per feature (bias dropped)."""
     booster = model.boosters["cut"][0]
-    values = booster.predict(features, num_iteration=booster.best_iteration, pred_contrib=True)
+    values = np.asarray(booster.predict(features, num_iteration=booster.best_iteration, pred_contrib=True))
     return pd.DataFrame(values[:, :-1], index=features.index, columns=list(features.columns))
 
 

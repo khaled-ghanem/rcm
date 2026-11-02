@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import {
-  BUCKETS, downloadTriage, getTriage,
+  downloadTriage, getTriage,
   type BenchCase, type Bucket, type DrawerRow, type PaperReading, type TriageLine, type TriagePage,
 } from "../../../shared/api/claims";
 import { errorMessage, saveBlob } from "../../../shared/api/client";
@@ -10,13 +9,16 @@ import { enumLabel, useLang, useNameIn, useT } from "../../../shared/i18n";
 import { useFmt } from "../../../shared/i18n/format";
 import { Disclosure, ErrorBanner, Ltr, Spinner } from "../../../shared/components/Common";
 import { Icon } from "../../../shared/components/Icon";
+import { IntakeCard } from "../Intake";
 import { BenchPanel } from "./BenchPanel";
+import { ClaimsFileDrop } from "./ClaimsFileDrop";
 import { RowDeadline } from "./Deadline";
 import { PackageDrawer } from "./PackageDrawer";
 import { TriageDrawer } from "./TriageDrawer";
 
 const PAGE_SIZE = 25;
-const TONE: Record<Bucket, string> = { ready: "kpi-green", document: "kpi-yellow", close: "kpi-grey", review: "kpi-accent" };
+/** The worklist's tabs: everything, then the three a specialist works through (and "a person decides" when any). */
+const TABS: (Bucket | "")[] = ["", "ready", "document", "close", "review"];
 
 const sameLine = (a: TriageLine, b: TriageLine) => a.claim_ref === b.claim_ref && a.item_seq === b.item_seq;
 
@@ -26,8 +28,12 @@ const packageRow = (l: TriageLine): DrawerRow => ({
   deadline: l.deadline, payer_due: l.payer_due, package: l.package ? { id: l.package.id } : null,
 });
 
-/** Stage 1 of the two-stage intake (docs/recovery_two_stage.md): every denied line in one of four buckets, each with
- * its next step; a line that needs a paper is opened, the paper uploaded and read there. */
+/**
+ * Denial Recovery's workspace (docs/recovery_two_stage.md), in two steps. 1: the denied claims file (the payers'
+ * ClaimResponse messages, or claims with their answers as Excel / CSV); no clinical paper is asked for here. 2: every
+ * denied line sorted into a tab with its next step: ready lines go straight to their letter or correction, a line
+ * that needs a paper names the one paper and takes it in its drawer, and the agent reads it there (stage 2).
+ */
 export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolean; canApprove?: boolean }) {
   const { token } = useAuth();
   const { lang } = useLang();
@@ -41,7 +47,7 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
   const [query, setQuery] = useState("");
   const [q, setQ] = useState("");
   const [page, setPage] = useState(1);
-  const [open, setOpen] = useState<TriageLine | null>(null);
+  const [open, setOpen] = useState<{ line: TriageLine; paper: boolean } | null>(null);
   const [pkg, setPkg] = useState<DrawerRow | null>(null);
   const [exporting, setExporting] = useState(false);
   const [cases, setCases] = useState<BenchCase[]>([]); // the demo's test cases, for their sample papers
@@ -56,7 +62,7 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
     getTriage(token, { bucket: bucket || undefined, payer: payer || undefined, q: q || undefined, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE })
       .then((r) => {
         setData(r);
-        setOpen((o) => (o ? r.lines.find((x) => sameLine(x, o)) ?? o : o));
+        setOpen((o) => (o ? { ...o, line: r.lines.find((x) => sameLine(x, o.line)) ?? o.line } : o));
         setError(null);
       })
       .catch((e) => setError(e));
@@ -66,7 +72,7 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
   function onRead(line: TriageLine, reading: PaperReading) {
     const update = (x: TriageLine) => (sameLine(x, line) ? { ...x, resolution: reading } : x);
     setData((d) => (d ? { ...d, lines: d.lines.map(update) } : d));
-    setOpen((o) => (o ? update(o) : o));
+    setOpen((o) => (o ? { ...o, line: update(o.line) } : o));
     if (reading.stored) load(); // kept: the line may have moved to "ready"
   }
 
@@ -83,72 +89,115 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
     }
   }
 
+  /** The demo: open a line that needs a paper at once, to try stage 2 with the sample papers. */
+  async function trySample() {
+    if (!token) return;
+    try {
+      const r = await getTriage(token, { bucket: "document", limit: 1 });
+      if (r.lines[0]) setOpen({ line: r.lines[0], paper: true });
+    } catch (e) {
+      setError(e);
+    }
+  }
+
   if (data === null && error == null) return <Spinner label={t("common.loading")} />;
   const summary = data?.summary;
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
   const current = Math.min(page, pages);
   const owners = Object.entries(summary?.close_owners ?? {});
+  const hasData = (summary?.items ?? 0) > 0;
   const nextStep = (l: TriageLine) => {
     if (l.resolution) return t(l.resolution.sufficient ? "tri.result.enough" : "tri.result.notEnough");
     if (l.bucket === "document" && l.request) return lang === "ar" ? l.request.label_ar : l.request.label_en;
     if (l.bucket === "review") return t("tri.bucket.review");
     return enumLabel(t, "tri.pathway", l.pathway);
   };
+  const tabCount = (b: Bucket | "") => (b ? summary?.buckets[b].items ?? 0 : summary?.items ?? 0);
+  const pick = (b: Bucket | "") => { setBucket(b); setPage(1); };
+  const loaded = { lines: fmt.num(summary?.items ?? 0), claims: fmt.num(summary?.claims ?? 0) };
 
   return (
     <section aria-labelledby="tri-h" data-testid="triage">
       <h2 id="tri-h" className="sr-only">{t("svc.recovery.view.triage")}</h2>
       <ErrorBanner message={error == null ? null : errorMessage(error, t)} />
-      {summary && summary.items === 0 && !bucket && !payer && !q ? (
-        <section className="onboard is-dark" data-testid="tri-empty" aria-labelledby="tri-empty-h">
-          <div>
-            <h3 id="tri-empty-h">{t("tri.empty.title")}</h3>
-            <p>{t("tri.empty.body")}</p>
-            <div className="onboard-actions">
-              {canEdit && <Link to="/upload?type=claims" className="btn btn-gold btn-lg"><Icon name="upload" size={18} />{t("svc.recovery.action")}</Link>}
-              <Link to="/recovery/cases" className="btn btn-lg hero-secondary">{t("rec.onboard.cases")}</Link>
+
+      {summary && (
+        <IntakeCard step="1" title={t("intake.rec.title")} lede={t("intake.rec.lede")} hasData={hasData} template="claims"
+          testId="tri-intake" summary={t(data?.synthetic ? "intake.rec.demoLoaded" : "intake.rec.loaded", loaded)}>
+          {data?.synthetic ? (
+            <div className="intake-demo" data-testid="tri-synthetic">
+              <p><Icon name="info" size={16} /> {t("intake.rec.demo")}</p>
+              {hasData && (
+                <button type="button" className="btn btn-primary" onClick={() => void trySample()} data-testid="tri-try-sample">
+                  <Icon name="play" size={16} />{t("intake.rec.trySample")}
+                </button>
+              )}
+            </div>
+          ) : !canEdit ? <p className="muted">{t("up.viewer")}</p> : (
+            <>
+              <ClaimsFileDrop table="claims" fhir replaceable={hasData} title={t("intake.rec.drop")} hint={t("intake.rec.formats")}
+                onLoaded={() => { pick(""); load(); }} />
+              <Disclosure title={t("intake.rec.more")} icon="folder" testId="tri-more-files">
+                <p className="muted small">{t("intake.rec.moreLede")}</p>
+                <div className="intake-pair">
+                  <div>
+                    <h3 className="intake-sub">{t("up.type.approvals")}</h3>
+                    <ClaimsFileDrop table="approvals" compact onLoaded={load} />
+                  </div>
+                  <div>
+                    <h3 className="intake-sub">{t("up.type.coverage")}</h3>
+                    <ClaimsFileDrop table="coverage" compact onLoaded={load} />
+                  </div>
+                </div>
+              </Disclosure>
+            </>
+          )}
+        </IntakeCard>
+      )}
+
+      {summary && data && hasData && (
+        <section className="tri-work" aria-labelledby="tri-work-h">
+          <div className="tri-work-head">
+            <span className="intake-step" aria-hidden="true">2</span>
+            <div>
+              <h2 id="tri-work-h">{t("intake.rec.step2")}</h2>
+              <p className="muted small">{t("tri.lede")}</p>
             </div>
           </div>
-        </section>
-      ) : summary && data && (
-        <>
-          <p className="lede">{t("tri.lede")}</p>
-          {data.synthetic && <p className="banner banner-info" data-testid="tri-synthetic"><Icon name="info" size={16} /> {t("tri.synthetic")}</p>}
-          <div className="tri-buckets" role="group" aria-label={t("svc.recovery.view.triage")} data-testid="tri-buckets">
-            {BUCKETS.map((b) => {
-              const s = summary.buckets[b];
-              const on = bucket === b;
-              return (
-                <button key={b} type="button" className={`tri-bucket ${TONE[b]}${on ? " on" : ""}`} aria-pressed={on}
-                  onClick={() => { setBucket(on ? "" : b); setPage(1); }} data-testid={`tri-bucket-${b}`}>
-                  <span className="kpi-label">{enumLabel(t, "tri.bucket", b)}</span>
-                  <span className="kpi-value"><Ltr>{fmt.amount(s.at_stake)}</Ltr> <small>{t("kpi.sar")}</small></span>
-                  <span className="kpi-sub">{t("tri.bucketCount", { lines: fmt.num(s.items), claims: fmt.num(s.claims) })}</span>
-                  <span className="tri-hint">{enumLabel(t, "tri.bucketHint", b)}</span>
-                </button>
-              );
-            })}
+
+          <dl className="kpi-strip" data-testid="tri-kpis">
+            <div className="kpi-cell">
+              <dt>{t("tri.kpi.denied")}</dt>
+              <dd><Ltr>{fmt.amount(summary.at_stake)}</Ltr> <small>{t("kpi.sar")}</small></dd>
+              <dd className="kpi-note">{t("tri.bucketCount", loaded)}</dd>
+            </div>
+            <div className="kpi-cell">
+              <dt>{t("tri.kpi.recoverable")}</dt>
+              <dd><Ltr>{fmt.amount(Math.max(0, summary.at_stake - summary.buckets.close.at_stake))}</Ltr> <small>{t("kpi.sar")}</small></dd>
+              <dd className="kpi-note">{t("tri.kpi.recoverableNote")}</dd>
+            </div>
+            <div className="kpi-cell is-green">
+              <dt>{t("tri.kpi.ready")}</dt>
+              <dd><Ltr>{fmt.num(summary.buckets.ready.items)}</Ltr> <small>{t("tri.kpi.lines")}</small></dd>
+              <dd className="kpi-note"><Ltr>{fmt.amount(summary.buckets.ready.at_stake)}</Ltr> {t("kpi.sar")}</dd>
+            </div>
+            <div className="kpi-cell is-amber">
+              <dt>{t("tri.kpi.document")}</dt>
+              <dd><Ltr>{fmt.num(summary.buckets.document.items)}</Ltr> <small>{t("tri.kpi.lines")}</small></dd>
+              <dd className="kpi-note"><Ltr>{fmt.amount(summary.buckets.document.at_stake)}</Ltr> {t("kpi.sar")}</dd>
+            </div>
+          </dl>
+
+          <div className="wl-tabs" role="tablist" aria-label={t("svc.recovery.view.triage")} data-testid="tri-tabs">
+            {TABS.filter((b) => b !== "review" || tabCount("review") > 0 || bucket === "review").map((b) => (
+              <button key={b || "all"} type="button" role="tab" aria-selected={bucket === b} className={`wl-tab${b ? ` is-${b}` : ""}`}
+                onClick={() => pick(b)} data-testid={`tri-tab-${b || "all"}`}>
+                {b ? enumLabel(t, "tri.bucket", b) : t("tri.tab.all")}
+                <span className="wl-count"><Ltr>{fmt.num(tabCount(b))}</Ltr></span>
+              </button>
+            ))}
           </div>
-
-          {owners.length > 0 && (
-            <Disclosure title={t("tri.owners.title")} icon="users" testId="tri-owners">
-              <p className="muted small">{t("tri.owners.lede")}</p>
-              <div className="table-wrap">
-                <table>
-                  <thead><tr><th>{t("tri.facts.owner")}</th><th className="num">{t("tri.col.lines")}</th><th className="num">{t("tri.col.amount")}</th></tr></thead>
-                  <tbody>
-                    {owners.map(([o, v]) => (
-                      <tr key={o}><td>{enumLabel(t, "tri.owner", o)}</td><td className="num"><Ltr>{fmt.num(v?.items ?? 0)}</Ltr></td><td className="num"><Ltr>{fmt.amount(v?.at_stake ?? 0)}</Ltr></td></tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Disclosure>
-          )}
-
-          {data.synthetic && (
-            <BenchPanel onCases={setCases} onShow={(ref) => { setBucket(""); setPayer(""); setQuery(ref); setPage(1); }} />
-          )}
+          {bucket && <p className="muted small wl-hint">{enumLabel(t, "tri.bucketHint", bucket)}</p>}
 
           <div className="filter-row" data-testid="tri-filters">
             <label className="field">
@@ -169,28 +218,27 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
           <p className="muted small" data-testid="tri-count">{t("tri.count", { n: fmt.num(data.total) })}</p>
           {data.lines.length === 0 ? <p className="unavailable">{t("tri.none")}</p> : (
             <div className="table-wrap">
-              <table data-testid="tri-table">
+              <table className="wl-table" data-testid="tri-table">
                 <thead>
                   <tr>
                     <th>{t("tri.col.line")}</th><th>{t("tri.col.service")}</th><th>{t("tri.col.payer")}</th><th>{t("tri.col.reason")}</th>
                     <th className="num">{t("tri.col.amount")}</th><th>{t("tri.col.deadline")}</th><th>{t("tri.col.next")}</th>
-                    <th><span className="sr-only">{t("tri.open")}</span></th>
+                    <th><span className="sr-only">{t("tri.col.action")}</span></th>
                   </tr>
                 </thead>
                 <tbody>
                   {data.lines.map((l) => (
-                    <tr key={`${l.claim_ref}|${l.item_seq}`} data-line={`${l.claim_ref}|${l.item_seq}`} data-testid="tri-row">
-                      <td className="nowrap"><button type="button" className="link-btn" onClick={() => setOpen(l)}><Ltr>{l.claim_ref} · {l.item_seq}</Ltr></button></td>
+                    <tr key={`${l.claim_ref}|${l.item_seq}`} data-line={`${l.claim_ref}|${l.item_seq}`} data-testid="tri-row"
+                      className={open && sameLine(open.line, l) ? "is-current" : undefined}>
+                      <td className="nowrap"><button type="button" className="link-btn" onClick={() => setOpen({ line: l, paper: false })}><Ltr>{l.claim_ref} · {l.item_seq}</Ltr></button></td>
                       <td dir="auto">{l.service_name || l.service_code}</td>
                       <td dir="auto">{nameIn(l.payer, l.payer_ar)}</td>
                       <td className="nowrap">{l.code ? <Ltr>{l.code}</Ltr> : <span className="muted">{t("tri.noCode")}</span>}</td>
                       <td className="num"><Ltr>{fmt.amount(l.at_stake)}</Ltr></td>
                       <td><RowDeadline row={l} /></td>
                       <td><span className={`tri-next tri-${l.bucket}`} dir="auto">{nextStep(l)}</span></td>
-                      <td>
-                        <button type="button" className="btn" onClick={() => setOpen(l)}
-                          aria-label={t("tri.openLine", { claim: l.claim_ref, seq: l.item_seq })}>{t("tri.open")}</button>
-                      </td>
+                      <td className="nowrap"><RowAction line={l} canEdit={canEdit}
+                        onOpen={(paper) => setOpen({ line: l, paper })} onPackage={() => setPkg(packageRow(l))} /></td>
                     </tr>
                   ))}
                 </tbody>
@@ -204,14 +252,60 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
               <button type="button" className="btn" disabled={current >= pages} onClick={() => setPage(current + 1)}>{t("rec.next")}</button>
             </nav>
           )}
-        </>
+
+          {bucket === "close" && owners.length > 0 && (
+            <Disclosure title={t("tri.owners.title")} icon="users" testId="tri-owners" defaultOpen>
+              <p className="muted small">{t("tri.owners.lede")}</p>
+              <div className="table-wrap">
+                <table>
+                  <thead><tr><th>{t("tri.facts.owner")}</th><th className="num">{t("tri.col.lines")}</th><th className="num">{t("tri.col.amount")}</th></tr></thead>
+                  <tbody>
+                    {owners.map(([o, v]) => (
+                      <tr key={o}><td>{enumLabel(t, "tri.owner", o)}</td><td className="num"><Ltr>{fmt.num(v?.items ?? 0)}</Ltr></td><td className="num"><Ltr>{fmt.amount(v?.at_stake ?? 0)}</Ltr></td></tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </Disclosure>
+          )}
+
+          {data.synthetic && (
+            <BenchPanel onCases={setCases} onShow={(ref) => { setBucket(""); setPayer(""); setQuery(ref); setPage(1); }} />
+          )}
+        </section>
       )}
+
       {open && !pkg && (
-        <TriageDrawer line={open} canEdit={canEdit} onRead={onRead} onClose={() => setOpen(null)}
-          sample={cases.find((c) => c.claim_ref === open.claim_ref && c.item_seq === open.item_seq)}
+        <TriageDrawer line={open.line} focusPaper={open.paper} canEdit={canEdit} onRead={onRead} onClose={() => setOpen(null)}
+          sample={cases.find((c) => c.claim_ref === open.line.claim_ref && c.item_seq === open.line.item_seq)}
           onOpenPackage={(l) => setPkg(packageRow(l))} />
       )}
       {pkg && <PackageDrawer row={pkg} canEdit={canEdit} canApprove={canApprove} onChanged={load} onClose={() => setPkg(null)} />}
     </section>
+  );
+}
+
+/** The one action a row offers, by what the line needs: its letter or correction, its paper, or a look. */
+function RowAction({ line, canEdit, onOpen, onPackage }: {
+  line: TriageLine; canEdit: boolean; onOpen: (paper: boolean) => void; onPackage: () => void;
+}) {
+  const t = useT();
+  const label = t("tri.openLine", { claim: line.claim_ref, seq: line.item_seq });
+  if (line.bucket === "ready" && canEdit) {
+    return (
+      <button type="button" className="btn btn-sm btn-primary" onClick={onPackage} aria-label={`${t("tri.act.ready")}: ${label}`} data-testid="tri-act">
+        <Icon name="letter" size={15} />{t("tri.act.ready")}
+      </button>
+    );
+  }
+  if (line.bucket === "document" && canEdit && !line.resolution?.sufficient) {
+    return (
+      <button type="button" className="btn btn-sm btn-paper" onClick={() => onOpen(true)} aria-label={`${t("tri.act.document")}: ${label}`} data-testid="tri-act">
+        <Icon name="upload" size={15} />{t("tri.act.document")}
+      </button>
+    );
+  }
+  return (
+    <button type="button" className="btn btn-sm" onClick={() => onOpen(false)} aria-label={label} data-testid="tri-act">{t("tri.open")}</button>
   );
 }

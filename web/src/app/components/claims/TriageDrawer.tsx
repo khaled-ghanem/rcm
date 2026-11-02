@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   benchPaper, readPaper, type BenchCase, type FoundQuote, type PaperReading, type TriageLine,
 } from "../../../shared/api/claims";
@@ -21,11 +21,13 @@ interface Props {
   onClose: () => void;
   /** a demo test case: its sample papers, to download or read in one click */
   sample?: BenchCase;
+  /** opened from the row's "upload the paper": go straight to where the paper is dropped */
+  focusPaper?: boolean;
 }
 
 /** One denied line: what the payer said, what to do, and, when it waits for one, the paper it needs, read on the spot
  * (stage 2 of the two-stage intake): the justification and the NPHIES message, or the question to the doctor. */
-export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sample }: Props) {
+export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sample, focusPaper = false }: Props) {
   const { token } = useAuth();
   const { lang } = useLang();
   const t = useT();
@@ -35,7 +37,14 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [text, setText] = useState("");
+  const paperBox = useRef<HTMLElement>(null);
   const key = `${line.claim_ref}|${line.item_seq}`;
+
+  useEffect(() => {
+    if (!focusPaper) return;
+    paperBox.current?.scrollIntoView?.({ block: "start" });
+    paperBox.current?.querySelector<HTMLButtonElement>(".dropzone button")?.focus();
+  }, [focusPaper, key]);
 
   useEffect(() => {
     setReading(line.resolution);
@@ -87,34 +96,10 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
       ? String((error.details[0] as { ar: string }).ar)
       : errorMessage(error, t);
 
-  return (
-    <DrawerShell
-      onClose={onClose}
-      labelledBy="tri-title"
-      testId="triage-drawer"
-      closeLabel={t("drawer.close")}
-      scrollKey={key}
-      restoreTo={() => document.querySelector<HTMLElement>(`tr[data-line="${CSS.escape(key)}"] button`)}
-      head={<>
-        <span className={`status-chip tri-${line.bucket}`}>{enumLabel(t, "tri.bucket", line.bucket)}</span>
-        <span className="muted small" dir="auto">{nameIn(line.payer, line.payer_ar)}</span>
-      </>}
-    >
-      <h3 id="tri-title" className="drawer-title">{t("tri.drawer.title", { claim: line.claim_ref, seq: line.item_seq })}</h3>
-      <dl className="facts facts-grid">
-        <div><dt>{t("tri.facts.service")}</dt><dd><Ltr>{line.service_code}</Ltr> <span dir="auto">{line.service_name}</span></dd></div>
-        <div><dt>{t("tri.facts.code")}</dt><dd>{line.code ? <><Ltr>{line.code}</Ltr> <span className="muted small" dir="auto">{(ar ? line.meaning_ar : line.meaning_en) ?? ""}</span></> : t("tri.noCode")}</dd></div>
-        <div><dt>{t("tri.facts.amount")}</dt><dd><Ltr>{fmt.amount(line.at_stake)}</Ltr></dd></div>
-        <div><dt>{t("tri.facts.deadline")}</dt><dd><RowDeadline row={line} /></dd></div>
-        <div><dt>{t("tri.facts.visit")}</dt><dd>{enumLabel(t, "tri.visit", line.encounter_class)}</dd></div>
-        <div><dt>{t("tri.facts.pathway")}</dt><dd>{enumLabel(t, "tri.pathway", line.pathway)}</dd></div>
-        <div><dt>{t("tri.facts.owner")}</dt><dd>{enumLabel(t, "tri.owner", line.owner)}</dd></div>
-      </dl>
-      {line.payer_note && <p className="evidence"><Icon name="payer" /> <span>{t("tri.facts.payerNote")}: «<bdi dir="auto">{line.payer_note}</bdi>»</span></p>}
-      <ErrorBanner message={problem} />
-
-      <section className="drawer-section" aria-labelledby="tri-what-h" data-testid="tri-what">
-        <h4 id="tri-what-h"><Icon name="review" />{t("tri.what")}</h4>
+  const ready = line.bucket === "ready" || Boolean(line.package);
+  const what = (
+      <section className={`drawer-section${line.bucket === "ready" ? " fix-box" : ""}`} aria-labelledby="tri-what-h" data-testid="tri-what">
+        <h4 id="tri-what-h"><Icon name="review" />{t(line.bucket === "ready" ? "tri.fix.title" : "tri.what")}</h4>
         <p dir="auto">{ar ? line.summary_ar : line.summary_en}</p>
         {(ar ? line.fix_ar : line.fix_en) && (ar ? line.fix_ar : line.fix_en) !== (ar ? line.summary_ar : line.summary_en) && (
           <p dir="auto" className="evidence"><Icon name="info" /> {ar ? line.fix_ar : line.fix_en}</p>
@@ -124,18 +109,21 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
           {line.waiting && <span className="status-chip pkg-sent">{t("tri.waiting")}</span>}
           {line.package && <span className={`status-chip pkg-${line.package.status}`}>{enumLabel(t, "pkgStatus", line.package.status)}</span>}
         </div>
-        {(line.bucket === "ready" || line.package) && (
+        {ready && (
           <div className="row-actions">
-            <button type="button" className="btn" onClick={() => onOpenPackage(line)} data-testid="tri-open-package">
-              <Icon name="letter" size={16} />{t("tri.openPackage")}
+            <button type="button" className={`btn${line.bucket === "ready" && canEdit ? " btn-primary" : ""}`} onClick={() => onOpenPackage(line)} data-testid="tri-open-package">
+              <Icon name="letter" size={16} />{t(line.bucket === "ready" && canEdit ? "tri.fix.go" : "tri.openPackage")}
             </button>
           </div>
         )}
       </section>
+  );
+  const paperSection = (
+    <>
 
       {req && (
-        <section className="drawer-section" aria-labelledby="tri-paper-h" data-testid="tri-paper">
-          <h4 id="tri-paper-h"><Icon name="folder" />{t("tri.paper.title")}</h4>
+        <section ref={paperBox} className={`drawer-section${line.bucket === "document" ? " paper-ask" : ""}`} aria-labelledby="tri-paper-h" data-testid="tri-paper">
+          <h4 id="tri-paper-h"><Icon name="folder" />{t(line.bucket === "document" ? "tri.paper.onlyOne" : "tri.paper.title")}</h4>
           <p className="tri-paper-label" dir="auto"><strong>{ar ? req.label_ar : req.label_en}</strong>
             {req.named_by_payer && <span className="badge badge-sm">{t("tri.paper.named")}</span>}</p>
           <p className="muted small" dir="auto">{t("tri.paper.why")}: {ar ? req.why_ar : req.why_en}</p>
@@ -194,18 +182,50 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
               )}
               <Dropzone accept=".pdf,.docx,.txt" title={t("tri.paper.upload")} hint={t("tri.paper.formats")} disabled={busy != null}
                 onFile={(file) => file && void read("file", { file })} />
-              <label className="field tri-paste">
-                <span>{t("tri.paper.paste")}</span>
-                <textarea rows={4} dir="auto" value={text} onChange={(e) => setText(e.target.value)} />
-              </label>
-              <button type="button" className="btn" disabled={busy != null || !text.trim()} onClick={() => void read("text", { text: text.trim() })}>
-                {t("tri.paper.read")}
-              </button>
+              <Disclosure title={t("tri.paper.pasteInstead")} icon="letter" testId="tri-paste">
+                <label className="field tri-paste">
+                  <span>{t("tri.paper.paste")}</span>
+                  <textarea rows={4} dir="auto" value={text} onChange={(e) => setText(e.target.value)} />
+                </label>
+                <button type="button" className="btn" disabled={busy != null || !text.trim()} onClick={() => void read("text", { text: text.trim() })}>
+                  {t("tri.paper.read")}
+                </button>
+              </Disclosure>
             </>
           )}
           {busy && <Spinner label={t("tri.paper.reading")} />}
         </section>
       )}
+    </>
+  );
+
+  return (
+    <DrawerShell
+      onClose={onClose}
+      labelledBy="tri-title"
+      testId="triage-drawer"
+      closeLabel={t("drawer.close")}
+      scrollKey={key}
+      restoreTo={() => document.querySelector<HTMLElement>(`tr[data-line="${CSS.escape(key)}"] button`)}
+      head={<>
+        <span className={`status-chip tri-${line.bucket}`}>{enumLabel(t, "tri.bucket", line.bucket)}</span>
+        <span className="muted small" dir="auto">{nameIn(line.payer, line.payer_ar)}</span>
+      </>}
+    >
+      <h3 id="tri-title" className="drawer-title">{t("tri.drawer.title", { claim: line.claim_ref, seq: line.item_seq })}</h3>
+      <dl className="facts facts-grid">
+        <div><dt>{t("tri.facts.service")}</dt><dd><Ltr>{line.service_code}</Ltr> <span dir="auto">{line.service_name}</span></dd></div>
+        <div><dt>{t("tri.facts.code")}</dt><dd>{line.code ? <><Ltr>{line.code}</Ltr> <span className="muted small" dir="auto">{(ar ? line.meaning_ar : line.meaning_en) ?? ""}</span></> : t("tri.noCode")}</dd></div>
+        <div><dt>{t("tri.facts.amount")}</dt><dd><Ltr>{fmt.amount(line.at_stake)}</Ltr></dd></div>
+        <div><dt>{t("tri.facts.deadline")}</dt><dd><RowDeadline row={line} /></dd></div>
+        <div><dt>{t("tri.facts.visit")}</dt><dd>{enumLabel(t, "tri.visit", line.encounter_class)}</dd></div>
+        <div><dt>{t("tri.facts.pathway")}</dt><dd>{enumLabel(t, "tri.pathway", line.pathway)}</dd></div>
+        <div><dt>{t("tri.facts.owner")}</dt><dd>{enumLabel(t, "tri.owner", line.owner)}</dd></div>
+      </dl>
+      {line.payer_note && <p className="evidence"><Icon name="payer" /> <span>{t("tri.facts.payerNote")}: «<bdi dir="auto">{line.payer_note}</bdi>»</span></p>}
+      <ErrorBanner message={problem} />
+
+      {line.bucket === "document" ? <>{paperSection}{what}</> : <>{what}{paperSection}</>}
 
       {reading && <Reading reading={reading} />}
     </DrawerShell>

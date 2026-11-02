@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from rcm.admin import branches
 from rcm.codes.sbs import hyphenate
 from rcm.config import get_settings
+from rcm.data.archive import ArchiveError, check_zip
 from rcm.data.claims_parser import normalize_payer
 from rcm.data.privacy import hash_identifier
 from rcm.db.crypto import encrypting
@@ -77,11 +78,14 @@ def read_table(content: bytes, filename: str) -> pd.DataFrame:
     name = (filename or "").lower()
     try:
         if name.endswith(".xlsx"):
+            check_zip(content)
             frame = pd.read_excel(io.BytesIO(content), dtype=str)
         elif name.endswith(".csv"):
             frame = pd.read_csv(io.StringIO(content.decode("utf-8-sig")), dtype=str, sep=None, engine="python")
         else:
             raise KbError("only .xlsx and .csv files are supported")
+    except ArchiveError as exc:
+        raise KbError(f"the spreadsheet could not be opened: {exc}") from exc
     except KbError:
         raise
     except Exception as exc:

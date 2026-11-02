@@ -414,6 +414,33 @@ class Invitation(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class AuthGrant(Base):
+    """What a browser holds between sign-ins (rcm.api.grants): `refresh` keeps a person signed in (a new short session
+    without the password, up to `expires_at`, renewed on use), `device` lets a browser where the person passed the
+    second step skip it for a while. Only an HMAC of the token is kept; `pwd` and `mfa` are fingerprints of the
+    password hash and the authenticator secret when it was made, so a new password or a reset second step voids it."""
+
+    __tablename__ = "auth_grants"
+    __table_args__ = (Index("ix_auth_grants_account_kind", "account_id", "kind"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    account_id: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(16))  # refresh | device
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    # a refresh token is replaced on every use; the one before stays valid for a few seconds (two tabs at once)
+    prev_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    console: Mapped[str] = mapped_column(String(8), default="app")
+    method: Mapped[str] = mapped_column(String(16), default="password")  # how the person signed in: password | sso | ...
+    pwd: Mapped[str] = mapped_column(String(16))
+    mfa: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    user_agent: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
 class SupportSession(Base):
     """Teriaq's owner acting in a hospital's admin console: only while the hospital allows it, for a stated reason, for
     a limited time; every change it makes is in the hospital's audit log (docs/admin.md)."""

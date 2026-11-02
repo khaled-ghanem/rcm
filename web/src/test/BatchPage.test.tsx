@@ -18,7 +18,7 @@ const show = () =>
         <MemoryRouter initialEntries={["/batches/b1"]}>
           <Routes>
             <Route path="/batches/:id" element={<BatchPage pollMs={10} />} />
-            <Route path="/upload" element={<Where />} />
+            <Route path="/prior-auth" element={<Where />} />
           </Routes>
         </MemoryRouter>
       </LanguageProvider>
@@ -453,7 +453,7 @@ describe("BatchPage", () => {
     expect(within(panel).getByText("Complete blood count")).toBeInTheDocument();
     expect(within(panel).getByText("30")).toBeInTheDocument();
     await userEvent.click(within(panel).getByRole("button", { name: "Upload the file again" }));
-    expect(await screen.findByTestId("loc")).toHaveTextContent("/upload");
+    expect(await screen.findByTestId("loc")).toHaveTextContent("/prior-auth");
   });
 
   it("opens the drawer on row click, closes it with Esc and restores focus to the row", async () => {

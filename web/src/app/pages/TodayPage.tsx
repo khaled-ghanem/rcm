@@ -7,6 +7,9 @@ import { useAuth } from "../auth";
 import { ErrorBanner, Ltr, Spinner } from "../../shared/components/Common";
 import { Icon } from "../../shared/components/Icon";
 import { RiskDot } from "../components/worklist/RiskPill";
+import { IntakeCard } from "../components/Intake";
+import { BranchNote } from "../components/Branch";
+import { RecentFiles, UploadPage } from "./UploadPage";
 import { enumLabel, useLang, useT } from "../../shared/i18n";
 import { useFmt } from "../../shared/i18n/format";
 import { productsOf } from "../../shared/products";
@@ -14,7 +17,8 @@ import { productsOf } from "../../shared/products";
 const TOP = 5;
 const TREND_MONTHS = 3;
 
-/** "Today": what to correct before sending, from the newest checked file, and the recent denial trend. */
+/** The prior-authorization workspace: its own intake (the draft requests file, checked before it goes to the payer),
+ * then what to correct from the newest checked file, and the recent denial trend. */
 export function TodayPage() {
   const { token, me } = useAuth();
   const t = useT();
@@ -66,11 +70,17 @@ export function TodayPage() {
               {t("today.start")}<Icon name="arrow" flip />
             </Link>
           )}
-          {me?.role !== "viewer" && <Link className="btn btn-lg" to="/upload?type=requests"><Icon name="upload" />{t("today.upload")}</Link>}
         </div>
       </div>
       <ErrorBanner message={error ? errorMessage(error, t) : null} />
       {!batches && !error && <Spinner label={t("common.loading")} />}
+      {batches && (
+        <IntakeCard step="1" title={t("intake.pa.title")} lede={t("intake.pa.lede")} hasData={latest != null} template="requests"
+          summary={latest ? t("intake.pa.loaded", { file: latest.filename }) : undefined}>
+          {me?.role === "viewer" ? <p className="muted">{t("up.viewer")}</p> : <><BranchNote /><UploadPage embedded /></>}
+          <RecentFiles />
+        </IntakeCard>
+      )}
 
       <div className="today-grid">
         {latest && work && work.requests.length > 0 && (

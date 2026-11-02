@@ -17,39 +17,20 @@ function useMyServices(): Product[] {
   return productsOf(me?.products);
 }
 
-/** The service switcher: the person's services, the one in use marked; the keyboard moves inside it. */
-function ServicesMenu() {
+/** The person's services as tabs, the one in use marked: each one is its own workspace with its own intake. */
+function ServiceTabs() {
   const t = useT();
-  const { me } = useAuth();
   const list = useMyServices();
-  const { open, setOpen, box, button } = usePopover();
   const here = productOf(useLocation().pathname);
-  useFocusFirst(open, box);
   if (!list.length) return null;
   return (
-    <div className="pop" ref={box} onKeyDown={open ? menuKeys : undefined}>
-      <button ref={button} type="button" className={`nav-link${here ? " is-active" : ""}`} aria-expanded={open}
-        aria-haspopup="true" onClick={() => setOpen((o) => !o)}>
-        {here ? t(`svc.${here}.name`) : t("site.services")}<Icon name="down" size={16} />
-      </button>
-      {open && (
-        <div className="pop-panel services-panel" role="menu" aria-label={t("site.services")}>
-          {list.map((id) => (
-            <Link key={id} role="menuitem" to={SERVICES[id].home} className={`svc-link${id === "recovery" ? " is-featured" : ""}`}
-              aria-current={here === id ? "page" : undefined}>
-              <ServiceGlyph id={id} />
-              <span className="svc-link-text">
-                <span className="svc-link-name">{t(`svc.${id}.name`)}</span>
-                <span className="svc-link-lede">{t(`svc.${id}.tagline`)}</span>
-              </span>
-            </Link>
-          ))}
-          <div className="services-panel-foot">
-            <Link role="menuitem" to="/" className="go-link">{t("app.workspace")}<Icon name="arrow" flip size={16} /></Link>
-            {me?.role !== "viewer" && <Link role="menuitem" to="/upload" className="go-link">{t("site.upload")}<Icon name="arrow" flip size={16} /></Link>}
-          </div>
-        </div>
-      )}
+    <div className="app-tabs" data-testid="service-tabs">
+      {list.map((id) => (
+        <Link key={id} to={SERVICES[id].home} className={`app-tab${here === id ? " is-active" : ""}`}
+          aria-current={here === id ? "page" : undefined} title={t(`svc.${id}.name`)}>
+          {t(`svc.${id}.short`)}
+        </Link>
+      ))}
     </div>
   );
 }
@@ -119,7 +100,6 @@ function MobileSheet({ onClose }: { onClose: () => void }) {
             </Link>
           ))}
           <p className="sheet-label">{t("site.account")}</p>
-          {me?.role !== "viewer" && <Link className="menu-item" to="/upload"><Icon name="upload" />{t("site.upload")}</Link>}
           {me?.mfa && <Link className="menu-item" to="/account"><Icon name="user" />{t("account.title")}</Link>}
           {inAdminConsole(me) && <Link className="menu-item" to="/admin"><Icon name="shield" />{t("site.adminConsole")}</Link>}
           <button type="button" className="menu-item is-danger" onClick={signOut}><Icon name="logout" flip />{t("site.signOut")}</button>
@@ -131,26 +111,23 @@ function MobileSheet({ onClose }: { onClose: () => void }) {
 }
 
 /**
- * The platform's header: the logo (the workspace), the switcher of the person's services, upload, language and the
- * account. Nothing to sell here: the subscriber came to work.
+ * The platform's header: the logo (the workspace), the person's services as tabs, the branch, language and the
+ * account. No upload here: each service takes its own file in its own workspace. Nothing to sell: the subscriber came
+ * to work.
  */
 export function AppHeader() {
   const t = useT();
-  const { me } = useAuth();
   const [sheet, setSheet] = useState(false);
   const closeSheet = useCallback(() => setSheet(false), []);
   return (
-    <header className="site-header is-solid">
+    <header className="site-header is-solid app-bar">
       <div className="site-header-row">
-        <Logo />
-        <nav className="site-nav" aria-label={t("nav.label")}>
-          <ServicesMenu />
+        <Logo tone="light" />
+        <nav className="site-nav app-nav" aria-label={t("nav.label")}>
+          <ServiceTabs />
         </nav>
         <div className="header-actions">
           <span className="hide-sm"><BranchSwitcher /></span>
-          {me?.role !== "viewer" && (
-            <Link to="/upload" className="btn btn-outline btn-sm hide-sm"><Icon name="upload" size={16} />{t("site.upload")}</Link>
-          )}
           <span className="hide-sm"><LanguageToggle /></span>
           <span className="hide-sm"><AccountMenu /></span>
           <button type="button" className="icon-btn menu-button" aria-label={t("site.menu")} aria-expanded={sheet}

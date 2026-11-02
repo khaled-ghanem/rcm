@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { ApiError, codeMessage, errorMessage, type MfaChallenge, type Session } from "../../../shared/api/client";
 import {
-  activateMfaAtSignIn, activateMyMfa, disableMyMfa, getMyMfa, renewRecoveryCodes, setupMfaAtSignIn, setupMyMfa, verifyMfa,
-  type MfaSetup, type MfaState,
+  activateMfaAtSignIn, activateMyMfa, disableMyMfa, forgetTrustedBrowsers, getMyMfa, renewRecoveryCodes, setupMfaAtSignIn,
+  setupMyMfa, verifyMfa, type MfaSetup, type MfaState,
 } from "../../../shared/api/mfa";
 import { ErrorBanner, Spinner } from "../../../shared/components/Common";
 import { Icon } from "../../../shared/components/Icon";
@@ -104,6 +104,8 @@ export function SignInSecondStep({ challenge, onSession, onRestart }: {
   const [setup, setSetup] = useState<MfaSetup | null>(null);
   const [made, setMade] = useState<{ codes: string[]; session: Session } | null>(null);
   const [byRecovery, setByRecovery] = useState<{ session: Session; left: number } | null>(null);
+  const trustDays = challenge.trust_days ?? 0;
+  const [remember, setRemember] = useState(trustDays > 0);
   const enrol = challenge.mfa === "enroll";
 
   useEffect(() => {
@@ -119,11 +121,11 @@ export function SignInSecondStep({ challenge, onSession, onRestart }: {
     setError(null);
     try {
       if (enrol) {
-        const done = await activateMfaAtSignIn(challenge.mfa_token, code);
+        const done = await activateMfaAtSignIn(challenge.mfa_token, code, remember && trustDays > 0);
         setMade({ codes: done.recovery_codes, session: done.session });
         setBusy(false);
       } else {
-        const session = await verifyMfa(challenge.mfa_token, code);
+        const session = await verifyMfa(challenge.mfa_token, code, remember && trustDays > 0);
         if (session.mfa_used === "recovery") {  // say how many are left before going on
           setByRecovery({ session, left: session.recovery_left });
           setBusy(false);
@@ -161,6 +163,15 @@ export function SignInSecondStep({ challenge, onSession, onRestart }: {
       {(!enrol || setup) && (
         <form className="auth-form" onSubmit={(e) => void submit(e)} noValidate>
           <CodeField id="mfa-code" value={code} onChange={setCode} recovery={recovery} />
+          {trustDays > 0 && (
+            <label className="mfa-trust" data-testid="mfa-trust">
+              <input type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)} />
+              <span>
+                <span>{t("mfa.trust", { n: trustDays })}</span>
+                <span className="muted small">{t("mfa.trustHint")}</span>
+              </span>
+            </label>
+          )}
           <button type="submit" className="btn btn-primary" disabled={busy || !ready(code, recovery)}>
             {busy ? t("auth.busy") : t(enrol ? "mfa.enroll.submit" : "mfa.verify.submit")}
           </button>
@@ -191,6 +202,7 @@ export function MyMfaCard() {
   const [asking, setAsking] = useState<"renew" | "disable" | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
+  const [forgot, setForgot] = useState(false);
 
   const load = useCallback(() => { if (token) getMyMfa(token).then(setState).catch(setError); }, [token, setError]);
   useEffect(load, [load]);
@@ -240,6 +252,16 @@ export function MyMfaCard() {
       ) : (
         <>
           <p className="small">{t("mfa.codesLeft", { n: state.recovery_left })}</p>
+          {(state.trusted_browsers ?? 0) > 0 && !asking && (
+            <p className="small row-actions" data-testid="mfa-trusted">
+              {t("mfa.trusted", { n: state.trusted_browsers ?? 0 })}
+              <button type="button" className="btn btn-sm btn-quiet" disabled={busy}
+                onClick={() => void act(async () => { setState(await forgetTrustedBrowsers(token)); setForgot(true); })}>
+                {t("mfa.forget")}
+              </button>
+            </p>
+          )}
+          {forgot && <p className="small muted" role="status">{t("mfa.forgotten")}</p>}
           {asking ? (
             <form className="auth-form mfa-form" onSubmit={(e) => {
               e.preventDefault();

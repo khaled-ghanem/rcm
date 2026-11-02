@@ -165,7 +165,7 @@ describe("AdminHome in a support session", () => {
   it("offers only the administration: no uploads of the hospital's files, no dictation samples", () => {
     const support = { session_id: 3, ends_at: "2026-10-27T12:00:00Z", reason: "setup" };
     const { unmount } = mount(<AdminHome />, "/admin/home", auth({ console: "admin" }));
-    expect(screen.getByRole("link", { name: /Upload/ })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Upload/ })).toBeNull();  // files go to each service's own intake
     expect(screen.getByRole("link", { name: /samples/i })).toBeInTheDocument();
     unmount();
     mount(<AdminHome />, "/admin/home", auth({ console: "admin", support }));

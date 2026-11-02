@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import dataclasses
+from dataclasses import dataclass
 
 import pandas as pd
 
@@ -16,7 +17,7 @@ class DataNote:
     field: str
     message: str
     value: str | None = None
-    suggestions: list[str] = field(default_factory=list)
+    suggestions: list[str] = dataclasses.field(default_factory=list)  # `field` is a column here
 
 
 def build_notes(

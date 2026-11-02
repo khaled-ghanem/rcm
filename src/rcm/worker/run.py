@@ -40,7 +40,7 @@ def claim(sessions: sessionmaker[Session], batch_id: str) -> bool:
     with sessions() as db:
         result = db.execute(update(Batch).where(Batch.id == batch_id, Batch.status == "queued").values(status="claimed"))
         db.commit()
-        return result.rowcount == 1
+        return getattr(result, "rowcount", 0) == 1  # an UPDATE's CursorResult
 
 
 def process_one(

@@ -10,7 +10,10 @@ Google Authenticator, on top of the password. The choices follow NIST SP 800-63B
 - wrong codes are throttled per account by the sign-in routes (five in five minutes);
 - ten single-use recovery codes are made at enrolment and stored only as HMACs; making new ones voids the old;
 - administrators must use it (Teriaq's owner included), and a hospital may require it of everyone (`policy` "all");
-  the server switch `mfa_required` is off only in development and tests;
+  the server switch `mfa_required` (REQUIRE_MFA) is on by default in prod only, and Teriaq's owner may make it
+  `optional` for one organization (a development or demonstration one): nobody there is made to set it up;
+- a browser where the code was entered may be trusted for a while (rcm.api.grants), so the code is not asked there
+  at every sign-in;
 - an administrator who lost the phone and the codes is reset by another administrator of the hospital (or by
   Teriaq's owner for a hospital's last admin; the owner's own account from the command line), always audited.
 """
@@ -34,7 +37,7 @@ DIGITS = 6
 DRIFT = 1  # steps accepted either side of now
 RECOVERY_COUNT = 10
 RECOVERY_ALPHABET = "23456789abcdefghjkmnpqrstuvwxyz"  # no 0/o, 1/l/i: read off a sheet of paper without doubt
-POLICIES = ("admins", "all")
+POLICIES = ("admins", "all", "optional")
 _CODE = re.compile(r"^\d{6}$")
 
 
@@ -157,9 +160,10 @@ def policy_of(config: dict | None) -> str:
 
 def required(row: UserAccount, config: dict | None, switched_on: bool) -> bool:
     """Whether this person must use two-step sign-in: every administrator, or everyone when the hospital says so."""
-    if not switched_on:
+    policy = policy_of(config)
+    if not switched_on or policy == "optional":
         return False
-    return row.role == "admin" or policy_of(config) == "all"
+    return row.role == "admin" or policy == "all"
 
 
 def begin_enrolment(row: UserAccount, hash_secret: str) -> str:

@@ -234,9 +234,20 @@ server-deploy:
 	rsync -azR -e "$$rsh" $(IMAGE_ML) $(SSH_USER)@$$ip:$(APP_DIR)/ && \
 	rsync -az --delete -e "$$rsh" --exclude web-dist docker/ $(SSH_USER)@$$ip:$(APP_DIR)/docker/ && \
 	rsync -az --delete -e "$$rsh" web/dist/ec2/ $(SSH_USER)@$$ip:$(APP_DIR)/docker/ec2/web-dist/ && \
-	$(SSH) $(SSH_USER)@$$ip 'cd $(APP_DIR)/docker/ec2 && docker compose up -d --build --remove-orphans && docker compose restart web && docker compose ps --format "{{.Service}}: {{.Status}}"'
+	$(SSH) $(SSH_USER)@$$ip 'cd $(APP_DIR)/docker/ec2 && ../backup_db.sh && docker compose up -d --build --remove-orphans && docker compose restart web && docker compose ps --format "{{.Service}}: {{.Status}}"'
 
 deploy: server-deploy
+
+# a consistent copy of the server's database in ~/teriaq-backups on the server (docker/backup_db.sh; every deploy
+# makes one first; the newest 14 are kept)
+server-backup:  ## copy the dev server's database now
+	@$(NEED_IP); $(SSH) $(SSH_USER)@$$ip 'cd $(APP_DIR)/docker/ec2 && ../backup_db.sh'
+
+demo-backup:  ## copy the demo server's databases now (the platform's and the booking's)
+	@$(MAKE) -s _demo-backup $(DEMO)
+
+_demo-backup:
+	@$(NEED_IP); $(SSH) $(SSH_USER)@$$ip 'cd $(COMPOSE_DIR) && BOOKING=1 ../backup_db.sh'
 
 # the demo server: the same commands (CMD and SVC reach the inner make by themselves; never re-quoted here)
 demo-status demo-start demo-stop demo-ssh demo-tunnel demo-logs demo-restart demo-public demo-link demo-llm-key:
@@ -256,7 +267,7 @@ demo-deploy:  ## build the landing page and the demo platform, copy them with th
 	rsync -azR -e "$$ssh" $(IMAGE_ML) $(SSH_USER)@$$ip:teriaq-demo/app/ && \
 	rsync -az --delete -e "$$ssh" --exclude web-dist docker/ $(SSH_USER)@$$ip:teriaq-demo/app/docker/ && \
 	rsync -az --delete -e "$$ssh" web/dist/demo/ $(SSH_USER)@$$ip:teriaq-demo/app/docker/demo/web-dist/ && \
-	$$ssh $(SSH_USER)@$$ip 'cd teriaq-demo/app/docker/demo && ./deploy.sh >/dev/null && docker compose restart web >/dev/null && docker compose ps --format "{{.Service}}: {{.Status}}"'
+	$$ssh $(SSH_USER)@$$ip 'cd teriaq-demo/app/docker/demo && BOOKING=1 ../backup_db.sh && ./deploy.sh >/dev/null && docker compose restart web >/dev/null && docker compose ps --format "{{.Service}}: {{.Status}}"'
 
 # the booking settings (Google Calendar, PayPal, hours, fee) from this laptop's .env to the demo server, where the
 # landing page's booking runs; values travel over SSH stdin, never on a command line, and set_env.py refuses anything else
@@ -282,7 +293,10 @@ cloud-stop:  ## stop both servers (nothing is lost; the links stop until the nex
 cloud-status:
 	@echo "dev server:"; $(MAKE) -s server-status; echo "demo server:"; $(MAKE) -s demo-status
 
-cloud-deploy:  ## deploy the current code to both (one after the other: they share the web build folder)
+cloud-backup:  ## copy both servers' databases now
+	@$(MAKE) -s server-backup && $(MAKE) -s demo-backup
+
+cloud-deploy:  ## deploy the current code to both, each after a copy of its database (they share the web build folder)
 	@$(MAKE) -s server-deploy && $(MAKE) -s demo-deploy
 
 cloud-links:
@@ -290,6 +304,6 @@ cloud-links:
 
 .PHONY: help local local-api local-app local-site local-stop local-worker local-docker local-docker-stop local-demo-data local-llm-key local-booking-google \
         server-status server-start server-stop server-ssh server-tunnel server server-logs server-restart server-public \
-        server-link server-llm-key server-deploy deploy demo-status demo-start demo-stop demo-ssh demo-tunnel demo-logs \
+        server-link server-llm-key server-deploy server-backup demo-backup _demo-backup cloud-backup deploy demo-status demo-start demo-stop demo-ssh demo-tunnel demo-logs \
         demo-restart demo-public demo-link demo-llm-key demo-deploy demo-booking-keys _booking-keys demo-reset cloud-start cloud-stop cloud-status \
         cloud-deploy cloud-links
