@@ -344,7 +344,7 @@ export type Pathway =
 export const QUEUES = ["specialist", "physician"] as const;
 export type Queue = (typeof QUEUES)[number];
 /** where a line sits in its queue: open lines by what they need, the write-off basket, patient accounts, decided */
-export const VIEWS = ["ready", "document", "writeoff", "patient", "review", "done"] as const;
+export const VIEWS = ["ready", "document", "writeoff", "patient", "review", "done", "escalation"] as const;
 export type View = (typeof VIEWS)[number];
 export const SORTS = ["priority", "expected", "amount", "deadline", "payer", "code", "claim"] as const;
 export type Sort = (typeof SORTS)[number];
@@ -369,6 +369,8 @@ export interface PaperRequest {
   look_for: LookFor[];
   groups: string[][];
   extras: string[];
+  /** a stay's denied days (C27): only their notes are asked for, argued day by day */
+  days?: { day: number; date: string }[];
 }
 
 export interface FoundQuote extends Bilingual { key: string; quote: string; section: string }
@@ -396,6 +398,38 @@ export interface PaperReading {
   doc_ref?: string | null;
   id?: number;
   created_at?: string;
+  /** a stay's denied days, each with the sentence of that day that shows acute care (C27) */
+  days?: DayReading[] | null;
+  /** the clinical reviewer's reading of a clinical line against its criteria card (C33) */
+  review?: Review | null;
+  /** the paper's own text, for the split screen (C34) */
+  paper?: { ref: string; text: string }[];
+  /** read with a treating doctor's late entry (C9) */
+  addendum_link?: number;
+}
+
+export interface DayReading { day: number; date: string; status: "met" | "not_found"; quote: string | null; section: string | null }
+export type ReviewVerdict = "appeal_ready" | "ask_doctor" | "valid_denial";
+export interface CardRef {
+  key: string; version: number | null; status: "active" | "approved" | "draft" | "generic";
+  title_en: string; title_ar: string; sources: { title: string; edition?: string | null; section?: string | null; read_on?: string | null }[];
+  note_en?: string; note_ar?: string;
+  payer: { id: number; kind: "diagnosis" | "note"; text: string; codes: string[]; source: string }[];
+}
+export interface Finding {
+  key: string; type: string; en: string; ar: string; evidence_en: string; evidence_ar: string;
+  status: "met" | "not_met" | "not_found" | "check"; quote: string | null; section: string | null; by: "rules" | "model" | "claim" | "payer";
+}
+export interface Review {
+  card: CardRef; findings: Finding[]; verdict: ReviewVerdict; ask: string[]; read_by: string;
+  mode?: "shadow" | "supervised";
+  /** the model's reading, in shadow until the release gate (C38) */
+  model: { findings: Finding[]; verdict: ReviewVerdict; read_by: string; dropped: number; card?: CardRef } | null;
+}
+/** The latest question to the treating doctor about a line (C9), as it stands this hour. */
+export interface DoctorQuery {
+  id: number; status: string; state: "open" | "answered" | "used" | "closed" | "revoked" | "locked" | "expired";
+  created_at: string; expires_at: string; answered_at: string | null; clinician: string | null; hours_open: number; overdue: boolean;
 }
 
 export interface TriageLine {
@@ -454,6 +488,12 @@ export interface TriageLine {
   score: number;
   /** an approval issued shortly after the service: a person confirms it is this visit's (C7) */
   candidate?: { pa_ref: string; decided_on: string; valid_until: string; approved_qty: number } | null;
+  department?: string;
+  /** the treating doctor (staff, not the patient) and the latest question to them */
+  doctor?: string | null;
+  query?: DoctorQuery | null;
+  /** the escalation bar: hours to the end of the day the answer is due */
+  hours_left?: number | null;
 }
 
 export interface ViewCell { items: number; at_stake: number; expected: number }
@@ -464,13 +504,21 @@ export interface TriageSummary {
   claims: number;
   at_stake: number;
   expected: number;
-  queues: Record<Queue, Record<View, ViewCell>>;
+  queues: Record<Queue, Partial<Record<View, ViewCell>>>;
   decided: Record<"written_off" | "patient_collection", { items: number; at_stake: number }>;
   close_owners: Partial<Record<Owner, { items: number; at_stake: number }>>;
   money?: Record<MoneyState, { lines: number; amount: number }>;
+  /** the claims physician's escalation bar (C41): due within three days, or a doctor unanswered for 48 hours */
+  escalation?: ViewCell & { overdue: number };
 }
 
-export interface RecoverySettings { small_sar: number; output: "portal" | "fhir"; four_eyes: boolean; attachment_mb?: number; mn_floor?: number }
+export interface RecoverySettings {
+  small_sar: number; output: "portal" | "fhir"; four_eyes: boolean; attachment_mb?: number; mn_floor?: number;
+  /** the clinical reviewer: shadow (kept, not shown) or supervised (shown to the physician as a trial) */
+  reviewer?: "shadow" | "supervised";
+  /** a validation month (C49) */
+  pilot?: { payers: string[]; starts_on: string; ends_on: string; baseline?: Record<string, unknown> | null } | null;
+}
 /** The money states (C53), never mixed: only a payer's answer makes money recovered. */
 export type MoneyState = "prepared" | "submitted" | "recovered" | "written_off" | "patient_collection" | "lapsed";
 
@@ -485,6 +533,11 @@ export interface TriagePage {
   /** the payers this person works (a payer desk); null = all */
   my_payers: string[] | null;
   settings: RecoverySettings;
+  departments?: string[];
+  /** the departments a claims physician works; null = all */
+  my_departments?: string[] | null;
+  /** the desks whose lines and packages this person decides (C8) */
+  desks?: Queue[];
 }
 
 export type TriageQuery = {
@@ -495,7 +548,7 @@ export interface LineFilters { queue?: Queue; view?: View; payer?: string; q?: s
 type LinesBody = { lines?: { claim_ref: string; item_seq: number }[]; filters?: LineFilters };
 
 /** The manager's decisions: the write-off basket, patient accounts, or undo (only lines in that view act). */
-export const decideLines = (token: string, action: "writeoff" | "patient" | "reopen", body: LinesBody) =>
+export const decideLines = (token: string, action: "writeoff" | "patient" | "reopen" | "valid", body: LinesBody) =>
   json<{ done: number; skipped: number }>(withBranch(`/v1/recovery/lines/${action}`), ...auth(token, post(body)));
 /** Many ready lines at once: a draft package for each claim, then approve them (four eyes respected). */
 export const batchLines = (token: string, action: "prepare" | "approve", body: LinesBody) =>

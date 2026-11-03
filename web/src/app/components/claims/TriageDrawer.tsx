@@ -11,6 +11,9 @@ import { Icon } from "../../../shared/components/Icon";
 import { DrawerShell } from "../DrawerShell";
 import { Dropzone } from "../Dropzone";
 import { RowDeadline } from "./Deadline";
+import {
+  AskDoctor, Checklist, DaysTable, DoctorQuestions, LinePaper, PayerCondition, PhysicianActions, ReviewerTrial, Split,
+} from "./PhysicianDesk";
 
 interface Props {
   line: TriageLine;
@@ -27,11 +30,14 @@ interface Props {
   output?: "portal" | "fhir";
   /** something about the line changed (an approval confirmed): the list reloads */
   onChanged?: () => void;
+  /** the person decides this line's desk (C8): the approver the specialist's lines, the claims physician the clinical */
+  decides?: boolean;
 }
 
 /** One denied line: what the payer said, what to do, and, when it waits for one, the paper it needs, read on the spot
  * (stage 2 of the two-stage intake): the justification and the NPHIES message, or the question to the doctor. */
-export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sample, focusPaper = false, output = "portal", onChanged }: Props) {
+export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sample, focusPaper = false, output = "portal", onChanged,
+  decides = canEdit }: Props) {
   const { token } = useAuth();
   const { lang } = useLang();
   const t = useT();
@@ -41,8 +47,11 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [text, setText] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [asked, setAsked] = useState(0);
   const paperBox = useRef<HTMLElement>(null);
   const key = `${line.claim_ref}|${line.item_seq}`;
+  const physician = line.queue === "physician";
 
   useEffect(() => {
     if (!focusPaper) return;
@@ -54,6 +63,7 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
     setReading(line.resolution);
     setError(null);
     setText("");
+    setAsking(false);
   }, [key]); // another line, not a fresh copy of the same one
 
   const ar = lang === "ar";
@@ -235,6 +245,7 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
       testId="triage-drawer"
       closeLabel={t("drawer.close")}
       scrollKey={key}
+      wide={physician}
       restoreTo={() => document.querySelector<HTMLElement>(`tr[data-line="${CSS.escape(key)}"] button`)}
       head={<>
         <span className={`status-chip tri-${line.bucket}`}>{enumLabel(t, "tri.bucket", line.bucket)}</span>
@@ -254,9 +265,27 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
       {line.payer_note && <p className="evidence"><Icon name="payer" /> <span>{t("tri.facts.payerNote")}: «<bdi dir="auto">{line.payer_note}</bdi>»</span></p>}
       <ErrorBanner message={problem} />
 
-      {line.bucket === "document" ? <>{paperSection}{what}</> : <>{what}{paperSection}</>}
+      {physician ? (
+        <Split
+          start={<>{reading && <LinePaper line={line} reading={reading} />}{paperSection}</>}
+          end={<>
+            {reading?.days && <DaysTable days={reading.days} />}
+            {reading?.review && <Checklist review={reading.review} />}
+            {reading?.review && <ReviewerTrial line={line} review={reading.review} decides={decides} />}
+            {canEdit && <PhysicianActions line={line} reading={reading} decides={decides} onChanged={() => onChanged?.()}
+              onAsk={() => setAsking(true)} />}
+            {asking && canEdit && <AskDoctor line={line} onMade={() => { setAsked((n) => n + 1); onChanged?.(); }} />}
+            <DoctorQuestions line={line} decides={decides} canEdit={canEdit} reloadKey={asked}
+              onChanged={(r) => { if (r) { setReading(r); onRead(line, r); } onChanged?.(); }} />
+            {reading && <Reading reading={reading} line={line} output={output} />}
+            {reading?.review && canEdit && <PayerCondition cardKey={reading.review.card.key} payer={line.payer}
+              label={nameIn(line.payer, line.payer_ar)} onSaved={() => undefined} />}
+            {what}
+          </>}
+        />
+      ) : line.bucket === "document" ? <>{paperSection}{what}</> : <>{what}{paperSection}</>}
 
-      {reading && <Reading reading={reading} line={line} output={output} />}
+      {!physician && reading && <Reading reading={reading} line={line} output={output} />}
     </DrawerShell>
   );
 }

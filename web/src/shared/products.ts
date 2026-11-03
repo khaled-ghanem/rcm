@@ -49,6 +49,8 @@ export const SERVICES: Record<Product, Service> = {
       { to: "/recovery", label: "svc.recovery.view.triage", end: true },
       { to: "/recovery/queue", label: "svc.recovery.view.queue" },
       { to: "/recovery/cases", label: "svc.recovery.view.cases" },
+      { to: "/recovery/cards", label: "svc.recovery.view.cards" },
+      { to: "/recovery/report", label: "svc.recovery.view.report" },
     ],
   },
   prior_auth: {

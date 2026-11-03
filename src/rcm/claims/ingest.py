@@ -182,7 +182,8 @@ def ingest_claims(sessions: sessionmaker[Session], tenant_id: str, user: str, fr
         encounter = str(r.get("encounter_type") or "outpatient").strip().lower()
         if encounter not in ENCOUNTERS:
             raise KbError(f"row {n}: encounter_type must be one of {', '.join(ENCOUNTERS)}")
-        ids = {k: str(r[f]).strip() for k, f in (("mrn", "mrn"), ("visit", "visit_ref")) if r.get(f)}
+        ids = {k: str(r[f]).strip() for k, f in (("mrn", "mrn"), ("visit", "visit_ref"), ("doctor", "doctor"),
+                                                 ("sex", "sex"), ("age", "age")) if r.get(f) not in (None, "")}
         head = claims.setdefault(ref, {
             "identifiers": ids or None,
             "payer": _payer(r.get("payer"), n), "member_key": member_key(r.get("member_id") or f"claim:{ref}", tenant_id, secret),

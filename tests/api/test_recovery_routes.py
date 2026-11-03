@@ -213,7 +213,9 @@ def test_two_queues_priority_sorts_and_the_managers_decisions(client, token, tmp
     assert sum(v["items"] for q in queues.values() for v in q.values()) == total == len(bench.CASES)
     assert queues["physician"]["document"]["items"] > 0 and queues["physician"]["writeoff"]["items"] == 0
     assert page["settings"] == {"small_sar": 150.0, "output": "portal", "four_eyes": False, "attachment_mb": 5.0,
-                                "mn_floor": 100.0}
+                                "mn_floor": 100.0, "reviewer": "shadow", "pilot": None}
+    assert page["desks"] == []  # a viewer decides nothing; a principal with no account keeps the old meaning
+    assert client.get("/v1/recovery/triage", headers=operator).json()["desks"] == ["physician", "specialist"]
     lines = page["lines"]
     assert [x["score"] for x in lines] == sorted((x["score"] for x in lines), reverse=True)
     assert all(x["basis"] in ("agent", "prior", "closed") and x["expected"] <= x["at_stake"] for x in lines)

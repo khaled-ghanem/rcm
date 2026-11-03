@@ -891,6 +891,13 @@ const API_CODE_KEYS: Record<string, MsgKey> = {
   sso_discovery: "err.api.sso_discovery", invalid_sso: "err.api.invalid_sso",
   unreadable_document: "err.api.unreadable_document", no_paper_needed: "err.api.no_paper_needed",
   invalid_request: "err.api.invalid_request", not_synthetic: "err.api.not_synthetic",
+  // the claims physician's desk (sprint 3)
+  desk_role: "err.api.desk_role", not_asked: "err.api.not_asked", emr_required: "err.api.emr_required",
+  link_state: "err.api.link_state", link_answered: "err.api.link_answered", link_expired: "err.api.link_expired",
+  link_locked: "err.api.link_locked", link_revoked: "err.api.link_revoked", link_used: "err.api.link_answered",
+  link_closed: "err.api.link_answered", wrong_pin: "err.api.wrong_pin", invalid_link: "err.api.invalid_link",
+  invalid_answer: "err.api.invalid_answer", no_review: "err.api.no_review", shared_card: "err.api.shared_card",
+  card_lifecycle: "err.api.card_lifecycle", exists: "err.api.exists", confirm: "err.api.confirm",
 };
 
 /** The localized wording of a server error code, when the interface has one (sign-in errors read better without the code). */

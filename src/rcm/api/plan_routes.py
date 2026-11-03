@@ -62,6 +62,9 @@ class RecoverySettingsIn(BaseModel):
     output: Literal["portal", "fhir"] | None = None
     attachment_mb: float | None = Field(default=None, ge=0.5, le=50)  # the largest file the payer's portal takes
     mn_floor: float | None = Field(default=None, ge=0, le=100_000)  # under it a necessity line never goes to a doctor
+    # the clinical reviewer (C38, C51): shadow (its verdict kept, not shown) or supervised (shown to the claims
+    # physician as a trial, whose verdict on each line is kept); never more before the release gate
+    reviewer: Literal["shadow", "supervised"] | None = None
 
 
 def four_eyes_on(db, tenant_id: str) -> bool:

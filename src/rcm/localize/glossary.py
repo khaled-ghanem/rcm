@@ -83,6 +83,9 @@ DOCUMENT_TYPES = {  # document type -> (English, Arabic), as a letter or a check
     "prescription": ("prescription", "الوصفة الطبية"),
     "dispensing_record": ("pharmacy dispensing record", "سجل صرف الصيدلية"),
     "contract": ("payer contract (prices and exclusions)", "عقد شركة التأمين (الأسعار والاستثناءات)"),
+    "daily_notes": ("progress notes, vital signs and medication record of the denied days",
+                    "ملاحظات التقدم والعلامات الحيوية وسجل الأدوية للأيام المرفوضة"),
+    "addendum": ("addendum (late entry) to the visit note", "ملحق (قيد لاحق) لملاحظة الزيارة"),
 }
 
 

@@ -5,7 +5,7 @@
 import type { Me, ServiceId } from "./api/client";
 
 export const SERVICE_LEVELS: Record<ServiceId, readonly string[]> = {
-  recovery: ["viewer", "preparer", "approver"],
+  recovery: ["viewer", "preparer", "physician", "approver"],
   claims: ["viewer", "user"],
   prior_auth: ["viewer", "user"],
   documentation: ["viewer", "coder", "clinician"],
@@ -26,3 +26,15 @@ export function levelIn(me: Me | null | undefined, service: ServiceId): number {
 export const canChange = (me: Me | null | undefined, service: ServiceId) => levelIn(me, service) >= 1;
 export const canApprove = (me: Me | null | undefined, service: ServiceId) =>
   levelIn(me, service) === SERVICE_LEVELS[service].length - 1;
+
+/** The Denial Recovery desks whose lines and packages the person decides (docs/recovery_change_plan.md C8): the
+ * approver the specialist's, the claims physician the clinical one, an administrator both. The triage answers the same
+ * from the server (`desks`), which is the one the screens use. */
+export function desksOf(me: Me | null | undefined): ("specialist" | "physician")[] {
+  if (!me) return [];
+  if (me.role === "admin") return ["specialist", "physician"];
+  const role = me.service_roles?.recovery;
+  if (role) return role === "approver" ? ["specialist"] : role === "physician" ? ["physician"] : [];
+  if (me.service_roles && Object.keys(me.service_roles).length) return [];
+  return me.role === "viewer" ? [] : ["specialist", "physician"];
+}

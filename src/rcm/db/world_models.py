@@ -294,6 +294,123 @@ class UploadProfile(Base):
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class Clinician(Base):
+    """A treating doctor the claims physician sends questions to (docs/recovery_change_plan.md C44), added the first time
+    a link is sent for them. The contact is encrypted; nothing about a patient is kept here."""
+
+    __tablename__ = "clinicians"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    department: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    contact: Mapped[dict | None] = mapped_column(EncryptedJSON, nullable=True)  # {"phone", "email"}
+    channel: Mapped[str] = mapped_column(String(16), default="copy")  # copy (by hand) | whatsapp | sms | email, later
+    active: Mapped[bool] = mapped_column(default=True)
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ClinicianLink(Base):
+    """One question to a treating doctor about one denied line, answered from a link with a PIN and no sign-in (C9, C35,
+    C43). Only HMACs of the token and the PIN are kept; what the doctor sees (`card`) and answers (`answer`, with the
+    addendum built from it) are encrypted. status: open -> answered -> used (the claims physician took the addendum)
+    or closed (the doctor said it was not assessed and the physician confirmed the denial); or expired / revoked /
+    locked (five wrong PINs)."""
+
+    __tablename__ = "clinician_links"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    claim_ref: Mapped[str] = mapped_column(String(64), index=True)
+    item_seq: Mapped[int] = mapped_column(Integer)
+    clinician_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    pin_hash: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(16), default="open")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    card: Mapped[dict] = mapped_column(EncryptedJSON, default=dict)
+    answer: Mapped[dict | None] = mapped_column(EncryptedJSON, nullable=True)
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    answered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    decided_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class CriteriaCard(Base):
+    """A medical-necessity criteria card (C31): one service family, the criteria that show a service of it was needed,
+    each with what counts as evidence and its source. Shared (`tenant_id` None: Teriaq's library, written by a clinician
+    in our own words) or an organization's own. Versions are drafted, approved by a named clinician and activated."""
+
+    __tablename__ = "criteria_cards"
+    __table_args__ = (UniqueConstraint("tenant_id", "key", name="uq_criteria_card"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    key: Mapped[str] = mapped_column(String(64))
+    title_en: Mapped[str] = mapped_column(String(200))
+    title_ar: Mapped[str] = mapped_column(String(200))
+    # how a denied line finds its card (C32): the service's kind, SBS blocks, words of its name, diagnoses
+    match: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class CriteriaCardVersion(Base):
+    """One version of a card: draft -> approved (a clinician named as its reviewer) -> active; a newer active version
+    retires the older one. Only an active version is used for what the hospital sees."""
+
+    __tablename__ = "criteria_card_versions"
+    __table_args__ = (UniqueConstraint("card_id", "number", name="uq_criteria_card_version"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    card_id: Mapped[int] = mapped_column(ForeignKey("criteria_cards.id"), index=True)
+    number: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(16), default="draft")
+    body: Mapped[dict] = mapped_column(JSON, default=dict)  # {"criteria": [...], "groups": [[...]], "sources": [...]}
+    author: Mapped[str] = mapped_column(String(100))
+    clinical_reviewer: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    approved_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class PayerCriterion(Base):
+    """A payer's own condition on a card, added by the organization's claims physician from what the payer wrote
+    (a remark, a letter, a circular), with that source (C36): "BUPA: vitamin D only with osteoporosis, CKD ...". A
+    diagnosis condition is checked against the claim's codes; any other kind is shown for the physician to check."""
+
+    __tablename__ = "payer_criteria"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    card_key: Mapped[str] = mapped_column(String(64))
+    payer: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(24))  # diagnosis | note
+    text: Mapped[str] = mapped_column(Text)
+    codes: Mapped[list] = mapped_column(JSON, default=list)  # ICD-10-AM prefixes, for a diagnosis condition
+    source: Mapped[str] = mapped_column(Text)
+    active: Mapped[bool] = mapped_column(default=True)
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ReviewerLabel(Base):
+    """The claims physician's verdict on a line the clinical reviewer read, beside the reviewer's own (C51, C38): the
+    labelled set the reviewer is measured on before anything it drafts is shown as its own."""
+
+    __tablename__ = "reviewer_labels"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    claim_ref: Mapped[str] = mapped_column(String(64))
+    item_seq: Mapped[int] = mapped_column(Integer)
+    reviewer_verdict: Mapped[str] = mapped_column(String(16))  # appeal_ready | ask_doctor | valid_denial
+    physician_verdict: Mapped[str] = mapped_column(String(16))  # agree | ask | valid
+    card: Mapped[str | None] = mapped_column(String(80), nullable=True)  # key@version
+    read_by: Mapped[str] = mapped_column(String(64), default="rules")
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class RecoveryPackage(Base):
     """What the recovery agent prepared for one claim and round, and what people did with it.
 

@@ -208,3 +208,11 @@ Sprint 2 (2026-11-03): the approval finder (C7), the three request packets (C39:
 prices, records pull list), playbooks for BE-1-2 / CV-3-2 / CV-4-8 / CV-1-5 / CV-1-1 (C17), the MN floor (C18), payer
 answers in bulk and the money states (C48 / C53), the settlement workbook (C24, Excel only), the closed-month backtest
 (C46), the post-billing world profile (C1, uncalibrated). Deferred: C20, the eligibility card, the settlement PDF.
+
+Sprint 3 (2026-11-03): the claims physician as a desk (C8), the three lanes and the escalation bar with the medical
+director's report (C41), the split screen (C34, text with highlights), the treating doctor's link and PIN with balanced
+choices and the late entry taken only once copied into the record (C9, C35, C43), the doctors' directory (C44), the
+inpatient days (C27), the criteria cards' machinery with ten unsourced drafts (C31, C32, C36), the reviewer's crosswalk
+and verdict by rule with the scrubber and a shadow model path, off by default (C33, C28), labels in a supervised pilot
+(C51), the scorecard (C47), the prevention report (C50), the validation month (C49). Next: sprint 4 (OCR, the bulk drop
+zone and the round sheet, C10 / C42; the specialty paths C25 / C26; cards to 30 with a clinician, C38 measured).

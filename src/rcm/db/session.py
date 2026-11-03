@@ -66,6 +66,7 @@ ADDED_COLUMNS = (
     ("user_accounts", "payers", "JSON"),
     ("claims", "identifiers", "JSON"),
     ("claim_items", "details", "JSON"),
+    ("user_accounts", "departments", "JSON"),
 )
 
 

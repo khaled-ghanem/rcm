@@ -6,7 +6,11 @@ map is not theirs. Accounts made before service roles keep their old meaning: an
 viewer views, an operator (or a branch admin) has the top role of the services they were given.
 
 A route needs a level of its service: reading needs the first role, changing needs the second, and the few routes of
-the top role are listed here (`TOP_ROUTES`).
+a higher role are listed here (`TOP_ROUTES`, with the level each needs).
+
+Denial Recovery has two desks (docs/recovery_change_plan.md C8, C22): the rejections & coding specialist's, whose
+lines the approver (the claims manager) decides, and the claims physician's, whose clinical lines only the physician
+decides. Both reach the deciding routes; the route then checks the desk of what is decided (`desks`).
 """
 
 from __future__ import annotations
@@ -14,23 +18,29 @@ from __future__ import annotations
 import re
 
 LEVELS: dict[str, tuple[str, ...]] = {
-    "recovery": ("viewer", "preparer", "approver"),
+    "recovery": ("viewer", "preparer", "physician", "approver"),
     "claims": ("viewer", "user"),
     "prior_auth": ("viewer", "user"),
     "documentation": ("viewer", "coder", "clinician"),
     "insights": ("viewer", "user"),
 }
-# (method, path) -> the service whose top role it needs
-TOP_ROUTES: list[tuple[str, re.Pattern[str], str]] = [
-    ("POST", re.compile(r"^/v1/recovery/packages/\d+/(approve|reject|sent)$"), "recovery"),
-    ("POST", re.compile(r"^/v1/recovery/lines/(writeoff|patient|reopen)$"), "recovery"),  # the manager's decisions
-    ("POST", re.compile(r"^/v1/recovery/batch/approve$"), "recovery"),
-    ("POST", re.compile(r"^/v1/dictation/encounters/[^/]+/approve-and-predict$"), "documentation"),
+SPECIALIST_DESK, PHYSICIAN_DESK = "specialist", "physician"
+DESK_OF_ROLE = {"approver": SPECIALIST_DESK, "physician": PHYSICIAN_DESK}  # the recovery role that decides each desk
+# (method, path) -> the service and the level it needs (None: the top one)
+TOP_ROUTES: list[tuple[str, re.Pattern[str], str, str | None]] = [
+    # the deciding routes: the physician's level reaches them, the route checks the desk (`desks`)
+    ("POST", re.compile(r"^/v1/recovery/packages/\d+/(approve|reject|sent)$"), "recovery", "physician"),
+    ("POST", re.compile(r"^/v1/recovery/lines/(writeoff|patient|reopen|valid)$"), "recovery", "physician"),
+    ("POST", re.compile(r"^/v1/recovery/batch/approve$"), "recovery", "physician"),
+    ("POST", re.compile(r"^/v1/recovery/links/\d+/(take|close)$"), "recovery", "physician"),
+    ("POST", re.compile(r"^/v1/recovery/cards/[^/]+/versions/\d+/(approve|activate)$"), "recovery", "physician"),
+    ("POST", re.compile(r"^/v1/dictation/encounters/[^/]+/approve-and-predict$"), "documentation", None),
 ]
 # ready-made maps the admin starts from (each one can then be changed service by service)
 TEMPLATES: dict[str, dict[str, str]] = {
     "claims_officer": {"recovery": "preparer", "claims": "user", "prior_auth": "user", "insights": "viewer"},
     "recovery_approver": {"recovery": "approver", "claims": "viewer", "insights": "user"},
+    "claims_physician": {"recovery": "physician", "documentation": "clinician", "insights": "viewer"},
     "clinician": {"documentation": "clinician"},
     "coder": {"documentation": "coder", "claims": "user", "prior_auth": "user"},
     "viewer": {s: "viewer" for s in LEVELS},
@@ -80,12 +90,26 @@ def services_of(role: str, service_roles: dict | None, services: list | None) ->
 
 
 def needed(method: str, path: str, service: str) -> int:
-    """The level of `service` this call needs: 0 reads, 1 changes, the top level for the listed routes."""
-    for want, pattern, top in TOP_ROUTES:
+    """The level of `service` this call needs: 0 reads, 1 changes, the listed level for the listed routes."""
+    for want, pattern, top, at in TOP_ROUTES:
         if want == method and top == service and pattern.search(path):
-            return len(LEVELS[service]) - 1
+            return LEVELS[service].index(at) if at else len(LEVELS[service]) - 1
     return 0 if method in ("GET", "HEAD", "OPTIONS") else 1
 
 
 def level(service: str, role: str | None) -> int:
     return -1 if role is None or role not in LEVELS.get(service, ()) else LEVELS[service].index(role)
+
+
+def desks(role: str, service_roles: dict | None, services: list | None) -> frozenset[str]:
+    """The Denial Recovery desks whose lines and packages this person decides: the approver the specialist's, the claims
+    physician the clinical one, an administrator both. An account made before service roles keeps its old meaning (an
+    operator approved everything), as does a principal with no account (an API key, a test token)."""
+    if role == "admin":
+        return frozenset((SPECIALIST_DESK, PHYSICIAN_DESK))
+    if service_roles is not None:
+        desk = DESK_OF_ROLE.get(service_roles.get("recovery") or "")
+        return frozenset((desk,)) if desk else frozenset()
+    if role == "viewer" or (services is not None and "recovery" not in services):
+        return frozenset()
+    return frozenset((SPECIALIST_DESK, PHYSICIAN_DESK))

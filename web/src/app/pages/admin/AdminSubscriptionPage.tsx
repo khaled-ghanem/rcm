@@ -147,6 +147,14 @@ export function AdminSubscriptionPage() {
                   <input type="number" min={0.5} max={50} step={0.5} defaultValue={data.recovery.attachment_mb} disabled={!admin}
                     onBlur={(e) => { const v = Number(e.target.value); if (v >= 0.5 && v <= 50 && v !== data.recovery.attachment_mb) void recovery({ attachment_mb: v }); }} />
                 </label>
+                <label className="field">
+                  <span>{t("plan.reviewer")}</span>
+                  <select value={data.recovery.reviewer ?? "shadow"} disabled={!admin} data-testid="plan-reviewer"
+                    onChange={(e) => void recovery({ reviewer: e.target.value as "shadow" | "supervised" })}>
+                    <option value="shadow">{t("plan.reviewer.shadow")}</option>
+                    <option value="supervised">{t("plan.reviewer.supervised")}</option>
+                  </select>
+                </label>
               </div>
             )}
           </section>

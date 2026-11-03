@@ -43,6 +43,7 @@ from rcm.recovery_agent.types import (
     PayerResponse,
 )
 from rcm.recovery_agent.verify import supported
+from rcm.subscriptions import roles
 from rcm.world.official import PAYER_REVIEW_DAYS
 
 log = get_logger("recovery")
@@ -62,6 +63,23 @@ class FourEyes(RecoveryError):
 
 class NotFound(LookupError):
     pass
+
+
+class WrongDesk(RecoveryError):
+    """The package belongs to the other desk (docs/recovery_change_plan.md C8): a clinical appeal is the claims
+    physician's to decide, the rest the approver's."""
+
+
+CLINICAL_FAMILIES = ("MN", "SE")  # medical necessity and clinical documentation: the claims physician's desk
+
+
+def package_desk(body: dict) -> str:
+    """The desk that decides a package: the claims physician's when it argues medical necessity or clinical
+    documentation, the specialist's (the approver) otherwise."""
+    for a in (body or {}).get("actions", []):
+        if a.get("action") == "appeal" and (a.get("reason_code") or "")[:2] in CLINICAL_FAMILIES:
+            return roles.PHYSICIAN_DESK
+    return roles.SPECIALIST_DESK
 
 
 def package_from_body(body: dict) -> Package:
@@ -156,17 +174,19 @@ class RecoveryService:
             made += 1
         return {"prepared": made, "skipped": skipped}
 
-    def approve_many(self, tenant: str, claim_refs: list[str], user: str, four_eyes: bool = False) -> dict:
+    def approve_many(self, tenant: str, claim_refs: list[str], user: str, four_eyes: bool = False,
+                     desks: frozenset[str] | None = None) -> dict:
         """Approve the latest draft of each claim. With four eyes on, the drafts this person prepared are skipped (a
-        second person approves them); nothing is edited, so the verified letters go as the agent wrote them."""
+        second person approves them); so are the drafts of a desk they do not decide (`desks`, C8). Nothing is
+        edited, so the verified letters go as the agent wrote them."""
         approved = skipped = 0
         with self.sessions() as db:
             drafts = db.scalars(select(RecoveryPackage).where(
                 RecoveryPackage.tenant_id == tenant, RecoveryPackage.claim_ref.in_(claim_refs),
                 RecoveryPackage.status == STATUS_DRAFT)).all()
-            ids = [(p.id, p.created_by) for p in drafts]
-        for package_id, creator in ids:
-            if four_eyes and creator == user:
+            ids = [(p.id, p.created_by, package_desk(p.body)) for p in drafts]
+        for package_id, creator, desk in ids:
+            if (four_eyes and creator == user) or (desks is not None and desk not in desks):
                 skipped += 1
                 continue
             self.review(tenant, package_id, "approve", user, note="approved in a batch", four_eyes=four_eyes)
@@ -251,13 +271,17 @@ class RecoveryService:
     # ---- people --------------------------------------------------------------------------------------------------
     def review(self, tenant: str, package_id: int, action: str, user: str, note: str | None = None,
                letter_en: str | None = None, letter_ar: str | None = None, sent_on: date | None = None,
-               four_eyes: bool = False) -> dict:
+               four_eyes: bool = False, desks: frozenset[str] | None = None) -> dict:
         """`four_eyes`: the organization requires that whoever prepared a package does not approve it
-        (docs/access_model.md)."""
+        (docs/access_model.md). `desks`: the desks this person decides (C8); approving or rejecting a package of the
+        other desk is refused."""
         with self.sessions() as db:
             row = db.get(RecoveryPackage, package_id)
             if row is None or row.tenant_id != tenant:
                 raise NotFound(str(package_id))
+            if action in ("approve", "reject") and desks is not None and package_desk(row.body) not in desks:
+                raise WrongDesk("a clinical appeal is decided by the claims physician" if package_desk(row.body)
+                                == roles.PHYSICIAN_DESK else "this package is decided by the recovery approver")
             if action == "approve":
                 if four_eyes and row.created_by == user:
                     raise FourEyes("the person who prepared this package cannot approve it; another approver must")

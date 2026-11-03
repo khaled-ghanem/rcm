@@ -20,6 +20,7 @@ import { ORG_KINDS, SubscriptionPanel } from "../admin/OwnerTenantsPage";
 import { changeOrganization } from "../../../shared/api/plan";
 import type { OrgKind } from "../../../shared/api/client";
 import { OwnerSsoCard } from "../../components/sso/Sso";
+import { endPilot, getPilot, purgePilot, setPilot, type Pilot } from "../../../shared/api/desk";
 
 /**
  * Teriaq's owner console (docs/admin.md): the platform's control plane, apart from any hospital's admin console. Only
@@ -66,7 +67,7 @@ export function OwnerLayout({ children }: { children: ReactNode }) {
   );
 }
 
-const TABS = ["subscription", "branches", "admins", "model", "support", "activity"] as const;
+const TABS = ["subscription", "branches", "admins", "model", "pilot", "support", "activity"] as const;
 type Tab = (typeof TABS)[number];
 
 /** Promote the candidate that passed its comparison, or go back to the general model. */
@@ -161,6 +162,71 @@ function SupportPanel({ hospital, onChanged }: { hospital: OwnerHospital; onChan
   );
 }
 
+/**
+ * The validation month before a first contract (docs/recovery_change_plan.md C49; docs/decisions.md): the payers worked
+ * and the dates; at the end, unless the organization subscribes, everything it uploaded for Denial Recovery is deleted
+ * (the agreement's promise), after typing the organization's id.
+ */
+function PilotPanel({ hospital }: { hospital: OwnerHospital }) {
+  const t = useT();
+  const fmt = useFmt();
+  const { token } = useAuth();
+  const { setError, message } = useFailure();
+  const [pilot, setPilotState] = useState<Pilot | null>(null);
+  const [uploads, setUploads] = useState(false);
+  const [payers, setPayers] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [done, setDone] = useState<string | null>(null);
+  const load = useCallback(() => {
+    if (!token) return;
+    getPilot(token, hospital.id).then((r) => {
+      setPilotState(r.pilot);
+      setUploads(r.has_uploads);
+      if (r.pilot) { setPayers(r.pilot.payers.join(", ")); setFrom(r.pilot.starts_on); setTo(r.pilot.ends_on); }
+    }).catch(setError);
+  }, [token, hospital.id, setError]);
+  useEffect(load, [load]);
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    if (!token) return;
+    try {
+      await setPilot(token, hospital.id, { payers: payers.split(/[,،]/).map((x) => x.trim()).filter(Boolean), starts_on: from, ends_on: to });
+      setDone(t("pilot.saved"));
+      load();
+    } catch (err) {
+      setError(err);
+    }
+  }
+  return (
+    <section className="card adm-card" aria-labelledby="op-h" data-testid="owner-pilot">
+      <h2 id="op-h" className="card-title"><Icon name="calendar" />{t("pilot.title")}</h2>
+      <p className="muted small">{t("pilot.lede")}</p>
+      <ErrorBanner message={message} />
+      {done && <p className="ok-note" role="status">{done}</p>}
+      {pilot?.baseline && <p className="small">{t("pilot.baseline", { denied: fmt.amount(pilot.baseline.denied), back: fmt.amount(pilot.baseline.team_recovered) })}</p>}
+      <form className="filter-row" onSubmit={(e) => void save(e)}>
+        <label className="field grow"><span>{t("pilot.payers")}</span><input value={payers} dir="auto" onChange={(e) => setPayers(e.target.value)} placeholder="BUPA, TAWUNIYA" /></label>
+        <label className="field"><span>{t("pilot.from")}</span><input type="date" value={from} onChange={(e) => setFrom(e.target.value)} required /></label>
+        <label className="field"><span>{t("pilot.to")}</span><input type="date" value={to} onChange={(e) => setTo(e.target.value)} required /></label>
+        <button type="submit" className="btn btn-primary" disabled={!payers.trim() || !from || !to}>{t("pilot.save")}</button>
+        {pilot && <button type="button" className="btn" onClick={() => token && void endPilot(token, hospital.id).then(load).catch(setError)}>{t("pilot.end")}</button>}
+      </form>
+      <h3 className="small">{t("pilot.purge.title")}</h3>
+      <p className="muted small">{t(uploads ? "pilot.purge.lede" : "pilot.purge.nothing")}</p>
+      {uploads && (
+        <div className="filter-row">
+          <label className="field"><span>{t("pilot.purge.confirm", { id: hospital.id })}</span><input value={confirm} dir="ltr" onChange={(e) => setConfirm(e.target.value)} /></label>
+          <button type="button" className="btn btn-danger" disabled={confirm !== hospital.id} onClick={() => token && void purgePilot(token, hospital.id, confirm)
+            .then((r) => { setDone(t("pilot.purge.done", { n: Object.values(r.deleted).reduce((a, b) => a + b, 0) })); setConfirm(""); load(); }).catch(setError)}>
+            {t("pilot.purge.go")}</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** One hospital: its subscription, branches and network, admins, model, support sessions and audit log. */
 export function OwnerHospitalPage() {
   const t = useT();
@@ -248,6 +314,7 @@ export function OwnerHospitalPage() {
           <HistoryPanel scope={scope} model={model} owner onChanged={load} />
         </>
       )}
+      {tab === "pilot" && <PilotPanel hospital={hospital} />}
       {tab === "support" && <SupportPanel hospital={hospital} onChanged={load} />}
       {tab === "activity" && <AuditList load={audit} />}
     </section>

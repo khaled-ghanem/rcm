@@ -1,0 +1,115 @@
+import { useEffect, useState } from "react";
+import { downloadSheet } from "../../../shared/api/claims";
+import { getPrevention, getScorecard, type Category, type PreventionGroup, type Scorecard } from "../../../shared/api/desk";
+import { errorMessage, saveBlob } from "../../../shared/api/client";
+import { useAuth } from "../../auth";
+import { enumLabel, useLang, useT } from "../../../shared/i18n";
+import { useFmt } from "../../../shared/i18n/format";
+import { ErrorBanner, Ltr, Spinner } from "../../../shared/components/Common";
+import { Icon } from "../../../shared/components/Icon";
+
+const CATEGORIES: Category[] = ["fast_cash", "clinical", "contract"];
+
+/**
+ * What Denial Recovery did and where denials start (docs/recovery_change_plan.md C47, C50, C12, C45): only what Teriaq
+ * prepared and the hospital sent counts; only a payer's later answer makes money recovered. The prevention report by
+ * team and department (by treating doctor for the claims physicians and the administrator).
+ */
+export function ReportPanel({ doctors }: { doctors: boolean }) {
+  const { token } = useAuth();
+  const t = useT();
+  const { lang } = useLang();
+  const fmt = useFmt();
+  const [score, setScore] = useState<Scorecard | null>(null);
+  const [by, setBy] = useState<"team" | "department" | "doctor">("team");
+  const [groups, setGroups] = useState<PreventionGroup[] | null>(null);
+  const [error, setError] = useState<unknown>(null);
+
+  useEffect(() => {
+    if (!token) return;
+    getScorecard(token).then(setScore).catch(setError);
+  }, [token]);
+  useEffect(() => {
+    if (!token) return;
+    setGroups(null);
+    getPrevention(token, by).then((r) => setGroups(r.groups)).catch(setError);
+  }, [token, by]);
+
+  async function book() {
+    if (!token) return;
+    try {
+      const r = await downloadSheet(token, "/v1/recovery/prevention.xlsx", lang, "prevention_report.xlsx");
+      saveBlob(r.blob, r.filename);
+    } catch (e) {
+      setError(e);
+    }
+  }
+
+  if (score === null && error == null) return <Spinner label={t("common.loading")} />;
+  const pct = (r: number | null) => (r == null ? "-" : `${fmt.num(Math.round(r * 100))}%`);
+  const hours = (h: number | null) => (h == null ? "-" : t("report.hours", { h: fmt.num(Math.round(h)) }));
+  return (
+    <section aria-labelledby="report-h" data-testid="report">
+      <h2 id="report-h" className="sr-only">{t("svc.recovery.view.report")}</h2>
+      <ErrorBanner message={error == null ? null : errorMessage(error, t)} />
+      {score && (
+        <>
+          <h3>{t("report.score.title")}</h3>
+          <p className="muted small">{t("report.score.lede")}</p>
+          {score.pilot && (
+            <p className="evidence" data-testid="report-pilot"><Icon name="calendar" /> {t("report.pilot", {
+              payers: score.pilot.payers.join("، "), from: fmt.date(score.pilot.starts_on), to: fmt.date(score.pilot.ends_on) })}
+              {score.pilot.baseline && <> {t("report.baseline", { denied: fmt.amount(score.pilot.baseline.denied), back: fmt.amount(score.pilot.baseline.team_recovered) })}</>}</p>
+          )}
+          <div className="table-wrap">
+            <table data-testid="report-score">
+              <thead><tr><th>{t("report.col.category")}</th><th className="num">{t("report.col.prepared")}</th><th className="num">{t("report.col.sent")}</th>
+                <th className="num">{t("report.col.answered")}</th><th className="num">{t("report.col.won")}</th><th className="num">{t("report.col.inside")}</th></tr></thead>
+              <tbody>
+                {CATEGORIES.map((c) => {
+                  const x = score.categories[c];
+                  const cell = (v: { lines: number; amount: number }) => <><Ltr>{fmt.amount(v.amount)}</Ltr> <span className="muted small">({fmt.num(v.lines)})</span></>;
+                  return (
+                    <tr key={c}><td>{enumLabel(t, "report.cat", c)}</td><td className="num">{cell(x.prepared)}</td><td className="num">{cell(x.sent)}</td>
+                      <td className="num">{cell(x.answered)}</td><td className="num">{cell(x.won)}</td><td className="num"><Ltr>{pct(x.inside_deadline.rate)}</Ltr></td></tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <ul className="report-kpis small" data-testid="report-kpis">
+            <li>{t("report.k.approve")}: {hours(score.approve_hours_median)}</li>
+            <li>{t("report.k.physician")}: {hours(score.physician_review_hours_median)}</li>
+            <li>{t("report.k.doctors", { asked: fmt.num(score.doctors.asked), answered: fmt.num(score.doctors.answered), fast: fmt.num(score.doctors.within_48h) })}</li>
+            <li>{t("report.k.turnaround")}: {hours(score.doctors.turnaround_hours_median)}</li>
+            <li>{t("report.k.small")}: <Ltr>{fmt.amount(score.small_lines_recovered)}</Ltr></li>
+            <li>{t("report.k.reviewer", { n: fmt.num(score.reviewer.labels), rate: pct(score.reviewer.rate) })}</li>
+          </ul>
+        </>
+      )}
+      <h3>{t("report.prev.title")}</h3>
+      <p className="muted small">{t("report.prev.lede")}</p>
+      <div className="row-actions">
+        <div className="segmented" role="group" aria-label={t("report.prev.title")}>
+          {(["team", "department", ...(doctors ? ["doctor"] as const : [])] as const).map((b) => (
+            <button key={b} type="button" className={by === b ? "on" : ""} aria-pressed={by === b} onClick={() => setBy(b)} data-testid={`report-by-${b}`}>{t(`report.by.${b}`)}</button>
+          ))}
+        </div>
+        <button type="button" className="btn" onClick={() => void book()} data-testid="report-xlsx"><Icon name="download" size={16} />{t("report.prev.xlsx")}</button>
+      </div>
+      {groups === null ? <Spinner label={t("common.loading")} /> : (
+        <div className="table-wrap">
+          <table data-testid="report-prevention">
+            <thead><tr><th>{t(`report.by.${by}`)}</th><th className="num">{t("tri.col.lines")}</th><th className="num">{t("tri.col.amount")}</th><th>{t("report.col.codes")}</th></tr></thead>
+            <tbody>
+              {groups.map((g) => (
+                <tr key={g.key}><td dir="auto">{by === "team" ? enumLabel(t, "tri.owner", g.key) : g.key}</td><td className="num"><Ltr>{fmt.num(g.lines)}</Ltr></td>
+                  <td className="num"><Ltr>{fmt.amount(g.at_stake)}</Ltr></td><td><Ltr>{g.codes.map((c) => `${c.code} (${c.lines})`).join(", ")}</Ltr></td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}

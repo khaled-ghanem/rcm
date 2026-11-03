@@ -144,6 +144,10 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""  # RCM_ANTHROPIC_API_KEY
     recovery_reader_model: str = "claude-haiku-5-5"  # reads records and remarks the rules cannot (many cheap calls)
     recovery_writer_model: str = "claude-opus-5-5"  # polishes appeal letters (few calls, quality matters)
+    # the clinical reviewer's model (docs/recovery_change_plan.md C28, C33): off until the owner chooses the model and
+    # where it runs (a legal opinion before clinical text leaves the Kingdom); "on" uses the writer model of a hosted
+    # provider, never a small local one, and only ever in shadow (C38)
+    recovery_reviewer: str = "off"  # off | on
     advise_timeout_ms: int = 1500
     alert_webhook_url: str | None = None
 

@@ -46,6 +46,8 @@ from rcm.db.world_models import (
     Claim,
     ClaimDecision,
     ClaimDocument,
+    Clinician,
+    ClinicianLink,
     Contract,
     ContractClause,
     ContractPrice,
@@ -58,7 +60,9 @@ from rcm.db.world_models import (
 )
 from rcm.explain.nphies import error_name, is_error_code, reason_name
 from rcm.localize.glossary import arabic_name
-from rcm.recovery_agent import outcomes, priority, router, sufficiency
+from rcm.logging import get_logger
+from rcm.recovery_agent import cards, outcomes, phi, priority, reviewer, router, sufficiency
+from rcm.recovery_agent import days as stay
 from rcm.recovery_agent.intake import DeniedItem, denied_items
 from rcm.recovery_agent.playbooks import CODING, Finding, Investigator
 from rcm.recovery_agent.tools import CaseView, DocView, Toolbox
@@ -75,6 +79,7 @@ from rcm.world.kb import is_sandbox
 from rcm.world.mechanisms import ROUTE_CORRECTED, ROUTE_DISPUTE, ROUTE_INFORMATION, ROUTE_JUSTIFIED
 from rcm.world.official import PAYER_REVIEW_DAYS, SOURCE_EXEC
 
+log = get_logger(__name__)
 READY, DOCUMENT, CLOSE, REVIEW = "ready", "document", "close", "review"
 BUCKETS = (READY, DOCUMENT, CLOSE, REVIEW)
 RE_ADJUDICATION, CANCEL_REISSUE, INFORMATION, DISPUTE, SETTLEMENT, ASK_REASON, FIX_RESEND, NO_SUBMISSION = (
@@ -257,7 +262,8 @@ def _emergency_guard(case: CaseView, d: DeniedItem, c: dict[str, Any]) -> None:
 
 def triage_case(tools: Toolbox, case: CaseView, windows: Callable[[str, date], int],
                 resolutions: dict[tuple[str, int], dict], package: dict | None = None,
-                states: dict[tuple[str, int], dict] | None = None, small_sar: float = SMALL_SAR) -> list[dict[str, Any]]:
+                states: dict[tuple[str, int], dict] | None = None, small_sar: float = SMALL_SAR,
+                queries: dict[tuple[str, int], dict] | None = None) -> list[dict[str, Any]]:
     """One row per denied item of the claim."""
     investigator = Investigator(tools, case)
     waiting = package is not None and package["status"] == "sent"
@@ -292,6 +298,8 @@ def triage_case(tools: Toolbox, case: CaseView, windows: Callable[[str, date], i
             "small": d.at_stake < small_sar, "partly_paid": bool(case.paid_items), "department": case.department,
             "encounter_type": case.encounter_type,
             "state": (states or {}).get((case.claim_ref, item.seq)),
+            # the treating doctor (staff, not the patient) and the latest question to them (C9, C41)
+            "doctor": case.identifiers.get("doctor"), "query": (queries or {}).get((case.claim_ref, item.seq)),
         })
     claim_stake = round(sum(x["at_stake"] for x in out), 2)
     for x in out:  # the claim's own totals, for the package of the whole claim
@@ -339,6 +347,18 @@ def paper_path(data_dir: str | Path, tenant: str, doc_ref: str) -> Path:
     return Path(data_dir) / "papers" / f"{safe}.bin"
 
 
+def doctor_queries(db: Session, tenant: str) -> dict[tuple[str, int], dict]:
+    """The latest question to a treating doctor per line (C9): its status and times, never its content. Whether it
+    expired or is overdue depends on the hour, so it is worked out when the line is shown (`rcm.recovery_agent.desk`)."""
+    names = {c.id: c.name for c in db.scalars(select(Clinician).where(Clinician.tenant_id == tenant))}
+    out: dict[tuple[str, int], dict] = {}
+    for r in db.scalars(select(ClinicianLink).where(ClinicianLink.tenant_id == tenant).order_by(ClinicianLink.id)):
+        out[(r.claim_ref, r.item_seq)] = {"id": r.id, "status": r.status, "created_at": r.created_at,
+                                          "expires_at": r.expires_at, "answered_at": r.answered_at,
+                                          "clinician": names.get(r.clinician_id) if r.clinician_id else None}
+    return out
+
+
 def line_states(db: Session, tenant: str) -> dict[tuple[str, int], dict]:
     """What people decided about lines outside a package (written off, sent to patient accounts)."""
     return {(r.claim_ref, r.item_seq): {"state": r.state, "by": r.created_by, "at": r.created_at, "reason": r.reason}
@@ -348,10 +368,14 @@ def line_states(db: Session, tenant: str) -> dict[tuple[str, int], dict]:
 def recovery_settings(db: Session, tenant: str) -> dict[str, Any]:
     """The organization's recovery settings, defaults filled in: small lines, the output mode, four eyes."""
     row = db.get(Tenant, tenant)
-    saved = ((row.config_json or {}).get("recovery") or {}) if row is not None else {}
+    config = (row.config_json or {}) if row is not None else {}
+    saved = config.get("recovery") or {}
     return {"small_sar": saved.get("small_sar", SMALL_SAR), "output": saved.get("output", "portal"),
             "four_eyes": bool(saved.get("four_eyes")), "attachment_mb": saved.get("attachment_mb", 5.0),
-            "mn_floor": saved.get("mn_floor", 100.0)}
+            "mn_floor": saved.get("mn_floor", 100.0),
+            # the clinical reviewer (C38, C51): shadow until measured; supervised in a pilot shows its verdict as a trial
+            "reviewer": saved.get("reviewer", "shadow") if saved.get("reviewer") in reviewer.MODES else "shadow",
+            "pilot": config.get("pilot")}  # a validation month (C49): its payers, dates and baseline, set by Teriaq
 
 
 def view_of(row: dict[str, Any]) -> str:
@@ -379,6 +403,9 @@ def revision(db: Session, tenant: str) -> tuple:
                              .where(PayerSetting.tenant_id == tenant)).one())
     parts += list(db.execute(select(func.count(RecoveryPackage.id), func.max(RecoveryPackage.id),
                                     func.max(RecoveryPackage.reviewed_at)).where(RecoveryPackage.tenant_id == tenant)).one())
+    parts += list(db.execute(select(func.count(ClinicianLink.id), func.max(ClinicianLink.id),
+                                    func.max(ClinicianLink.answered_at), func.max(ClinicianLink.decided_at),
+                                    func.sum(ClinicianLink.attempts)).where(ClinicianLink.tenant_id == tenant)).one())
     return tuple(str(p) for p in parts)
 
 
@@ -446,12 +473,23 @@ def _approval_number(found: list[sufficiency.Quote]) -> str | None:
     return m.group(0) if m and m.group(0) in quote.text.upper() else None
 
 
+def request_of(spec: dict[str, Any]) -> router.DocRequest:
+    """The router's request back from a line's row (`DocRequest.as_dict`)."""
+    return router.DocRequest(spec["doc_type"], spec["why_en"], spec["why_ar"], tuple(tuple(g) for g in spec["groups"]),
+                             spec["named_by_payer"], tuple(spec["alternatives"]), tuple(spec.get("extras") or ()),
+                             tuple((d["day"], d["date"]) for d in spec.get("days") or ()))
+
+
 class TriageService:
     """The tenant's triage, computed once per change of its claims, answers, documents, packages or knowledge base."""
 
     def __init__(self, sessions: sessionmaker[Session], client: LlmClient | None = None,
-                 data_dir: str | Path | None = None) -> None:
-        self.sessions, self.client = sessions, client
+                 data_dir: str | Path | None = None, reviewer_client: LlmClient | None = None,
+                 secret: str = "") -> None:
+        """`client` may help the paper reader (never in the API path); `reviewer_client` is the clinical reviewer's
+        strong model, run in shadow after a paper is kept (`shadow_review`), None while the owner keeps it off."""
+        self.sessions, self.client, self.reviewer_client = sessions, client, reviewer_client
+        self.secret = secret  # the per-case date shift of the patient-data scrubber (rcm.recovery_agent.phi)
         self.data_dir = Path(data_dir if data_dir is not None else get_settings().data_dir)  # the papers' own files
         self._cache: OrderedDict[tuple, list[dict]] = OrderedDict()
         self._lock = Lock()
@@ -467,13 +505,15 @@ class TriageService:
             resolutions = stored_resolutions(db, tenant)
             packages = _packages(db, tenant)
             states = line_states(db, tenant)
+            queries = doctor_queries(db, tenant)
             small_sar = float(recovery_settings(db, tenant)["small_sar"])
             rates = outcomes.learned_rates(db, tenant)  # the organization's own answered appeals, once there are enough
         windows = Toolbox(self.sessions, tenant).resubmission_windows()
         out: list[dict] = []
         for ref in refs:
             tools = Toolbox(self.sessions, tenant)
-            out += triage_case(tools, tools.get_case(ref), windows, resolutions, packages.get(ref), states, small_sar)
+            out += triage_case(tools, tools.get_case(ref), windows, resolutions, packages.get(ref), states, small_sar,
+                               queries)
         priority.annotate(out, learned=lambda payer, code: rates.get((payer, code)))
         out = priority.order(out)
         with self._lock:
@@ -495,23 +535,28 @@ class TriageService:
             resolutions = stored_resolutions(db, tenant)
             package = _packages(db, tenant).get(claim_ref)
             states = line_states(db, tenant)
-        row = next(r for r in triage_case(tools, case, tools.resubmission_windows(), resolutions, package, states)
-                   if r["item_seq"] == seq)
+            queries = doctor_queries(db, tenant)
+        row = next(r for r in triage_case(tools, case, tools.resubmission_windows(), resolutions, package, states,
+                                          queries=queries) if r["item_seq"] == seq)
         return tools, case, denied, row
 
     def evaluate(self, tenant: str, claim_ref: str, seq: int, user: str, *, sections: list[tuple[str, str]] | None = None,
                  title: str = "", content_type: str = "text/plain", doc_ref: str | None = None,
-                 original: bytes | None = None) -> dict[str, Any]:
+                 original: bytes | None = None, addendum: str | None = None,
+                 source: dict[str, Any] | None = None) -> dict[str, Any]:
         """Stage 2 for one denied item: the paper uploaded for it (`sections`, `title`), or one already on file
         (`doc_ref`), read against what the router asked for. `original` is the uploaded file itself, kept (encrypted)
-        for a real organization so the one PDF for the payer's portal can carry its pages."""
+        for a real organization so the one PDF for the payer's portal can carry its pages. `addendum`: a treating
+        doctor's late entry the claims physician took (C9), read with the line's paper on file and kept with it.
+
+        A clinical line is also read against its criteria card by the clinical reviewer's rules (C33): the crosswalk
+        is shown; an active (clinician-approved) card is the standard the paper must meet. Stay days cut (C27) are
+        read day by day."""
         tools, case, denied, row = self.one(tenant, claim_ref, seq)
         spec = row["request"]
         if spec is None or spec["doc_type"] == "contract":
             raise NoPaperNeeded(f"{claim_ref}/{seq}")
-        request = router.DocRequest(spec["doc_type"], spec["why_en"], spec["why_ar"],
-                                    tuple(tuple(g) for g in spec["groups"]), spec["named_by_payer"],
-                                    tuple(spec["alternatives"]), tuple(spec.get("extras") or ()))
+        request = request_of(spec)
         on_file: DocView | None = None
         if doc_ref is not None:
             on_file = next((d for d in case.documents if d.doc_ref == doc_ref), None)
@@ -519,36 +564,71 @@ class TriageService:
                 raise NotDenied(doc_ref)
             sections = [(s["ref"], s.get("text") or "") for s in on_file.sections]
             title = on_file.title
+        if addendum is not None:  # the note on file (if any) with the doctor's late entry after it: one paper
+            prior = (row.get("resolution") or {}).get("doc_ref")
+            paper = next((d for d in case.documents if d.doc_ref == prior), None) if prior else None
+            sections = [*((s["ref"], s.get("text") or "") for s in (paper.sections if paper else [])), ("addendum", addendum)]
+            title = f"{paper.title} + addendum (late entry)" if paper else "Addendum (late entry)"
         with self.sessions() as db:
             synthetic = is_sandbox(db, tenant)
+            settings = recovery_settings(db, tenant)
         item = denied.item
         others = tuple(i.service_name for i in case.items if i.seq != seq)
-        assessment = sufficiency.assess(request, sections or [], item.service_name, (item.service_code, item.sbs_code),
-                                        None if synthetic else self.client, others)
         facts = sufficiency.Item(case.claim_ref, item.seq, item.service_code, item.service_name, item.sbs_code,
                                  denied.code, denied.at_stake, case.service_date.isoformat(), case.payer,
                                  denied.info_request or denied.remark or "")
+        day_rows: list[dict[str, Any]] | None = None
+        if request.days:  # days of a stay cut: each denied day argued with a sentence of that day
+            day_rows = stay.assess(sections or [], [stay.Day(n, date.fromisoformat(d)) for n, d in request.days])
+            enough = bool(day_rows) and all(r["status"] == "met" for r in day_rows)
+            assessment = sufficiency.Assessment(enough, [sufficiency.Quote("acute_day", r["quote"], r["section"])
+                                                         for r in day_rows if r["quote"]], [] if enough else ["acute_day"])
+        else:
+            assessment = sufficiency.assess(request, sections or [], item.service_name, (item.service_code, item.sbs_code),
+                                            None if synthetic else self.client, others)
+        review: dict[str, Any] | None = None
+        if (denied.code or "")[:2] in CLINICAL_FAMILIES and day_rows is None:
+            with self.sessions() as db:
+                choice = cards.choose(db, tenant, item.service_name, router.service_kind(item), case.payer, request)
+            review = reviewer.review(choice, sections or [], item.service_name, (item.service_code, item.sbs_code), others,
+                                     list(case.diagnoses), denied.at_stake, float(settings["mn_floor"]))
+            review["mode"] = settings["reviewer"]
+            if choice.status == "active":  # a clinician-approved card is the standard the paper is read against (C31)
+                met = [f for f in review["findings"] if f["status"] == reviewer.MET and f["type"] in router.CRITERIA]
+                assessment = sufficiency.Assessment(
+                    review["verdict"] == reviewer.APPEAL_READY,
+                    [sufficiency.Quote(f["type"], f["quote"], f["section"]) for f in met],
+                    [f["type"] for f in reviewer.missing(choice, review["findings"])], assessment.read_by)
         body: dict[str, Any] = {
             "claim_ref": claim_ref, "item_seq": seq, "doc_type": request.doc_type, "title": title,
             "sufficient": assessment.sufficient, "read_by": assessment.read_by,
             "found": [q.as_dict() for q in assessment.found],
             "missing": [{"key": k, "en": router.CRITERIA[k].en, "ar": router.CRITERIA[k].ar} for k in assessment.missing],
             "justification": None, "cdi_query": None, "communication": None, "communication_notes": [],
-            "correction": None, "unsupported": []}
+            "correction": None, "unsupported": [], "days": day_rows, "review": review, **(source or {})}
         kind = on_file.doc_type if on_file is not None else request.doc_type
         if not assessment.sufficient:
-            body["cdi_query"] = sufficiency.cdi_query(facts, request, assessment, title, kind)
+            body["cdi_query"] = (stay.cdi_query(facts, day_rows, title) if day_rows is not None
+                                 else sufficiency.cdi_query(facts, request, assessment, title, kind))
         elif request.doc_type == "prior_auth_response" and (number := _approval_number(assessment.found)):
             body["correction"] = correction(case, seq, number, title)
         else:
             regulation = {"ref": "90-13"} if tools.regulation(SOURCE_EXEC, "90-13") is not None else None
-            note = sufficiency.justification(facts, request, assessment, title, regulation, kind)
+            if day_rows is not None:
+                note = stay.justification(facts, day_rows, item.unit_price, title, regulation)
+                said = " ".join([*(f"{r['day']} {r['date']}" for r in day_rows), f"{item.unit_price:.2f}",
+                                 f"{item.unit_price * len(day_rows):.2f}", str(len(day_rows))])
+                body["unsupported"] = [t for t in sufficiency.unsupported(note["en"], facts, assessment, regulation, title)
+                                       if t not in said]
+            else:
+                note = sufficiency.justification(facts, request, assessment, title, regulation, kind)
+                body["unsupported"] = sufficiency.unsupported(note["en"], facts, assessment, regulation, title)
             body["justification"] = note
-            body["unsupported"] = sufficiency.unsupported(note["en"], facts, assessment, regulation, title)
             body["communication"] = sufficiency.communication(facts, note["en"], title, content_type)
             body["communication_notes"] = sufficiency.communication_notes(facts, solicited=bool(denied.info_request))
+        paper_text = [{"ref": ref, "text": text} for ref, text in sections or []]  # for the split screen (C34)
         if synthetic:
-            return {**body, "stored": False}
+            return {**body, "stored": False, "paper": paper_text}
         with self.sessions() as db:
             from rcm.claims.ingest import _guard  # real clinical text is kept only encrypted in prod
 
@@ -572,7 +652,60 @@ class TriageService:
                             object_id=claim_ref, detail={"item": seq, "doc_type": request.doc_type,
                                                          "sufficient": assessment.sufficient}))
             db.commit()
-            return {**body, "id": row_.id, "doc_ref": doc_ref, "stored": True}
+            return {**body, "id": row_.id, "doc_ref": doc_ref, "stored": True, "paper": paper_text}
+
+    def paper(self, tenant: str, claim_ref: str, seq: int) -> dict[str, Any] | None:
+        """The text of the paper the line's kept reading came from (the split screen, C34), with that reading's
+        quotes; None when nothing was kept."""
+        _tools, case, _denied, row = self.one(tenant, claim_ref, seq)
+        reading = row.get("resolution") or {}
+        doc = next((d for d in case.documents if d.doc_ref == reading.get("doc_ref")), None)
+        if doc is None:
+            return None
+        return {"doc_ref": doc.doc_ref, "title": doc.title,
+                "sections": [{"ref": s.get("ref"), "text": s.get("text") or ""} for s in doc.sections],
+                "quotes": [q.get("quote") for q in reading.get("found") or [] if q.get("quote")]}
+
+    def shadow_review(self, tenant: str, resolution_id: int) -> bool:
+        """The clinical reviewer's model run on a kept reading, in the background (C33, C38): the patient taken out of
+        the record first (rcm.recovery_agent.phi), its crosswalk and verdict stored beside the rules', never shown as
+        its own before the release gate. Nothing runs for a synthetic organization or without the model."""
+        if self.reviewer_client is None:
+            return False
+        with self.sessions() as db:
+            if is_sandbox(db, tenant):
+                return False
+            res = db.get(RecoveryResolution, resolution_id)
+            if res is None or res.tenant_id != tenant or not (res.body or {}).get("review"):
+                return False
+            claim_ref, seq, doc_ref = res.claim_ref, res.item_seq, res.doc_ref
+            settings = recovery_settings(db, tenant)
+        _tools, case, denied, row = self.one(tenant, claim_ref, seq)
+        doc = next((d for d in case.documents if d.doc_ref == doc_ref), None)
+        if doc is None or row["request"] is None:
+            return False
+        item = denied.item
+        with self.sessions() as db:
+            choice = cards.choose(db, tenant, item.service_name, router.service_kind(item), case.payer,
+                                  request_of(row["request"]), active_only=False)
+        known = {k: str(v) for k, v in case.identifiers.items() if k in ("mrn", "visit", "doctor") and v}
+        scrubber = phi.Scrubber(phi.case_shift(claim_ref, self.secret), known)
+        result = reviewer.review(choice, [(s["ref"], s.get("text") or "") for s in doc.sections], item.service_name,
+                                 (item.service_code, item.sbs_code), tuple(i.service_name for i in case.items if i.seq != seq),
+                                 list(case.diagnoses), denied.at_stake, float(settings["mn_floor"]),
+                                 client=self.reviewer_client, scrubber=scrubber)
+        if result.get("model") is None:
+            return False
+        with self.sessions() as db:
+            res = db.get(RecoveryResolution, resolution_id)
+            if res is None:
+                return False
+            body = dict(res.body or {})
+            body["review"] = {**(body.get("review") or {}), "model": {**result["model"], "card": result["card"]}}
+            res.body = body
+            db.commit()
+        log.info("clinical review in shadow stored for resolution %s", resolution_id)
+        return True
 
     @staticmethod
     def _new_ref(db: Session, tenant: str, claim_ref: str) -> str:

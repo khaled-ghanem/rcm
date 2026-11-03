@@ -181,6 +181,15 @@ def service_roles_of(sessions: sessionmaker[Session], user, services: list[str])
     return {s: r for s in services if (r := p.role_in(s)) is not None}
 
 
+def desks_of(sessions: sessionmaker[Session], user) -> frozenset[str]:
+    """The Denial Recovery desks this person decides (rcm.subscriptions.roles.desks)."""
+    with sessions() as db:
+        p = person(db, user.user_id)
+    if p is None:
+        p = Person("admin" if user.role == "admin" else "viewer" if user.role == "viewer" else "operator", None, None)
+    return roles.desks(p.role, p.service_roles, p.services)
+
+
 def enforce(request: Request, user) -> None:
     """Refuse a call to a service the tenant does not have (or not now), or that this person was not given."""
     from rcm.api.security import ApiError  # the security module imports this one

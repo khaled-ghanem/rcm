@@ -63,6 +63,7 @@ class ItemView:
     amount: float
     decisions: list[dict]  # every round, oldest first: {round, outcome, approved_qty, approved_amount, reason_codes, remark, info_request, decided_on}
     sbs_code: str | None = None  # the standard code sent to NPHIES, when the hospital's data has it
+    details: dict = field(default_factory=dict)  # admission / discharge dates, days supply, tooth (the sheet's own)
 
     @property
     def last(self) -> dict:
@@ -101,6 +102,9 @@ class CaseView:
     items: list[ItemView]
     documents: list[DocView]
     evidence: Evidence  # the claim header itself
+    # the hospital's own numbers and the visit's people ({"mrn", "visit", "doctor", "sex", "age"}), decrypted: for the
+    # treating doctor's card and the records pull list only, never in a letter
+    identifiers: dict = field(default_factory=dict)
 
     def item(self, seq: int) -> ItemView:
         return next(i for i in self.items if i.seq == seq)
@@ -148,7 +152,7 @@ class Toolbox:
                 department=claim.department or "", service_date=claim.service_date, submitted_on=claim.submitted_on,
                 diagnoses=list(claim.diagnoses or []), pa_refs=list(claim.pa_refs or []), attachments=list(claim.attachments or []),
                 items=[ItemView(i.seq, i.service_code, i.service_name or "", i.service_category or "", i.quantity, i.unit_price,
-                                i.amount, by_item.get(i.seq, []), i.sbs_code) for i in items],
+                                i.amount, by_item.get(i.seq, []), i.sbs_code, dict(i.details or {})) for i in items],
                 documents=[DocView(d.doc_ref, d.doc_type, d.title, d.doc_ref in (claim.attachments or []), list(d.sections or []))
                            for d in docs],
                 evidence=Evidence(ev.claim_id(claim.claim_ref), "claim",
@@ -156,6 +160,7 @@ class Toolbox:
                                   f"approval references {', '.join(claim.pa_refs or []) or 'none'}.",
                                   {"service_date": claim.service_date, "submitted_on": claim.submitted_on,
                                    "pa_refs": list(claim.pa_refs or []), "lag_days": (claim.submitted_on - claim.service_date).days}),
+                identifiers=dict(claim.identifiers or {}),
             )
         self._log("get_case", [view.evidence.id])
         return view

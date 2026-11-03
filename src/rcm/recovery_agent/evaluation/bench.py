@@ -411,7 +411,34 @@ CASES: tuple[Case, ...] = (
          "BUPA", "outpatient", "FAMILY MEDICINE", (Line("SMP-LAB8", "C-REACTIVE PROTEIN", "LABORATORY", 60,
                                                         reasons=("MN-1-1",)),),
          "close", "none"),
+    # ---- the inpatient days path (C27): only the denied days' notes, argued day by day --------------------------------
+    Case("ward-days", "Two ward days of a stay cut (MN-1-1)", "قُطع يومان من التنويم (MN-1-1)",
+         "The payer paid 3 of 5 days: only days 4 and 5 are argued, each with a sentence of that day that shows the "
+         "patient still needed hospital care. The discharge summary alone does not answer it.",
+         "دفعت شركة التأمين 3 من 5 أيام: يُرد على اليومين 4 و5 فقط، لكل يوم جملة من ذلك اليوم تبيّن حاجة المريض إلى "
+         "البقاء. ولا يكفي ملخص الخروج وحده.",
+         "BUPA", "inpatient", "INTERNAL MEDICINE", (Line("SMP-BED1", "WARD BED DAY (SEMI-PRIVATE)", "ACCOMMODATION", 900,
+                                                         quantity=5, outcome="partial", paid=3, reasons=("MN-1-1",)),),
+         "document", "re_adjudication", "daily_notes", diagnoses=("J18.9",), papers=(
+             Paper("ward-days-notes", TXT, "Progress notes of days 4 and 5", "ملاحظات التقدم لليومين 4 و5",
+                   "Day 4: Febrile overnight, temperature 38.6 C. Continued on IV ceftriaxone 2 g daily.\n"
+                   "Day 4: Chest clear on the left, crackles on the right base.\n"
+                   "Day 5: Still requiring oxygen 2 L/min by nasal cannula, SpO2 91% on room air.\n"
+                   "Day 5: Plan to step down to oral antibiotics once afebrile for 24 hours.", ENOUGH),
+             Paper("ward-days-thin", TXT, "Progress notes, no acute care", "ملاحظات بلا رعاية حادة",
+                   "Day 4: Patient comfortable, ambulating in the ward, tolerating diet.\n"
+                   "Day 5: Discharge planning, awaiting family to arrange transport.", NOT_ENOUGH))),
 )
+# the treating doctors of the cases' departments (synthetic names), for the doctor's card and the directory (C43, C44)
+DOCTORS = {"FAMILY MEDICINE": "Dr. Sara Al-Harbi", "ORTHOPEDICS": "Dr. Fahad Al-Qahtani",
+           "INTERNAL MEDICINE": "Dr. Omar Al-Shehri", "DERMATOLOGY": "Dr. Lama Al-Otaibi",
+           "EMERGENCY": "Dr. Khalid Al-Mutairi", "RADIOLOGY": "Dr. Nora Al-Ghamdi"}
+
+
+def identifiers(n: int, case: Case) -> dict[str, str]:
+    """A case's synthetic record number, treating doctor, sex and age (what a hospital's sheet carries)."""
+    return {"mrn": f"MRN-{40000 + n}", "doctor": DOCTORS.get(case.department, "Dr. Hana Al-Zahrani"),
+            "sex": "F" if n % 2 else "M", "age": str(24 + (n * 7) % 50)}
 
 
 def claim_ref(n: int) -> str:
@@ -545,7 +572,7 @@ def write_bench(sessions: sessionmaker[Session], tenant: str, today: date | None
                 claim = Claim(tenant_id=tenant, claim_ref=this_ref, member_key=member, payer=case.payer,
                               encounter_type=case.encounter, department=case.department, service_date=service,
                               submitted_on=service + timedelta(days=2), diagnoses=list(case.diagnoses), pa_refs=[],
-                              attachments=[], origin=syn, world_id="intake-bench")
+                              attachments=[], origin=syn, world_id="intake-bench", identifiers=identifiers(n, case))
                 db.add(claim)
                 db.flush()
                 for seq, line in enumerate(lines, start=1):
@@ -585,7 +612,8 @@ def written(db: Session, tenant: str) -> bool:
 # ---- the same cases as files to upload ----------------------------------------------------------------------------------
 # For trying the intake end to end on a real (uploaded) tenant, where a synthetic tenant's shortcut is refused: the
 # three files a hospital uploads (rcm.claims.ingest's columns), the papers named after their claims, and a guide.
-CLAIM_COLUMNS = ("claim_ref", "payer", "member_id", "mrn", "encounter_type", "department", "service_date", "submitted_on",
+CLAIM_COLUMNS = ("claim_ref", "payer", "member_id", "mrn", "doctor", "sex", "age", "encounter_type", "department",
+                 "service_date", "submitted_on",
                  "diagnoses", "item_seq", "service_code", "service_name", "service_category", "quantity", "unit_price",
                  "amount", "outcome", "approved_qty", "approved_amount", "reason_codes", "remark", "decided_on")
 APPROVAL_COLUMNS = ("pa_ref", "member_id", "payer", "service_code", "requested_qty", "approved_qty", "status",
@@ -621,8 +649,10 @@ def upload_rows(today: date | None = None) -> dict[str, list[dict[str, Any]]]:
             for seq, line in enumerate(lines, start=1):
                 amount = round(line.price * line.quantity, 2)
                 qty, paid = _paid(line)
+                ids = identifiers(n, case)
                 rows["claims"].append({
-                    "claim_ref": ref, "payer": case.payer, "member_id": member, "mrn": f"MRN-{40000 + n}",
+                    "claim_ref": ref, "payer": case.payer, "member_id": member, "mrn": ids["mrn"],
+                    "doctor": ids["doctor"], "sex": ids["sex"], "age": ids["age"],
                     "encounter_type": case.encounter,
                     "department": case.department, "service_date": service.isoformat(),
                     "submitted_on": (service + timedelta(days=2)).isoformat(), "diagnoses": ";".join(case.diagnoses),

@@ -1359,3 +1359,56 @@
 .needs-price-table td { width: 7rem; }
 .tri-money { margin-top: calc(-1 * var(--s-2)); }
 .backtest .filter-row { flex-wrap: wrap; }
+/* the claims physician's desk (docs/recovery_change_plan.md C34, C41, C43): the wide drawer with the paper beside the
+   checklist, the escalation marks, the link and PIN, the doctor's own page */
+.drawer.drawer-wide { width: min(72rem, 100vw); }
+.desk-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-4); align-items: start; }
+.desk-split > div { min-width: 0; }
+@media (max-width: 960px) { .desk-split { grid-template-columns: minmax(0, 1fr); } }
+.paper-text { max-height: 70vh; overflow-y: auto; padding: var(--s-3); border: 1px solid var(--line); background: var(--surface-2); }
+.paper-section + .paper-section { margin-top: var(--s-3); }
+.paper-body { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.75; margin: 0; }
+.paper-body mark { background: color-mix(in srgb, var(--gold-bright) 38%, transparent); color: inherit; padding: 0 2px; }
+.checklist { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.checklist li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-2); padding: var(--s-2) 0; border-bottom: 1px solid var(--line); }
+.checklist li p { margin: 0; }
+.checklist blockquote { margin: var(--s-1) 0; padding-inline-start: var(--s-2); border-inline-start: 3px solid var(--line-strong); overflow-wrap: anywhere; }
+.check-mark { display: inline-grid; place-items: center; width: 1.4rem; height: 1.4rem; border-radius: 50%; margin-top: 2px; }
+.checklist .is-met .check-mark { background: var(--green-bg); color: var(--green); }
+.checklist .is-not-met .check-mark { background: var(--red-bg); color: var(--red); }
+.checklist .is-not-found .check-mark { background: var(--yellow-bg); color: var(--yellow); }
+.checklist .is-check .check-mark { background: var(--grey-bg); color: var(--grey); }
+.status-chip.card-active { background: var(--green-bg); color: var(--green); }
+.status-chip.card-approved { background: var(--blue-bg); color: var(--blue); }
+.status-chip.card-draft, .status-chip.card-generic { background: var(--grey-bg); color: var(--grey); }
+.status-chip.card-retired { background: var(--surface-3); color: var(--muted); }
+.status-chip.link-open { background: var(--blue-bg); color: var(--blue); }
+.status-chip.link-open.is-overdue, .status-chip.link-locked { background: var(--red-bg); color: var(--red); }
+.status-chip.link-answered { background: var(--yellow-bg); color: var(--yellow); }
+.status-chip.link-used, .status-chip.link-closed { background: var(--green-bg); color: var(--green); }
+.status-chip.link-revoked, .status-chip.link-expired { background: var(--grey-bg); color: var(--grey); }
+.overdue { color: var(--red); font-weight: 600; }
+.tri-next.is-overdue { color: var(--red); }
+.desk-links > li { padding: var(--s-2) 0; border-bottom: 1px solid var(--line); }
+.desk-links .desk-answer { margin-top: var(--s-2); display: grid; gap: var(--s-2); }
+.pin-box { font-size: 1.6rem; letter-spacing: .15em; margin: var(--s-2) 0; }
+.pin-box .muted { letter-spacing: normal; font-size: .85rem; }
+.drawer-section.trial { border-inline-start: 3px solid var(--gold-bright); padding-inline-start: var(--s-3); }
+.card-detail { margin-top: var(--s-4); padding: var(--s-4); border: 1px solid var(--line); background: var(--surface); }
+.card-version { padding: var(--s-3) 0; border-bottom: 1px solid var(--line); }
+.card-version .row-actions { flex-wrap: wrap; align-items: flex-end; }
+/* the treating doctor's page: a phone first */
+.ask-card { max-width: 34rem; }
+.ask-card h1 { display: flex; align-items: center; gap: var(--s-2); font-size: 1.25rem; }
+.ask-visit { margin: var(--s-3) 0; }
+.ask-note summary { cursor: pointer; font-weight: 600; }
+.ask-note p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ask-q { border: 1px solid var(--line); padding: var(--s-3); margin: 0 0 var(--s-3); min-width: 0; }
+.ask-q legend { float: inline-start; width: 100%; padding: 0; margin-bottom: var(--s-2); font-weight: 600; }
+.ask-q legend + * { clear: both; }
+.report-kpis { list-style: none; margin: var(--s-3) 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr));
+  gap: var(--s-2) var(--s-4); }
+.report-kpis li { padding: var(--s-2) 0; border-bottom: 1px solid var(--line); }
+.ask-choices { display: grid; gap: var(--s-1); margin-bottom: var(--s-2); }
+.ask-none { margin: var(--s-2) 0; }
+.ask-card .btn-block { width: 100%; justify-content: center; margin-top: var(--s-2); }

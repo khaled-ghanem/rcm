@@ -27,6 +27,7 @@ from rcm.api.batch_routes import register_batch_routes, service_of
 from rcm.api.claims_routes import register_claims_routes
 from rcm.api.code_routes import register_code_routes
 from rcm.api.demo_invites import register_demo_invite_routes
+from rcm.api.desk_routes import register_desk_routes
 from rcm.api.dictation_routes import register_dictation_routes
 from rcm.api.kb_routes import register_kb_routes
 from rcm.api.mapping_routes import register_mapping_routes
@@ -61,7 +62,8 @@ from rcm.models.service import ScoringService
 from rcm.outcomes.appeal import AppealService
 from rcm.outcomes.memory import tenant_memory
 from rcm.recovery_agent.agent import PlaybookAgent
-from rcm.recovery_agent.factory import refiner_factory
+from rcm.recovery_agent.cards import seed_library
+from rcm.recovery_agent.factory import refiner_factory, reviewer_client
 from rcm.recovery_agent.service import RecoveryService
 from rcm.recovery_agent.triage import TriageService
 from rcm.rules.measure import RuleMeasurer
@@ -134,8 +136,10 @@ def create_app(
     app.state.rule_measurer = RuleMeasurer(settings.history_path, settings.data_dir / "cache")
     # the package comes from the rules while the person waits; a language model only refines it afterwards
     app.state.recovery = RecoveryService(app.state.sessions, PlaybookAgent, refiner_factory(settings))
-    # papers are read by rules here (the API waits for no model); their files are kept under the app's data_dir
-    app.state.triage = TriageService(app.state.sessions, data_dir=settings.data_dir)
+    # papers are read by rules here (the API waits for no model); their files are kept under the app's data_dir; the
+    # clinical reviewer's model, when the owner switched it on, reads kept clinical papers afterwards, in shadow
+    app.state.triage = TriageService(app.state.sessions, data_dir=settings.data_dir,
+                                     reviewer_client=reviewer_client(settings), secret=settings.hash_secret)
     app.state.claims = ClaimsService(app.state.sessions, settings.registry_dir, settings.hash_secret)
     app.state.store = configure_store(settings)  # S3 when a bucket is set (EC2), else data_dir
     app.state.dictation_limiter = RateLimiter(settings.dictation_per_minute, 60.0)
@@ -151,6 +155,10 @@ def create_app(
         seed_official(app.state.sessions)  # shared NPHIES / CHI sections of the knowledge base (idempotent)
     except Exception as exc:
         log.error("regulation seed failed: %s", type(exc).__name__)
+    try:
+        seed_library(app.state.sessions)  # the criteria cards' shared drafts (idempotent; never used until approved)
+    except Exception as exc:
+        log.error("criteria card seed failed: %s", type(exc).__name__)
     if settings.cors_origins:  # credentials: the sign-in cookies (rcm.api.grants) when the web app is on another origin
         app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
                            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
@@ -226,6 +234,7 @@ def create_app(
     register_rule_routes(app, get_db, get_service)
     register_kb_routes(app, get_db)
     register_recovery_routes(app)
+    register_desk_routes(app)
     register_claims_routes(app)
     register_code_routes(app)
     register_dictation_routes(app, get_db)

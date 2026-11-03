@@ -795,3 +795,79 @@ a CFO report inside the product). Status: for review. The marketing side goes to
   headless Chrome (AR/EN, 1440/390): no sideways overflow, no console error. Fixed from the look: the approvals window
   jumbled in Arabic (now one sentence "from ... to ..."), the price box spilled out of its card and vanished on a phone
   (the price table has its own styles).
+
+## Sprint 3: people (2026-11-03)
+
+- **C8 done.** Denial Recovery's roles are viewer < preparer < **physician** < approver; the deciding routes (approve /
+  reject a package, write off, batch approve, take a doctor's addendum, approve a card) reach the physician's level and
+  then check the **desk** of what is decided (`roles.desks`, `access.desks_of`; 403 `desk_role`): a clinical appeal
+  (an appeal on an MN / SE code, `service.package_desk`) is the claims physician's, the rest the approver's; an
+  administrator decides both, an account made before service roles keeps its old meaning. `user_accounts.departments`
+  + `GET/PUT /v1/me/departments`: "mine" keeps the person's payers and departments. Template `claims_physician`.
+- **C41 + C34 done.** The physician's queue has three lanes: ready to appeal, needs the treating doctor (with each
+  question's state and hours), and the **escalation bar** (`view=escalation`: due within three days, or a doctor
+  unanswered for 48 hours; least time left first; `summary.escalation`), with the **medical director's report**
+  (`GET /v1/recovery/queries.xlsx`: per department questions waiting, unanswered 48 h, lines and money at risk). The line
+  drawer opens wide for a clinical line: the paper's text with the quoted sentences marked beside the card's checklist
+  (`GET .../items/{seq}/paper`; the reading also answers its paper's text), one approve (prepare + approve), "the
+  denial is right" (`POST /v1/recovery/lines/valid`), ask the doctor, a payer's condition. Not built: a PDF page view
+  with highlights (pdf.js); the text view serves the same purpose.
+- **C9 + C35 + C43 + C44 done.** `recovery_agent/links.py` + `desk.py`: a question per line, made by the claims physician
+  (`POST .../items/{seq}/links`): the token and a 6-digit PIN answered once and kept only as HMACs, 72 hours, five
+  wrong PINs lock it, single answer, audited; the message to send carries no patient data. The doctor's page
+  (`/ask/:token`, no sign-in; `GET /v1/ask/{token}`, `POST /open`, `POST /answer`, rate-limited per address) shows the
+  minimum of the visit (sex, age, record number, department, date, payer, service, amount, the doctor's own short note)
+  and one question per missing criterion with **balanced choices** (present with the finding in the doctor's words and
+  a value where it is a measure / assessed and absent / not assessed / other) and "none of this was assessed". The answer
+  becomes a **late entry** written from the doctor's words only (`links.addendum`, checked by `links.unsupported`); the
+  physician takes it only after ticking "copied into the medical record" (`POST /v1/recovery/links/{id}/take`, 422
+  `emr_required`), and it is read with the line's paper like any paper; "not assessed" is confirmed as a right denial
+  (`/close`, written off with that reason). The doctors' directory (`clinicians`, contact encrypted) fills itself from
+  the claim's treating doctor (new optional sheet columns: doctor, sex, age, kept encrypted with the MRN). In prod a link
+  needs RCM_DATA_KEY (the card is encrypted). Sending by WhatsApp / SMS: later (a provider and sender registration).
+  The printed round sheet (C42): sprint 4.
+- **C27 done.** `recovery_agent/days.py`: a cut of ward / ICU days in an inpatient stay asks only for the notes of the
+  denied days (the last days of the stay; `DocRequest.days`, doc type `daily_notes`), finds each day by its date or its
+  number in the stay, and needs for each a sentence of that day showing acute care (IV medicines, oxygen, fever or
+  unstable vital signs, a drain, monitoring, waiting for a procedure; negation-aware, "afebrile" is not a fever); the
+  justification goes day by day with each day's amount; the documentation query names the open days. New bench case
+  SAMPLE-38 (two of five ward days cut) with a paper that answers and one that does not.
+- **C31 + C32 + C36 done (machinery; the cards need a clinician).** Tables `criteria_cards` + `criteria_card_versions`
+  (shared library or an organization's own; draft -> approved with a named clinician and its sources -> active, a newer
+  active retires the older) and `payer_criteria`. Ten **draft** cards seeded at start (`cards.DRAFTS`: lumbar, cervical
+  and knee MRI, CT head and abdomen, vitamin D, HbA1c, lipids, thyroid, physiotherapy), written from general practice in
+  our own words, **with no sources and never used for what the hospital sees** until a clinician approves them. Card
+  choice: the organization's card, then the library's, then the generic triangle (the router's request). An active card
+  is the standard the paper is read against. Payer conditions (a diagnosis condition checked against the claim's codes,
+  or a note to check by hand) with their source. Web: "Criteria cards" tab. Owner-side editing of shared cards goes
+  through the platform organization's admin.
+- **C33 + C28 done (shadow).** `recovery_agent/reviewer.py`: each clinical reading gets the card's **crosswalk** (each
+  criterion met with its quote, contradicted, or not found; diagnosis criteria from the claim) and a **verdict by rule**
+  (all groups met -> appeal ready; a group contradicted -> valid denial; else ask the doctor above the MN floor). The
+  model path: `recovery_agent/phi.py` scrubs the record first (IDs, phones, e-mails, the record and visit numbers,
+  labelled names, courtesy-title names; dates shifted per case; ages to five-year bands; put back in one pass), the model
+  returns per criterion a status and a quote, a quote not in the scrubbed record word for word is dropped (the criterion
+  becomes not found), the verdict stays the rules'. It runs in the background after a kept reading, only when the owner
+  switches `RCM_RECOVERY_REVIEWER=on` with a hosted strong model (`factory.reviewer_client`; a small local model never
+  reviews necessity). **Off by default**: decision 18 (the model and where it runs) is still open.
+- **C51 + C38 measure done.** Organization setting `reviewer`: shadow (default) or supervised; in a supervised pilot the
+  reviewer's verdict is shown as a trial draft and the physician's verdict (agree / ask / valid) is kept as a label
+  (`reviewer_labels`, `POST .../label`); agreement is reported in the scorecard. The release gate (200 real labelled
+  lines, >= 90% agreement) needs a pilot hospital.
+- **C47 + C12 / C45 done.** `GET /v1/recovery/scorecard`: per category (fast cash, clinical appeals, contract disputes)
+  lines and SAR prepared, sent, answered, won (only from payers' later answers), the share sent inside the 15 days; the
+  median time to approve a package and the physician's; doctors asked / answered / within 48 h and their median time;
+  money from small lines; the reviewer's agreement; the validation month and its baseline. Not built: staff hours saved
+  (needs time logging per line).
+- **C50 done.** `GET /v1/recovery/prevention?by=team|department|doctor` + `.xlsx`: where denials start, money and the
+  first codes; by treating doctor only for the claims physicians and the administrator. Web: "Report" tab.
+- **C49 done.** The owner console's "Validation month" tab: the payers worked and the dates (`PUT/GET/DELETE
+  /v1/owner/tenants/{id}/pilot`; the triage then shows only those payers), the backtest's totals saved as the baseline
+  (`POST /v1/recovery/backtest` with `baseline`, administrator, aggregates only), and at the end the deletion of all the
+  organization uploaded for Denial Recovery (`POST .../pilot/purge`, the organization's id typed to confirm).
+- **Sprint 3 checked:** alembic 0027 (up, down to 0026, up on a fresh database); ruff and mypy clean (233 files); Python
+  1275 passed, 2 skipped, then the desk tests again after the last fixes; web 235 tests (new: desk.test.tsx), tsc and
+  both builds clean; the screens in headless Chrome against a QA organization (AR/EN, 1440/390: the lanes, escalation,
+  the split screen, the stay days, the cards, the report, the doctor's page): no sideways overflow, no console error.
+  Fixed from the look: the cards showed criterion keys instead of their names, the report's figures ran together, a
+  payer's condition named the payer in Latin on the Arabic screen, a long question title crossed its box's border.

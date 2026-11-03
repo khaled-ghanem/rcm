@@ -3,6 +3,8 @@ the two-stage intake (docs/recovery_two_stage.md): every denied line sorted into
 the one paper a line needs read when a person uploads it.
 
 Reading needs viewer; preparing, reviewing, recording answers and reading a paper need operator (the claims team).
+Deciding (approving a package, writing lines off, approving a batch) belongs to the desk of what is decided
+(docs/recovery_change_plan.md C8): the approver decides the specialist's lines, the claims physician the clinical ones.
 Nothing is sent to a payer from here: "sent" records that a person sent the approved package.
 """
 
@@ -26,10 +28,13 @@ from rcm.db.crypto import MissingKey
 from rcm.db.models import AuditLog, UserAccount
 from rcm.db.world_models import ApprovalLink
 from rcm.jsonutil import json_safe
-from rcm.recovery_agent import backtest, extract, needs, outcomes, pdfout, priority, triage
+from rcm.recovery_agent import backtest, desk, extract, needs, outcomes, pdfout, priority, triage
 from rcm.recovery_agent.evaluation import bench
-from rcm.recovery_agent.service import FourEyes, NotFound, RecoveryError, RecoveryService
+from rcm.recovery_agent.service import FourEyes, NotFound, RecoveryError, RecoveryService, WrongDesk
+from rcm.subscriptions.access import desks_of
 from rcm.world import kb
+
+VIEWS = Literal["ready", "document", "writeoff", "patient", "review", "done", "escalation"]
 
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 MAX_PASTED = 100_000  # characters of a pasted paper
@@ -67,7 +72,7 @@ class LineFilters(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
     queue: Literal["specialist", "physician"] | None = None
-    view: Literal["ready", "document", "writeoff", "patient", "review", "done"] | None = None
+    view: VIEWS | None = None
     payer: str | None = Field(default=None, max_length=200)
     q: str | None = Field(default=None, max_length=200)
     small: bool | None = None
@@ -104,6 +109,11 @@ class PayersIn(BaseModel):
     payers: list[str] | None = Field(default=None, max_length=100)
 
 
+class DepartmentsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    departments: list[str] | None = Field(default=None, max_length=100)
+
+
 class AnswerIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     decided_on: date
@@ -121,6 +131,8 @@ def register_recovery_routes(app: FastAPI) -> None:
             raise ApiError(404, "not_found", "Claim or package not found") from exc
         except FourEyes as exc:  # its own code: the app words it
             raise ApiError(409, "four_eyes", str(exc)) from exc
+        except WrongDesk as exc:  # the other desk decides it (C8)
+            raise ApiError(403, "desk_role", str(exc)) from exc
         except RecoveryError as exc:
             raise ApiError(409, "recovery_state", str(exc)) from exc
 
@@ -129,27 +141,42 @@ def register_recovery_routes(app: FastAPI) -> None:
         return request.app.state.triage
 
     def triage_lines(request: Request, user: User, site: int | None) -> list[dict]:
+        """Every denied line in reach, its doctor question as it stands this hour; in a validation month (C49) only
+        the month's payers."""
         sites = branches.narrow(branches.scope_of(request, user, ("recovery",)), site)
         try:
-            return triage_service(request).items(user.tenant_id, sites)
+            lines = triage_service(request).items(user.tenant_id, sites)
         except MissingKey as exc:
             raise ApiError(503, "data_key", str(exc)) from exc
+        with request.app.state.sessions() as db:
+            pilot = triage.recovery_settings(db, user.tenant_id).get("pilot") or {}
+        if pilot.get("payers"):
+            lines = [x for x in lines if x["payer"] in pilot["payers"]]
+        return desk.with_queries(lines)
 
-    def my_payers(request: Request, user: User) -> list[str] | None:
-        """The payers this person works (a payer desk), or None for all."""
+    def my_desk(request: Request, user: User) -> tuple[list[str] | None, list[str] | None]:
+        """The payers and departments this person works (their desk), each None for all."""
         with request.app.state.sessions() as db:
             row = db.scalar(select(UserAccount).where(UserAccount.username == user.user_id,
                                                       UserAccount.tenant_id == user.tenant_id))
-            return list(row.payers) if row is not None and row.payers else None
+            if row is None:
+                return None, None
+            return (list(row.payers) if row.payers else None), (list(row.departments) if row.departments else None)
+
+    def my_payers(request: Request, user: User) -> list[str] | None:
+        return my_desk(request, user)[0]
 
     def matching(lines: list[dict], bucket: str | None, payer: str | None, owner: str | None, q: str | None,
                  queue: str | None = None, view: str | None = None, small: bool | None = None,
-                 payers: list[str] | None = None) -> list[dict]:
+                 payers: list[str] | None = None, departments: list[str] | None = None) -> list[dict]:
         needle = (q or "").strip().upper()
+        if view == "escalation":  # the clinical lines due soonest or waiting on a doctor (C41), in that order
+            lines, view, queue = desk.escalation(lines), None, queue or triage.PHYSICIAN
         return [x for x in lines if (bucket is None or x["bucket"] == bucket) and (payer is None or x["payer"] == payer)
                 and (owner is None or x["owner"] == owner) and (queue is None or x["queue"] == queue)
                 and (view is None or triage.view_of(x) == view) and (small is None or x["small"] == small)
                 and (payers is None or x["payer"] in payers)
+                and (departments is None or (x.get("department") or "") in departments)
                 and (not needle or needle in f"{x['claim_ref']} {x['service_code']} {x['service_name']} {x['code'] or ''}"
                      .upper())]
 
@@ -160,65 +187,88 @@ def register_recovery_routes(app: FastAPI) -> None:
         if body.lines is not None:
             wanted = {(x.claim_ref, x.item_seq) for x in body.lines}
             return [x for x in lines if (x["claim_ref"], x["item_seq"]) in wanted]
-        return matching(lines, None, f.payer, None, f.q, f.queue, f.view, f.small,
-                        my_payers(request, user) if f.mine else None)
+        payers, departments = my_desk(request, user) if f.mine else (None, None)
+        return matching(lines, None, f.payer, None, f.q, f.queue, f.view, f.small, payers, departments)
+
+    def decided_by(request: Request, user: User, rows: list[dict]) -> list[dict]:
+        """The rows of the desks this person decides (C8): the others are left, counted as skipped."""
+        mine = desks_of(request.app.state.sessions, user)
+        return [x for x in rows if x["queue"] in mine]
 
     @app.get("/v1/recovery/triage")
     def recovery_triage(request: Request, bucket: Literal["ready", "document", "close", "review"] | None = None,
                         payer: str | None = None, owner: str | None = None, q: str | None = None, limit: int = 50,
                         offset: int = 0, site: int | None = None,
-                        queue: Literal["specialist", "physician"] | None = None,
-                        view: Literal["ready", "document", "writeoff", "patient", "review", "done"] | None = None,
+                        queue: Literal["specialist", "physician"] | None = None, view: VIEWS | None = None,
                         small: bool | None = None, mine: bool = False,
                         sort: Literal["priority", "expected", "amount", "deadline", "payer", "code", "claim"] = "priority",
                         order: Literal["asc", "desc"] | None = None, user: User = Depends(require_role("viewer"))):
         """Every denied line sorted the way a denial specialist sorts it (stage 1): `summary` counts every line of
-        the branches in reach (per queue and view), `lines` / `total` the ones matching the filters, in the chosen
-        order (by default the most money likely recovered today). `mine` keeps the person's own payers."""
+        the branches in reach (per queue and view, and the physician's escalation bar), `lines` / `total` the ones
+        matching the filters, in the chosen order (by default the most money likely recovered today; the escalation
+        bar by time left). `mine` keeps the person's own payers and departments; `desks` are the desks they decide."""
         lines = triage_lines(request, user, site)
-        payers = my_payers(request, user)
-        rows = matching(lines, bucket, payer, owner, q, queue, view, small, payers if mine else None)
-        rows = priority.order(rows, sort, None if order is None else order == "desc")
+        payers, departments = my_desk(request, user)
+        rows = matching(lines, bucket, payer, owner, q, queue, view, small, payers if mine else None,
+                        departments if mine else None)
+        if view != "escalation":
+            rows = priority.order(rows, sort, None if order is None else order == "desc")
         with request.app.state.sessions() as db:
             synthetic = kb.is_sandbox(db, user.tenant_id)
             settings = triage.recovery_settings(db, user.tenant_id)
             money = outcomes.money(db, user.tenant_id, lines)
+        summary = triage.summarize(lines)
+        due = desk.escalation(lines)
+        summary["escalation"] = {  # beside the views (a line in it is also in "ready" or "document")
+            "items": len(due), "at_stake": round(sum(x["at_stake"] for x in due), 2),
+            "expected": round(sum(x.get("expected", 0.0) for x in due), 2),
+            "overdue": sum(1 for x in due if (x.get("query") or {}).get("overdue"))}
         start = max(0, offset)
-        return json_safe({"summary": {**triage.summarize(lines), "money": money},
+        return json_safe({"summary": {**summary, "money": money},
                           "lines": rows[start:start + max(1, min(limit, 500))],
-                          "total": len(rows), "payers": sorted({x["payer"] for x in lines}), "synthetic": synthetic,
-                          "my_payers": payers, "settings": settings})
+                          "total": len(rows), "payers": sorted({x["payer"] for x in lines}),
+                          "departments": sorted({x["department"] for x in lines if x.get("department")}),
+                          "synthetic": synthetic, "my_payers": payers, "my_departments": departments,
+                          "desks": sorted(desks_of(request.app.state.sessions, user)), "settings": settings})
 
     @app.get("/v1/recovery/triage.xlsx")
     def recovery_triage_workbook(request: Request, lang: Literal["en", "ar"] = "en",
                                  bucket: Literal["ready", "document", "close", "review"] | None = None,
                                  payer: str | None = None, owner: str | None = None, q: str | None = None,
                                  site: int | None = None, queue: Literal["specialist", "physician"] | None = None,
-                                 view: Literal["ready", "document", "writeoff", "patient", "review", "done"] | None = None,
-                                 small: bool | None = None, mine: bool = False,
+                                 view: VIEWS | None = None, small: bool | None = None, mine: bool = False,
                                  sort: Literal["priority", "expected", "amount", "deadline", "payer", "code",
                                                "claim"] = "priority",
                                  order: Literal["asc", "desc"] | None = None, user: User = Depends(require_role("viewer"))):
         """The triage as a workbook, in the order the screen shows: the lines, then the justifications and the
         doctors' queries."""
-        rows = matching(triage_lines(request, user, site), bucket, payer, owner, q, queue, view, small,
-                        my_payers(request, user) if mine else None)
-        rows = priority.order(rows, sort, None if order is None else order == "desc")
+        payers, departments = my_desk(request, user) if mine else (None, None)
+        rows = matching(triage_lines(request, user, site), bucket, payer, owner, q, queue, view, small, payers,
+                        departments)
+        if view != "escalation":
+            rows = priority.order(rows, sort, None if order is None else order == "desc")
         name = "فرز_المرفوضات.xlsx" if lang == "ar" else "denial_triage.xlsx"
         quoted = quote(name)
         disposition = f"attachment; filename*=utf-8''{quoted}" if quoted != name else f'attachment; filename="{name}"'
         return Response(triage.export(rows, lang), media_type=XLSX_TYPE, headers={"Content-Disposition": disposition})
 
     @app.post("/v1/recovery/lines/{action}")
-    def decide_lines(action: Literal["writeoff", "patient", "reopen"], body: LinesIn, request: Request,
+    def decide_lines(action: Literal["writeoff", "patient", "reopen", "valid"], body: LinesIn, request: Request,
                      site: int | None = None, user: User = Depends(require_role("operator"))):
-        """The write-off basket approved (`writeoff`), lines sent to patient accounts (`patient`), or a decision
-        undone (`reopen`): only lines that sit in that view act; the others are counted as skipped. The recovery
-        approver's call (the manager), like approving a package."""
+        """The write-off basket approved (`writeoff`), lines sent to patient accounts (`patient`), a decision undone
+        (`reopen`), or the claims physician's verdict that a clinical denial is right (`valid`, C34): only lines that
+        sit in that view, of a desk this person decides, act; the others are counted as skipped."""
         rows = chosen(request, user, body, site)
-        want = {"writeoff": "writeoff", "patient": "patient", "reopen": "done"}[action]
-        fit = [x for x in rows if triage.view_of(x) == want]
-        state = {"writeoff": triage.WRITTEN_OFF, "patient": triage.PATIENT_COLLECTION, "reopen": None}[action]
+        if action == "valid":
+            fit = [x for x in rows if x["queue"] == triage.PHYSICIAN and triage.view_of(x) in ("ready", "document")]
+            fit = [{**x, "summary_en": f"The claims physician confirmed the denial is right. {x.get('summary_en') or ''}"}
+                   for x in fit]
+        else:
+            want = {"writeoff": "writeoff", "patient": "patient", "reopen": "done"}[action]
+            fit = [x for x in rows if triage.view_of(x) == want]
+        fit = decided_by(request, user, fit)
+        state = {"writeoff": triage.WRITTEN_OFF, "patient": triage.PATIENT_COLLECTION, "reopen": None,
+                 "valid": triage.WRITTEN_OFF}[action]
         out = guarded(lambda: service(request).decide_lines(user.tenant_id, fit, state, user.user_id))
         return {**out, "skipped": out["skipped"] + len(rows) - len(fit)}
 
@@ -226,15 +276,16 @@ def register_recovery_routes(app: FastAPI) -> None:
     def batch(action: Literal["prepare", "approve"], body: LinesIn, request: Request, site: int | None = None,
               user: User = Depends(require_role("operator"))):
         """Many ready lines at once (the small lines, the corrections): `prepare` makes a draft package for each of
-        their claims that has none; `approve` approves those drafts (the approver's call; with four eyes on, a person
-        never approves what they prepared)."""
+        their claims that has none; `approve` approves those drafts (the deciding desk's call, C8; with four eyes on, a
+        person never approves what they prepared)."""
         rows = [x for x in chosen(request, user, body, site) if triage.view_of(x) == "ready"]
         refs = list(dict.fromkeys(x["claim_ref"] for x in rows))[:500]
         if action == "prepare":
             return guarded(lambda: service(request).prepare_many(user.tenant_id, refs, user.user_id))
         with request.app.state.sessions() as db:
             four_eyes = four_eyes_on(db, user.tenant_id)
-        return guarded(lambda: service(request).approve_many(user.tenant_id, refs, user.user_id, four_eyes))
+        mine = desks_of(request.app.state.sessions, user)
+        return guarded(lambda: service(request).approve_many(user.tenant_id, refs, user.user_id, four_eyes, mine))
 
     @app.post("/v1/recovery/claims/{claim_ref}/items/{seq}/approval")
     def confirm_approval(claim_ref: str, seq: int, body: ApprovalIn, request: Request,
@@ -340,9 +391,13 @@ def register_recovery_routes(app: FastAPI) -> None:
     async def recovery_backtest(request: Request, claims: UploadFile = File(...), settlement: UploadFile = File(...),
                                 approvals: UploadFile | None = File(default=None),
                                 date_order: Literal["DMY", "MDY"] | None = Form(default=None),
+                                baseline: bool = Form(default=False),
                                 lang: Literal["en", "ar"] = "en", user: User = Depends(require_role("operator"))):
         """A closed month run through the triage blind, beside what the team got back (C46): the workbook of what was
-        actionable. Everything is read in memory and nothing is stored."""
+        actionable. Everything is read in memory and nothing is stored, except, when an administrator asks
+        (`baseline`), the month's totals as the validation month's baseline (C47: no line, no claim)."""
+        if baseline and user.role != "admin":
+            raise ApiError(403, "forbidden", "Only an administrator saves the baseline")
         files: list[tuple[bytes, str] | None] = []
         for f in (claims, settlement, approvals):
             if f is None:
@@ -362,6 +417,12 @@ def register_recovery_routes(app: FastAPI) -> None:
                 result = backtest.run(claims_file, settlement_file_, files[2], date_order, small)
             except backtest.BacktestError as exc:
                 raise ApiError(422, "invalid_upload", str(exc)) from exc
+            if baseline:
+                with request.app.state.sessions() as db:
+                    desk.save_baseline(db, user.tenant_id, result, user.user_id)
+                    db.add(AuditLog(tenant_id=user.tenant_id, user_id=user.user_id, action="pilot_baseline_saved",
+                                    object_type="recovery", object_id="backtest", detail={"lines": result["count"]}))
+                    db.commit()
             return backtest.workbook(result, lang)
 
         content = await run_in_threadpool(run)
@@ -383,14 +444,33 @@ def register_recovery_routes(app: FastAPI) -> None:
             db.commit()
             return {"payers": row.payers}
 
+    @app.get("/v1/me/departments")
+    def get_my_departments(request: Request, user: User = Depends(require_role("viewer"))):
+        """The departments this person works in Denial Recovery (a claims physician's desk, C8); null = all."""
+        return {"departments": my_desk(request, user)[1]}
+
+    @app.put("/v1/me/departments")
+    def put_my_departments(body: DepartmentsIn, request: Request, user: User = Depends(require_role("viewer"))):
+        with request.app.state.sessions() as db:
+            row = db.scalar(select(UserAccount).where(UserAccount.username == user.user_id,
+                                                      UserAccount.tenant_id == user.tenant_id))
+            if row is None:
+                raise ApiError(409, "no_account", "Only a signed-in person keeps a list of departments")
+            row.departments = (sorted({d.strip()[:200] for d in body.departments if d.strip()})
+                               if body.departments else None)
+            db.commit()
+            return {"departments": row.departments}
+
     @app.post("/v1/recovery/claims/{claim_ref}/items/{seq}/evaluate")
-    async def evaluate_paper(claim_ref: str, seq: int, request: Request, file: UploadFile | None = File(default=None),
+    async def evaluate_paper(claim_ref: str, seq: int, request: Request, background: BackgroundTasks,
+                             file: UploadFile | None = File(default=None),
                              text: str | None = Form(default=None), doc_ref: str | None = Form(default=None),
                              user: User = Depends(require_role("operator"))):
         """Stage 2: the one paper this line needs (an uploaded PDF, Word or text file, pasted text, or `doc_ref`, a
         paper already on file) read against what the agent asked for: enough -> the justification and the NPHIES
         Communication; not enough -> the question to the treating doctor. Kept (encrypted) only for a real
-        organization."""
+        organization; a clinical reading kept is then read by the clinical reviewer's model in shadow, when the owner
+        switched it on (C33, C38)."""
         branches.guard_claim(request, user, claim_ref, ("recovery",))
         sections: list[tuple[str, str]] | None = None  # None with doc_ref: the paper on file is read
         title, content_type = "", "text/plain"
@@ -426,7 +506,25 @@ def register_recovery_routes(app: FastAPI) -> None:
             except kb.KbError as exc:  # prod without RCM_DATA_KEY: clinical text is never kept in the clear
                 raise ApiError(503, "data_key", str(exc)) from exc
 
-        return json_safe(await run_in_threadpool(run))
+        reading = await run_in_threadpool(run)
+        if reading.get("stored") and reading.get("review") and svc.reviewer_client is not None:
+            background.add_task(svc.shadow_review, user.tenant_id, reading["id"])
+        return json_safe(reading)
+
+    @app.get("/v1/recovery/claims/{claim_ref}/items/{seq}/paper")
+    def line_paper(claim_ref: str, seq: int, request: Request, user: User = Depends(require_role("viewer"))):
+        """The text of the paper the line's kept reading came from, with the sentences it quoted (the claims
+        physician's split screen, C34)."""
+        branches.guard_claim(request, user, claim_ref, ("recovery",))
+        try:
+            paper = triage_service(request).paper(user.tenant_id, claim_ref, seq)
+        except triage.NotDenied as exc:
+            raise ApiError(404, "not_found", "No denied line with this claim and item") from exc
+        except MissingKey as exc:
+            raise ApiError(503, "data_key", str(exc)) from exc
+        if paper is None:
+            raise ApiError(404, "not_found", "No paper was kept for this line")
+        return json_safe(paper)
 
     @app.get("/v1/recovery/claims/{claim_ref}/items/{seq}/paper.pdf")
     def portal_pdf(claim_ref: str, seq: int, request: Request, user: User = Depends(require_role("viewer"))):
@@ -535,8 +633,10 @@ def register_recovery_routes(app: FastAPI) -> None:
         branches.guard_package(request, user, package_id)
         with request.app.state.sessions() as db:
             four_eyes = four_eyes_on(db, user.tenant_id)
+        mine = desks_of(request.app.state.sessions, user)
         return guarded(lambda: service(request).review(user.tenant_id, package_id, action, user.user_id, b.note,
-                                                        b.letter_en, b.letter_ar, b.sent_on, four_eyes=four_eyes))
+                                                        b.letter_en, b.letter_ar, b.sent_on, four_eyes=four_eyes,
+                                                        desks=mine))
 
     @app.post("/v1/recovery/claims/{claim_ref}/responses", status_code=201)
     def record_response(claim_ref: str, body: AnswerIn, request: Request, user: User = Depends(require_role("operator"))):

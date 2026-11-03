@@ -74,6 +74,8 @@ CRITERIA: dict[str, Criterion] = {c.key: c for c in (
     Criterion("quantity", "the quantity ordered", "الكمية المطلوبة"),
     Criterion("change", "a dose change, a new indication or an acute event since the last one",
               "تغيير في الجرعة أو استطباب جديد أو حالة حادة منذ المرة السابقة"),
+    Criterion("acute_day", "for each denied day, why the patient still needed hospital care that day",
+              "لكل يوم مرفوض، سبب حاجة المريض إلى البقاء في المستشفى ذلك اليوم"),
 )}
 
 
@@ -89,6 +91,8 @@ class DocRequest:
     named_by_payer: bool = False
     alternatives: tuple[str, ...] = field(default_factory=tuple)  # other papers that answer the same question
     extras: tuple[str, ...] = field(default_factory=tuple)  # quoted when the paper has them, not required
+    # the inpatient days path (C27): the denied days of the stay, (day number, ISO date), whose notes are asked for
+    days: tuple[tuple[int, str], ...] = field(default_factory=tuple)
 
     @property
     def look_for(self) -> list[str]:
@@ -104,7 +108,8 @@ class DocRequest:
                 "label_en": self.label("en"), "label_ar": self.label("ar"), "why_en": self.why_en, "why_ar": self.why_ar,
                 "look_for": [{"key": k, "en": CRITERIA[k].en, "ar": CRITERIA[k].ar,
                               "required": any(k in g for g in self.groups)} for k in self.look_for],
-                "groups": [list(g) for g in self.groups], "extras": list(self.extras)}
+                "groups": [list(g) for g in self.groups], "extras": list(self.extras),
+                "days": [{"day": n, "date": d} for n, d in self.days]}
 
 
 # a paper the payer names in its note or request (English or Arabic) -> document type
@@ -228,7 +233,8 @@ def request_for(code: str | None, item: ItemView, case: CaseView, remark: str = 
                           f"{code}: {meaning_ar}. لا توجد موافقة لهذه الخدمة في الملف؛ إشعارها يبيّن الرقم والخدمة "
                           "الموافق عليها والتواريخ.", (("approval_number",), ("service_named",)))
     if code.startswith("MN"):
-        return _necessity(code, item, kind, enc, meaning_en, meaning_ar)
+        return _days(code, item, case, enc, meaning_en, meaning_ar) or _necessity(code, item, kind, enc, meaning_en,
+                                                                                  meaning_ar)
     if code in ("CV-3-2", "CV-4-8"):  # too frequent / refilled too soon: only a change since the last one answers it
         doc = "prescription" if kind == MEDICATION else "opd_note"
         return DocRequest(doc, f"{code}: {meaning_en}. Only a change since the last one answers it: a dose change, a new "
@@ -244,6 +250,25 @@ def request_for(code: str | None, item: ItemView, case: CaseView, remark: str = 
         return DocRequest("opd_note", f"{code}: {meaning_en}. This visit's note shows whether the complaint was new.",
                           f"{code}: {meaning_ar}. ملاحظة هذه الزيارة تبيّن إن كانت الشكوى جديدة.", (("complaint",), ("duration",)))
     return None
+
+
+def _days(code: str, item: ItemView, case: CaseView, enc: str, meaning_en: str, meaning_ar: str) -> DocRequest | None:
+    """Days of a stay cut (C27): the notes of the denied days only, argued day by day."""
+    # imported here: the days path reads papers with the sufficiency gate, which imports this module
+    from rcm.recovery_agent import days as stay
+
+    if enc != "IMP" or not stay.is_bed_day(item.service_category, item.service_name):
+        return None
+    cut = stay.denied_days(case.service_date, item.quantity, item.last.get("approved_qty") if item.decisions else None,
+                           item.details)
+    if not cut:
+        return None
+    listed_en = ", ".join(f"day {d.number} ({d.on.isoformat()})" for d in cut)
+    listed_ar = "، ".join(f"اليوم {d.number} ({d.on.isoformat()})" for d in cut)
+    return DocRequest("daily_notes", f"{code}: {meaning_en}. Only the denied days are argued, day by day: the progress "
+                      f"notes, vital signs and medication record of {listed_en}.",
+                      f"{code}: {meaning_ar}. يُرد على الأيام المرفوضة فقط، يومًا بيوم: ملاحظات التقدم والعلامات الحيوية "
+                      f"وسجل الأدوية لـ {listed_ar}.", (("acute_day",),), days=tuple((d.number, d.on.isoformat()) for d in cut))
 
 
 def _necessity(code: str, item: ItemView, kind: str, enc: str, meaning_en: str, meaning_ar: str) -> DocRequest:

@@ -1,11 +1,13 @@
 import type { ReactNode } from "react";
-import { canApprove, canChange } from "../shared/roles";
+import { canApprove, canChange, desksOf } from "../shared/roles";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { useAuth } from "./auth";
 import { CheckPanel } from "./components/claims/CheckPanel";
 import { CodesPanel } from "./components/claims/CodesPanel";
 import { RecoverPanel } from "./components/claims/RecoverPanel";
 import { TriagePanel } from "./components/claims/TriagePanel";
+import { CardsPanel } from "./components/claims/CardsPanel";
+import { ReportPanel } from "./components/claims/ReportPanel";
 import { ServicePage } from "./components/ServicePage";
 import { AppFooter } from "./components/AppFooter";
 import { AppHeader } from "./components/AppHeader";
@@ -71,7 +73,19 @@ function Triage() {
 
 function Recovery() {
   const { me } = useAuth();
-  return <RecoverPanel canEdit={canChange(me, "recovery")} canApprove={canApprove(me, "recovery")} reloadKey={0} />;
+  return <RecoverPanel canEdit={canChange(me, "recovery")} canApprove={desksOf(me).length > 0} reloadKey={0} />;
+}
+
+/** The criteria cards: an organization's own are approved by its claims physician (C31). */
+function Cards() {
+  const { me } = useAuth();
+  return <CardsPanel decides={desksOf(me).includes("physician")} />;
+}
+
+/** The scorecard and the prevention report; by treating doctor only for the physicians and the administrator (C50). */
+function Report() {
+  const { me } = useAuth();
+  return <ReportPanel doctors={me?.role === "admin" || desksOf(me).includes("physician")} />;
 }
 
 function Codes() {
@@ -152,6 +166,8 @@ export function AppRoutes() {
         <Route path="/recovery" element={<Has product="recovery"><ServicePage service="recovery"><Triage /></ServicePage></Has>} />
         <Route path="/recovery/queue" element={<Has product="recovery"><ServicePage service="recovery"><Recovery /></ServicePage></Has>} />
         <Route path="/recovery/cases" element={<Has product="recovery"><ServicePage service="recovery"><RecoveryPage embedded /></ServicePage></Has>} />
+        <Route path="/recovery/cards" element={<Has product="recovery"><ServicePage service="recovery"><Cards /></ServicePage></Has>} />
+        <Route path="/recovery/report" element={<Has product="recovery"><ServicePage service="recovery"><Report /></ServicePage></Has>} />
         <Route path="/prior-auth" element={<Has product="prior_auth"><ServicePage service="prior_auth"><TodayPage /></ServicePage></Has>} />
         <Route path="/prior-auth/worklist" element={<Has product="prior_auth"><ServicePage service="prior_auth"><WorklistPage /></ServicePage></Has>} />
         <Route path="/prior-auth/worklist/:id" element={<Has product="prior_auth"><ServicePage service="prior_auth"><WorklistPage /></ServicePage></Has>} />

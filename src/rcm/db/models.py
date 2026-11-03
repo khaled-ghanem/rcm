@@ -286,6 +286,8 @@ class UserAccount(Base):
     service_roles: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # the payers this person works in Denial Recovery (a payer desk); None = all of them, a filter, not a permission
     payers: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # the departments a claims physician works (their desk); None = all of them, a filter, not a permission
+    departments: Mapped[list | None] = mapped_column(JSON, nullable=True)
     # two-step sign-in (rcm.admin.mfa): the authenticator secret sealed with a key from the hash secret, one waiting for
     # its first code during set-up, the last time step used (no code is accepted twice), HMACs of the recovery codes
     mfa_secret: Mapped[str | None] = mapped_column(Text, nullable=True)

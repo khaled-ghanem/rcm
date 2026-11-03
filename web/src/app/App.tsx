@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Boot, ScrollTop } from "../shared/components/PageFrame";
 import { inAdminConsole, useAuth } from "./auth";
 import { InvitePage, SupportStartPage } from "./pages/InvitePage";
+import { AskPage } from "./pages/AskPage";
 import { SsoReturnPage } from "./components/sso/Sso";
 import { LoginPage } from "./pages/LoginPage";
 
@@ -47,6 +48,7 @@ export default function App() {
         <Route path="/login" element={<LoginPage console="app" />} />
         <Route path="/admin/login" element={<LoginPage console="admin" />} />
         <Route path="/invite/:token" element={<InvitePage />} />
+        <Route path="/ask/:token" element={<AskPage />} />
         <Route path="/support" element={<SupportStartPage />} />
         <Route path="/sso" element={<SsoReturnPage />} />
         <Route path="/owner/*" element={<RequireOwner><Suspense fallback={<Boot />}><OwnerRoutes /></Suspense></RequireOwner>} />

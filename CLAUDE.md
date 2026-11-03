@@ -1050,3 +1050,27 @@ mapping was already there. Recent updates and invariants for Claude to keep in m
   `backtest.py` (+ `POST /v1/recovery/backtest`, `ml/backtest.py`: a closed month in an in-memory database, what was
   actionable, never "would have recovered"); `WorldConfig.profile="post_billing"` (`--post-billing`, uncalibrated).
   Deferred: C20 tables of benefits, the eligibility card, the settlement PDF / `joint_committee` / finance role.
+
+## 33. Denial Recovery sprint 3: the claims physician's desk (2026-11-03; the plan's "Sprint 3")
+
+- **Desks (C8):** recovery roles viewer < preparer < physician < approver; deciding routes reach the physician level, then
+  `roles.desks` / `access.desks_of` check the desk (403 `desk_role`): clinical appeals (MN / SE) the physician's
+  (`service.package_desk`), the rest the approver's, admin both, pre-service-role accounts both. `/v1/me/departments`.
+- **Lanes (C41):** physician views ready / document / `escalation` (+ `summary.escalation`), `queries.xlsx` (the
+  medical director's report). Drawer `wide` for clinical lines: `PhysicianDesk.tsx` (paper text with quotes marked,
+  `Checklist`, `PhysicianActions`, `AskDoctor`, `DoctorQuestions`, `ReviewerTrial`, `DaysTable`, `PayerCondition`).
+- **Doctor links (C9, C35, C43, C44):** `recovery_agent/links.py` + `desk.py`, tables `clinicians`, `clinician_links`
+  (token + PIN as HMACs, card and answer encrypted, 72 h, 5 tries, one answer); public `/v1/ask/{token}` (+ `/open`,
+  `/answer`) and the app page `/ask/:token` (`AskPage.tsx`); the late entry (`links.addendum`) is taken with
+  `emr_confirmed` (`/v1/recovery/links/{id}/take`) and read by `TriageService.evaluate(addendum=...)`; "not assessed"
+  -> `/close` writes the line off. Sheets may carry doctor / sex / age (encrypted in `Claim.identifiers`).
+- **Stay days (C27):** `recovery_agent/days.py`, `DocRequest.days`, doc type `daily_notes`, bench SAMPLE-38.
+- **Cards and reviewer (C31-C33, C28, C36, C51):** `cards.py` (10 unsourced drafts seeded at start, never used until a
+  clinician approves + activates; the org's card, then the library's, then the generic triangle), `reviewer.py`
+  (crosswalk, verdict by rule, model findings kept only verbatim), `phi.py` (the scrubber), tables `criteria_cards`,
+  `criteria_card_versions`, `payer_criteria`, `reviewer_labels`. Model **off** by default (`RCM_RECOVERY_REVIEWER`,
+  `factory.reviewer_client`: hosted strong model only); org setting `reviewer` shadow | supervised (trial + labels).
+- **Measures (C47, C50, C49):** `/v1/recovery/scorecard`, `/v1/recovery/prevention[.xlsx]` (by doctor: physicians and
+  admin), web tabs "Criteria cards" and "Report"; owner tab "Validation month" (`/v1/owner/tenants/{id}/pilot`, `/purge`),
+  the backtest's totals as baseline (`baseline` form field, admin). Alembic 0027.
+- Lesson: a QA tenant made only by uploads has no `tenants` row, so tenant settings 404 until one exists.

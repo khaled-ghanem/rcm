@@ -64,6 +64,11 @@ SYNONYMS: dict[str, dict[str, tuple[str, ...]]] = {
                 "patient no", "رقم الملف", "رقم الملف الطبي"),
         "visit_ref": ("visit no", "visit number", "episode", "episode no", "encounter no", "admission no",
                       "رقم الزيارة", "رقم الحلقة"),
+        # the treating doctor's card (C43): who to ask, and the patient's sex and age (kept encrypted with the MRN)
+        "doctor": ("doctor", "doctor name", "treating doctor", "treating physician", "attending", "attending physician",
+                   "physician name", "consultant", "الطبيب", "الطبيب المعالج", "اسم الطبيب", "الاستشاري"),
+        "sex": ("sex", "gender", "patient gender", "الجنس", "النوع"),
+        "age": ("age", "patient age", "age years", "العمر", "عمر المريض"),
         "encounter_type": ("encounter type", "visit type", "patient type", "claim type", "encounter class",
                            "نوع الزيارة", "نوع المطالبة"),
         "department": ("department", "clinic", "specialty", "doctor department name", "القسم", "العيادة", "التخصص"),

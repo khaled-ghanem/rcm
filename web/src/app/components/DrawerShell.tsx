@@ -16,11 +16,13 @@ interface Props {
   restoreTo?: () => HTMLElement | null;
   /** When this changes the body scrolls back to the top (another line is shown). */
   scrollKey?: unknown;
+  /** Twice as wide: the claims physician's split screen (the paper beside the checklist). */
+  wide?: boolean;
   children: ReactNode;
 }
 
 /** The side drawer every detail view uses: Esc closes it, Tab stays inside it, and focus goes back where it came from. */
-export function DrawerShell({ onClose, labelledBy, testId, head, nav, closeLabel, restoreTo, scrollKey, children }: Props) {
+export function DrawerShell({ onClose, labelledBy, testId, head, nav, closeLabel, restoreTo, scrollKey, wide = false, children }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const closeRef = useRef(onClose);
@@ -68,7 +70,7 @@ export function DrawerShell({ onClose, labelledBy, testId, head, nav, closeLabel
   return (
     <div className="drawer-layer">
       <div className="drawer-backdrop" onClick={onClose} aria-hidden="true" />
-      <div ref={root} className="drawer" role="dialog" aria-modal="true" aria-labelledby={labelledBy} tabIndex={-1} onKeyDown={trap} data-testid={testId}>
+      <div ref={root} className={`drawer${wide ? " drawer-wide" : ""}`} role="dialog" aria-modal="true" aria-labelledby={labelledBy} tabIndex={-1} onKeyDown={trap} data-testid={testId}>
         <header className="drawer-head">
           <div className="drawer-status">{head}</div>
           <div className="drawer-nav">
