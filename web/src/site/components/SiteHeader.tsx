@@ -62,8 +62,9 @@ function MobileSheet({ onClose }: { onClose: () => void }) {
 }
 
 /**
- * The marketing site's header: see-through over the dark hero until the page scrolls. The services, how it works and
- * trust (sections of the home page), the language, signing in (on the platform) and booking a demo.
+ * The marketing site's header: see-through over the dark hero until the page scrolls. The services, how it works, who it
+ * is for, how we start and the questions (sections of the home page), the language, signing in (on the platform) and
+ * booking.
  */
 export function SiteHeader() {
   const t = useT();
@@ -75,9 +76,11 @@ export function SiteHeader() {
       <div className="site-header-row">
         <Logo />
         <nav className="site-nav" aria-label={t("nav.label")}>
-          <SectionLink hash="solutions" label={t("site.solutions")} />
+          <SectionLink hash="solutions" label={t("site.services")} />
+          <SectionLink hash="how" label={t("site.how")} />
+          <SectionLink hash="who" label={t("site.who")} />
           <span className="nav-text-optional"><SectionLink hash="start" label={t("site.start")} /></span>
-          <span className="nav-text-optional"><SectionLink hash="trust" label={t("site.trust")} /></span>
+          <span className="nav-text-optional"><SectionLink hash="faq" label={t("site.faq")} /></span>
         </nav>
         <div className="header-actions">
           <span className="hide-sm"><LanguageToggle /></span>

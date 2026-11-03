@@ -32,7 +32,9 @@ from rcm.recovery_agent.tools import CaseView, Evidence, Toolbox
 from rcm.recovery_agent.types import (
     ACTION_ACCEPT,
     ACTION_APPEAL,
+    ACTION_ASK_REASON,
     ACTION_CLINICIAN,
+    ACTION_CORRECT,
     ACTION_KNOWLEDGE,
     ACTION_NOT_RECOVERABLE,
     ACTION_REVIEW,
@@ -190,7 +192,7 @@ class PlaybookAgent:
         out = []
         if any(f.action == ACTION_APPEAL for _d, f in entries):
             out += [tools.regulation(SOURCE_EXEC, r) for r in refs]
-        if any(f.action != ACTION_APPEAL and f.action in SENDING_ACTIONS for _d, f in entries):
+        if any(f.action == ACTION_ASK_REASON for _d, f in entries):
             out.append(tools.regulation(SOURCE_EXEC, "98"))
         return [e for e in out if e is not None]
 
@@ -203,9 +205,10 @@ class PlaybookAgent:
         tasks: list[dict] = []
         for d, f in entries:
             sending = f.action == ACTION_APPEAL
-            actions.append(ItemAction(d.item.seq, f.action, f.route if sending else None, list(f.assertions) if sending else [],
-                                      d.code, f.note, f.confidence if sending else 0.0, d.at_stake,
-                                      round(f.confidence * d.at_stake, 2) if sending else 0.0, note_ar=f.note_ar))
+            routed = sending or f.action == ACTION_CORRECT  # a correction keeps its way: resend, cancel and new, Communication
+            actions.append(ItemAction(d.item.seq, f.action, f.route if routed else None, list(f.assertions) if sending else [],
+                                      d.code, f.note, f.confidence if routed else 0.0, d.at_stake,
+                                      round(f.confidence * d.at_stake, 2) if routed else 0.0, note_ar=f.note_ar))
             if sending:
                 attachments += [a for a in f.attachments if a not in attachments]
                 pa_refs += [r for r in f.corrections.get("pa_refs", []) if r not in pa_refs]

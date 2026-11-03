@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, vi } from "vitest";
@@ -60,30 +60,52 @@ function mount(ui: React.ReactNode, path: string, value: AuthState, route = "*")
 }
 
 describe("HomePage", () => {
-  it("sells two solutions, recover first, fitted to the organization, with a free diagnosis session as the way in", async () => {
+  it("leads with recovery for three audiences, shows the whole platform, and offers the free Denial X-ray as the way in", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => json(site({ whatsapp: "201014689818" }))));
     mount(<HomePage />, "/", auth(null));
-    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Every denied riyal has a Teriaq.");
-    expect(screen.getByText("AI")).toBeInTheDocument(); // the tagline says what is inside
-    // the hero's picture: the cycle in two halves, before a request is sent and after the payer answers
-    const cycle = within(screen.getByRole("group", { name: /revenue cycle in two halves/ }));
-    expect(cycle.getByText("Prior authorization")).toBeInTheDocument();
-    expect(cycle.getByText("Resubmission and appeal")).toBeInTheDocument();
-    // "recover" is the large one, where to start, holding Denial Recovery and the Denial X-ray; "prevent" the other three
-    const recover = within(screen.getByRole("article", { name: "Recover" }));
-    expect(recover.getByText("Start here")).toBeInTheDocument();
-    expect(recover.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/services/recovery", "/services/insights"]);
-    const prevent = within(screen.getByRole("article", { name: "Prevent" }));
-    expect(prevent.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
-      "/services/prior-auth", "/services/claims", "/services/documentation",
+    // the promise, with the market and its system named, and the brand line above it
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Get denied NPHIES claims paid before their deadline runs out");
+    expect(screen.getByText(/Every denied riyal has a/)).toBeInTheDocument();
+    expect(screen.getByText(/in Saudi Arabia/)).toBeInTheDocument();
+    // the category above the promise, and a tour of every service with Recovery first, marked as the core
+    expect(screen.getByText("An AI platform for the healthcare revenue cycle")).toBeInTheDocument();
+    const tour = within(screen.getByRole("region", { name: "A tour of the platform" }));
+    expect(tour.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["RecoveryCore", "Coding", "Prior auth", "Claim check", "Insights"]);
+    expect(tour.getByRole("tab", { selected: true })).toHaveTextContent("Recovery");
+    expect(tour.getByText("Ready · approval on file")).toBeInTheDocument();
+    expect(tour.getByText(/synthetic data/)).toBeInTheDocument();
+    fireEvent.click(tour.getByRole("tab", { name: /Claim check/ }));
+    expect(tour.getByRole("tab", { selected: true })).toHaveTextContent("Claim check");
+    expect(tour.getByText("SBS code not active on the service date")).toBeInTheDocument();
+    // the problem, each fact with its source; the regulatory deadline is 15 days (art. 90-13)
+    expect(screen.getByRole("heading", { level: 3, name: "15 days to answer with documents" })).toBeInTheDocument();
+    expect(screen.getByText(/art\. 90-13/)).toBeInTheDocument();
+    // one paper per line, with the rules' real examples
+    expect(screen.getByRole("heading", { level: 2, name: "One paper per line, not the patient's whole file" })).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "The operative report" })).toBeInTheDocument();
+    // three audiences, no insurers
+    for (const who of ["Private hospitals and medical complexes", "Revenue-cycle operating companies", "Clinics and small polyclinics"]) {
+      expect(screen.getByRole("article", { name: who })).toBeInTheDocument();
+    }
+    expect(document.body.textContent).not.toMatch(/TPA|third-party administrator/i);
+    // the offer: the free X-ray, a validation month on their own data before any contract, then a launch-price
+    // subscription; questions answered before booking
+    const steps = screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+    expect(steps.indexOf("A validation month on your data, before any contract")).toBeLessThan(
+      steps.indexOf("A subscription at the launch price"));
+    expect(steps).toContain("A subscription at the launch price");
+    expect(screen.getByText("Does Teriaq send anything to the insurer?")).toBeInTheDocument();
+    // the whole platform in the middle of the page: recover (Recovery first) and prevent, every service reachable
+    const platform = within(screen.getByRole("region", { name: "One platform for the whole revenue cycle" }));
+    expect(platform.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual([
+      "/services/recovery", "/services/insights", "/services/prior-auth", "/services/claims", "/services/documentation",
     ]);
-    expect(screen.getByRole("heading", { level: 2, name: "A solution fitted to your organization" })).toBeInTheDocument();
-    // the way in for a visitor: the free diagnosis session (hero, how we start, the closing band), its length from the
-    // booking service, and WhatsApp beside it at the end
-    expect(screen.getAllByRole("link", { name: /Book the free diagnosis session/ }).map((a) => a.getAttribute("href"))).toEqual(["/book", "/book", "/book"]);
+    expect(platform.getByRole("group", { name: /Recover/ })).toHaveTextContent("Start here");
+    // one call to action everywhere, its length from the booking service, WhatsApp beside it at the end
+    expect(screen.getAllByRole("link", { name: /Get a free Denial X-ray/ }).length).toBeGreaterThanOrEqual(3);
     expect((await screen.findAllByText(/^45 minutes/, undefined, { timeout: 4000 })).length).toBeGreaterThan(0);
     expect(screen.getByRole("link", { name: /Chat with us on WhatsApp/ }).getAttribute("href")).toMatch(/^https:\/\/wa\.me\/201014689818\?text=Hello/);
-    expect(document.body.textContent).not.toMatch(/CEO/);
+    expect(document.body.textContent).not.toMatch(/CEO|in-Kingdom hosting|certified by/i);  // nothing we cannot back
   });
 });
 
@@ -96,7 +118,7 @@ describe("ServiceIntroPage", () => {
     expect(screen.getByRole("heading", { level: 3, name: "Real-time from your hospital system" })).toBeInTheDocument();
     expect(screen.getByText("Errors found after the payer denies")).toBeInTheDocument();
     expect(screen.getByText("Errors caught before the claim is sent")).toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: /Book the free diagnosis session/ }).map((a) => a.getAttribute("href"))).toEqual(["/book", "/book"]);
+    expect(screen.getAllByRole("link", { name: /Get a free Denial X-ray/ }).map((a) => a.getAttribute("href"))).toEqual(["/book", "/book"]);
     expect(screen.getByRole("link", { name: /Part of Prevent/ })).toHaveAttribute("href", "/#solutions"); // the solution it belongs to
     expect(screen.getAllByRole("link", { name: /Sign in to use it/ })[0]).toHaveAttribute("href", "/signin?next=%2Fclaims");
     expect(screen.getByRole("link", { name: /Denial Recovery/ })).toHaveAttribute("href", "/services/recovery");
@@ -135,7 +157,7 @@ describe("LoginPage", () => {
     mount(<LoginPage console="app" />, "/login", auth(null, { signInDemo }), "/login");
     await userEvent.click(screen.getByRole("button", { name: /Show/ }));
     expect(screen.getByLabelText("Password")).toHaveAttribute("type", "text");
-    expect(screen.getByRole("link", { name: /Book the free diagnosis session/ })).toHaveAttribute("href", "/book");
+    expect(screen.getByRole("link", { name: /Get a free Denial X-ray/ })).toHaveAttribute("href", "/book");
     await userEvent.click(await screen.findByRole("button", { name: /I have a demo key/ }));
     await userEvent.type(screen.getByLabelText("Demo key"), " tq_demo_abcdefgh ");
     await userEvent.click(screen.getByRole("button", { name: /Open the demo/ }));
@@ -179,7 +201,7 @@ describe("navigation", () => {
     try {
       render(<MemoryRouter initialEntries={["/book"]}><LanguageProvider><SiteApp /></LanguageProvider></MemoryRouter>);
       await userEvent.click(await screen.findByRole("link", { name: "Home" }));
-      expect(await screen.findByRole("heading", { level: 1, name: /Every denied riyal/ })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { level: 1, name: /Get denied NPHIES claims paid/ })).toBeInTheDocument();
     } finally {
       window.scrollTo = original;
     }
@@ -194,7 +216,7 @@ describe("navigation", () => {
     );
     expect(await screen.findByRole("heading", { level: 1, name: "Sign in to Teriaq" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Home/ })).toHaveAttribute("href", "/");
-    expect(screen.getByRole("link", { name: /Book the free diagnosis session/ })).toHaveAttribute("href", "/book");
+    expect(screen.getByRole("link", { name: /Get a free Denial X-ray/ })).toHaveAttribute("href", "/book");
   });
 });
 

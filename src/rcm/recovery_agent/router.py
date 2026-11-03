@@ -72,6 +72,8 @@ CRITERIA: dict[str, Criterion] = {c.key: c for c in (
     Criterion("approval_number", "the approval number", "رقم الموافقة"),
     Criterion("result_value", "the result itself", "النتيجة نفسها"),
     Criterion("quantity", "the quantity ordered", "الكمية المطلوبة"),
+    Criterion("change", "a dose change, a new indication or an acute event since the last one",
+              "تغيير في الجرعة أو استطباب جديد أو حالة حادة منذ المرة السابقة"),
 )}
 
 
@@ -227,6 +229,17 @@ def request_for(code: str | None, item: ItemView, case: CaseView, remark: str = 
                           "الموافق عليها والتواريخ.", (("approval_number",), ("service_named",)))
     if code.startswith("MN"):
         return _necessity(code, item, kind, enc, meaning_en, meaning_ar)
+    if code in ("CV-3-2", "CV-4-8"):  # too frequent / refilled too soon: only a change since the last one answers it
+        doc = "prescription" if kind == MEDICATION else "opd_note"
+        return DocRequest(doc, f"{code}: {meaning_en}. Only a change since the last one answers it: a dose change, a new "
+                          "indication or an acute event, written in this visit's note.",
+                          f"{code}: {meaning_ar}. لا يرد عليه إلا تغيير منذ المرة السابقة: تعديل الجرعة أو استطباب جديد أو "
+                          "حالة حادة، مكتوب في ملاحظة هذه الزيارة.", (("change",),))
+    if code == "CV-1-5":  # urgency criteria not met: the emergency triage record shows why it was urgent
+        return DocRequest("er_note", f"{code}: {meaning_en}. The emergency triage record (triage level, vital signs, "
+                          "presenting complaint) shows why it was urgent.",
+                          f"{code}: {meaning_ar}. سجل الفرز في الطوارئ (مستوى الفرز والعلامات الحيوية والشكوى) يبيّن سبب "
+                          "الاستعجال.", (("vitals", "red_flags"), ("complaint",)))
     if code == "CV-1-9":  # a follow-up visit: this visit's note shows a new complaint
         return DocRequest("opd_note", f"{code}: {meaning_en}. This visit's note shows whether the complaint was new.",
                           f"{code}: {meaning_ar}. ملاحظة هذه الزيارة تبيّن إن كانت الشكوى جديدة.", (("complaint",), ("duration",)))

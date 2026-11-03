@@ -15,20 +15,26 @@ from urllib.parse import quote
 
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
 from rcm.admin import branches
 from rcm.api.plan_routes import four_eyes_on
 from rcm.api.security import ApiError, User, require_role
+from rcm.batch import storage
 from rcm.db.crypto import MissingKey
+from rcm.db.models import AuditLog, UserAccount
+from rcm.db.world_models import ApprovalLink
 from rcm.jsonutil import json_safe
-from rcm.recovery_agent import extract, triage
+from rcm.recovery_agent import backtest, extract, needs, outcomes, pdfout, priority, triage
 from rcm.recovery_agent.evaluation import bench
 from rcm.recovery_agent.service import FourEyes, NotFound, RecoveryError, RecoveryService
 from rcm.world import kb
 
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 MAX_PASTED = 100_000  # characters of a pasted paper
+MAX_SHEET = 10_000_000  # a filled approvals sheet
+MAX_BACKTEST = 50_000_000  # a month's denial sheet
 
 
 class ReviewIn(BaseModel):
@@ -48,6 +54,54 @@ class AnswerItemIn(BaseModel):
     reason_codes: list[str] = Field(default_factory=list, max_length=10)
     remark: str | None = Field(default=None, max_length=2000)
     info_request: str | None = Field(default=None, max_length=2000)
+
+
+class LineRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    claim_ref: str = Field(min_length=1, max_length=64)
+    item_seq: int = Field(ge=1)
+
+
+class LineFilters(BaseModel):
+    """The lines a batch acts on when no list is given: every line the person's view shows with these filters."""
+
+    model_config = ConfigDict(extra="forbid")
+    queue: Literal["specialist", "physician"] | None = None
+    view: Literal["ready", "document", "writeoff", "patient", "review", "done"] | None = None
+    payer: str | None = Field(default=None, max_length=200)
+    q: str | None = Field(default=None, max_length=200)
+    small: bool | None = None
+    mine: bool = False
+
+
+class LinesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    lines: list[LineRef] | None = Field(default=None, max_length=5000)
+    filters: LineFilters = Field(default_factory=LineFilters)
+
+
+class ApprovalIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    pa_ref: str = Field(min_length=1, max_length=64)
+
+
+class PriceIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    service_code: str = Field(min_length=1, max_length=64)
+    price: float = Field(gt=0, le=10_000_000)
+    service_name: str | None = Field(default=None, max_length=300)
+
+
+class PricesIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    payer: str = Field(min_length=1, max_length=200)
+    effective_from: date | None = None
+    prices: list[PriceIn] = Field(min_length=1, max_length=500)
+
+
+class PayersIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    payers: list[str] | None = Field(default=None, max_length=100)
 
 
 class AnswerIn(BaseModel):
@@ -81,38 +135,253 @@ def register_recovery_routes(app: FastAPI) -> None:
         except MissingKey as exc:
             raise ApiError(503, "data_key", str(exc)) from exc
 
-    def matching(lines: list[dict], bucket: str | None, payer: str | None, owner: str | None, q: str | None) -> list[dict]:
+    def my_payers(request: Request, user: User) -> list[str] | None:
+        """The payers this person works (a payer desk), or None for all."""
+        with request.app.state.sessions() as db:
+            row = db.scalar(select(UserAccount).where(UserAccount.username == user.user_id,
+                                                      UserAccount.tenant_id == user.tenant_id))
+            return list(row.payers) if row is not None and row.payers else None
+
+    def matching(lines: list[dict], bucket: str | None, payer: str | None, owner: str | None, q: str | None,
+                 queue: str | None = None, view: str | None = None, small: bool | None = None,
+                 payers: list[str] | None = None) -> list[dict]:
         needle = (q or "").strip().upper()
         return [x for x in lines if (bucket is None or x["bucket"] == bucket) and (payer is None or x["payer"] == payer)
-                and (owner is None or x["owner"] == owner)
+                and (owner is None or x["owner"] == owner) and (queue is None or x["queue"] == queue)
+                and (view is None or triage.view_of(x) == view) and (small is None or x["small"] == small)
+                and (payers is None or x["payer"] in payers)
                 and (not needle or needle in f"{x['claim_ref']} {x['service_code']} {x['service_name']} {x['code'] or ''}"
                      .upper())]
+
+    def chosen(request: Request, user: User, body: LinesIn, site: int | None) -> list[dict]:
+        """The triage rows a batch acts on: the listed lines (only those in reach), else all that match the filters."""
+        lines = triage_lines(request, user, site)
+        f = body.filters
+        if body.lines is not None:
+            wanted = {(x.claim_ref, x.item_seq) for x in body.lines}
+            return [x for x in lines if (x["claim_ref"], x["item_seq"]) in wanted]
+        return matching(lines, None, f.payer, None, f.q, f.queue, f.view, f.small,
+                        my_payers(request, user) if f.mine else None)
 
     @app.get("/v1/recovery/triage")
     def recovery_triage(request: Request, bucket: Literal["ready", "document", "close", "review"] | None = None,
                         payer: str | None = None, owner: str | None = None, q: str | None = None, limit: int = 50,
-                        offset: int = 0, site: int | None = None, user: User = Depends(require_role("viewer"))):
+                        offset: int = 0, site: int | None = None,
+                        queue: Literal["specialist", "physician"] | None = None,
+                        view: Literal["ready", "document", "writeoff", "patient", "review", "done"] | None = None,
+                        small: bool | None = None, mine: bool = False,
+                        sort: Literal["priority", "expected", "amount", "deadline", "payer", "code", "claim"] = "priority",
+                        order: Literal["asc", "desc"] | None = None, user: User = Depends(require_role("viewer"))):
         """Every denied line sorted the way a denial specialist sorts it (stage 1): `summary` counts every line of
-        the branches in reach, `lines` / `total` the ones matching the filters, most urgent first."""
+        the branches in reach (per queue and view), `lines` / `total` the ones matching the filters, in the chosen
+        order (by default the most money likely recovered today). `mine` keeps the person's own payers."""
         lines = triage_lines(request, user, site)
-        rows = matching(lines, bucket, payer, owner, q)
+        payers = my_payers(request, user)
+        rows = matching(lines, bucket, payer, owner, q, queue, view, small, payers if mine else None)
+        rows = priority.order(rows, sort, None if order is None else order == "desc")
         with request.app.state.sessions() as db:
             synthetic = kb.is_sandbox(db, user.tenant_id)
+            settings = triage.recovery_settings(db, user.tenant_id)
+            money = outcomes.money(db, user.tenant_id, lines)
         start = max(0, offset)
-        return json_safe({"summary": triage.summarize(lines), "lines": rows[start:start + max(1, min(limit, 500))],
-                          "total": len(rows), "payers": sorted({x["payer"] for x in lines}), "synthetic": synthetic})
+        return json_safe({"summary": {**triage.summarize(lines), "money": money},
+                          "lines": rows[start:start + max(1, min(limit, 500))],
+                          "total": len(rows), "payers": sorted({x["payer"] for x in lines}), "synthetic": synthetic,
+                          "my_payers": payers, "settings": settings})
 
     @app.get("/v1/recovery/triage.xlsx")
     def recovery_triage_workbook(request: Request, lang: Literal["en", "ar"] = "en",
                                  bucket: Literal["ready", "document", "close", "review"] | None = None,
                                  payer: str | None = None, owner: str | None = None, q: str | None = None,
-                                 site: int | None = None, user: User = Depends(require_role("viewer"))):
-        """The triage as a workbook: the lines, then the justifications and the doctors' queries."""
-        rows = matching(triage_lines(request, user, site), bucket, payer, owner, q)
+                                 site: int | None = None, queue: Literal["specialist", "physician"] | None = None,
+                                 view: Literal["ready", "document", "writeoff", "patient", "review", "done"] | None = None,
+                                 small: bool | None = None, mine: bool = False,
+                                 sort: Literal["priority", "expected", "amount", "deadline", "payer", "code",
+                                               "claim"] = "priority",
+                                 order: Literal["asc", "desc"] | None = None, user: User = Depends(require_role("viewer"))):
+        """The triage as a workbook, in the order the screen shows: the lines, then the justifications and the
+        doctors' queries."""
+        rows = matching(triage_lines(request, user, site), bucket, payer, owner, q, queue, view, small,
+                        my_payers(request, user) if mine else None)
+        rows = priority.order(rows, sort, None if order is None else order == "desc")
         name = "فرز_المرفوضات.xlsx" if lang == "ar" else "denial_triage.xlsx"
         quoted = quote(name)
         disposition = f"attachment; filename*=utf-8''{quoted}" if quoted != name else f'attachment; filename="{name}"'
         return Response(triage.export(rows, lang), media_type=XLSX_TYPE, headers={"Content-Disposition": disposition})
+
+    @app.post("/v1/recovery/lines/{action}")
+    def decide_lines(action: Literal["writeoff", "patient", "reopen"], body: LinesIn, request: Request,
+                     site: int | None = None, user: User = Depends(require_role("operator"))):
+        """The write-off basket approved (`writeoff`), lines sent to patient accounts (`patient`), or a decision
+        undone (`reopen`): only lines that sit in that view act; the others are counted as skipped. The recovery
+        approver's call (the manager), like approving a package."""
+        rows = chosen(request, user, body, site)
+        want = {"writeoff": "writeoff", "patient": "patient", "reopen": "done"}[action]
+        fit = [x for x in rows if triage.view_of(x) == want]
+        state = {"writeoff": triage.WRITTEN_OFF, "patient": triage.PATIENT_COLLECTION, "reopen": None}[action]
+        out = guarded(lambda: service(request).decide_lines(user.tenant_id, fit, state, user.user_id))
+        return {**out, "skipped": out["skipped"] + len(rows) - len(fit)}
+
+    @app.post("/v1/recovery/batch/{action}")
+    def batch(action: Literal["prepare", "approve"], body: LinesIn, request: Request, site: int | None = None,
+              user: User = Depends(require_role("operator"))):
+        """Many ready lines at once (the small lines, the corrections): `prepare` makes a draft package for each of
+        their claims that has none; `approve` approves those drafts (the approver's call; with four eyes on, a person
+        never approves what they prepared)."""
+        rows = [x for x in chosen(request, user, body, site) if triage.view_of(x) == "ready"]
+        refs = list(dict.fromkeys(x["claim_ref"] for x in rows))[:500]
+        if action == "prepare":
+            return guarded(lambda: service(request).prepare_many(user.tenant_id, refs, user.user_id))
+        with request.app.state.sessions() as db:
+            four_eyes = four_eyes_on(db, user.tenant_id)
+        return guarded(lambda: service(request).approve_many(user.tenant_id, refs, user.user_id, four_eyes))
+
+    @app.post("/v1/recovery/claims/{claim_ref}/items/{seq}/approval")
+    def confirm_approval(claim_ref: str, seq: int, body: ApprovalIn, request: Request,
+                         user: User = Depends(require_role("operator"))):
+        """A person confirms that the approval the agent found near the service date is this line's (C7); only the
+        candidate the agent offered can be confirmed. The line is then answered with it."""
+        branches.guard_claim(request, user, claim_ref, ("recovery",))
+        svc = triage_service(request)
+        try:
+            _tools, _case, _denied, row = svc.one(user.tenant_id, claim_ref, seq)
+        except triage.NotDenied as exc:
+            raise ApiError(404, "not_found", "No denied line with this claim and item") from exc
+        candidate = row.get("candidate") or {}
+        if candidate.get("pa_ref") != body.pa_ref:
+            raise ApiError(409, "not_a_candidate", "This approval is not the one found for this line")
+        with request.app.state.sessions() as db:
+            db.add(ApprovalLink(tenant_id=user.tenant_id, claim_ref=claim_ref, item_seq=seq, pa_ref=body.pa_ref,
+                                created_by=user.user_id))
+            db.add(AuditLog(tenant_id=user.tenant_id, user_id=user.user_id, action="approval_confirmed",
+                            object_type="claim", object_id=claim_ref, detail={"item": seq}))
+            db.commit()
+        _tools, _case, _denied, row = svc.one(user.tenant_id, claim_ref, seq)
+        return json_safe(row)
+
+    # ---- what the team needs from other departments (C39) ----------------------------------------------------------
+    @app.get("/v1/recovery/needs")
+    def recovery_needs(request: Request, site: int | None = None, user: User = Depends(require_role("viewer"))):
+        """At most three packets (approvals desk, prices, medical records), largest money first."""
+        return json_safe({"packets": needs.packets(triage_lines(request, user, site))})
+
+    def workbook(content: bytes, name_en: str, name_ar: str, lang: str) -> Response:
+        name = name_ar if lang == "ar" else name_en
+        quoted = quote(name)
+        disposition = f"attachment; filename*=utf-8''{quoted}" if quoted != name else f'attachment; filename="{name}"'
+        return Response(content, media_type=XLSX_TYPE, headers={"Content-Disposition": disposition})
+
+    @app.get("/v1/recovery/needs/approvals.xlsx")
+    def approvals_fill_sheet(request: Request, payer: str | None = None, lang: Literal["en", "ar"] = "en",
+                             site: int | None = None, user: User = Depends(require_role("viewer"))):
+        """The approvals desk's sheet: the lines that need an approval number, the number and its dates left empty."""
+        lines = triage_lines(request, user, site)
+        return workbook(needs.fill_sheet(request.app.state.sessions, user.tenant_id, lines, payer),
+                        "approvals_to_fill.xlsx", "موافقات_للتعبئة.xlsx", lang)
+
+    @app.post("/v1/recovery/needs/approvals", status_code=201)
+    async def load_approvals(request: Request, file: UploadFile = File(...), site: int | None = None,
+                             user: User = Depends(require_role("operator"))):
+        """The filled sheet back: each approval number becomes that line's approval (member, payer, service)."""
+        content = await file.read(MAX_SHEET + 1)
+        if len(content) > MAX_SHEET:
+            raise ApiError(413, "payload_too_large", "The file is larger than 10 MB")
+        lines = triage_lines(request, user, site)
+
+        def run() -> dict:
+            try:
+                return needs.load_fill_sheet(request.app.state.sessions, user.tenant_id, user.user_id, content,
+                                             file.filename or "", lines)
+            except kb.SandboxConflict as exc:
+                raise ApiError(409, "sandbox_tenant", str(exc)) from exc
+            except kb.KbError as exc:
+                raise ApiError(422, "invalid_upload", str(exc)) from exc
+
+        return await run_in_threadpool(run)
+
+    @app.get("/v1/recovery/needs/records.xlsx")
+    def records_pull_list(request: Request, lang: Literal["en", "ar"] = "en", site: int | None = None,
+                          user: User = Depends(require_role("viewer"))):
+        """The medical records office's pull list: per record number, which paper of which visit."""
+        lines = triage_lines(request, user, site)
+        try:
+            content = needs.pull_list(request.app.state.sessions, user.tenant_id, lines)
+        except MissingKey as exc:
+            raise ApiError(503, "data_key", str(exc)) from exc
+        return workbook(content, "records_pull_list.xlsx", "قائمة_سحب_الملفات.xlsx", lang)
+
+    @app.post("/v1/recovery/needs/prices", status_code=201)
+    def enter_prices(body: PricesIn, request: Request, site: int | None = None,
+                     user: User = Depends(require_role("operator"))):
+        """The agreed prices of the denied services only (not the contract), typed by the hospital."""
+        lines = [x for x in needs.price_lines(triage_lines(request, user, site)) if x["payer"] == body.payer]
+        start = body.effective_from or (min(x["service_date"] for x in lines) if lines else date.today())
+        try:
+            return needs.add_prices(request.app.state.sessions, user.tenant_id, user.user_id, body.payer,
+                                    [p.model_dump() for p in body.prices], start)
+        except kb.SandboxConflict as exc:
+            raise ApiError(409, "sandbox_tenant", str(exc)) from exc
+        except kb.KbError as exc:
+            raise ApiError(422, "invalid_request", str(exc)) from exc
+
+    @app.get("/v1/recovery/settlement.xlsx")
+    def settlement_file(request: Request, payer: str | None = None, lang: Literal["en", "ar"] = "en",
+                        user: User = Depends(require_role("viewer"))):
+        """Per payer, the lines whose last appeal the payer did not pay, with their history: for the joint reconciliation
+        meeting and then the CHI Conciliation and Settlement Center (C24). Downloading it is recorded."""
+        with request.app.state.sessions() as db:
+            rows = outcomes.settlement_rows(db, user.tenant_id, payer)
+            db.add(AuditLog(tenant_id=user.tenant_id, user_id=user.user_id, action="settlement_file",
+                            object_type="recovery", object_id=payer or "all", detail={"lines": len(rows)}))
+            db.commit()
+        return workbook(outcomes.settlement_book(rows, lang), "settlement_file.xlsx", "ملف_التسوية.xlsx", lang)
+
+    @app.post("/v1/recovery/backtest")
+    async def recovery_backtest(request: Request, claims: UploadFile = File(...), settlement: UploadFile = File(...),
+                                approvals: UploadFile | None = File(default=None),
+                                date_order: Literal["DMY", "MDY"] | None = Form(default=None),
+                                lang: Literal["en", "ar"] = "en", user: User = Depends(require_role("operator"))):
+        """A closed month run through the triage blind, beside what the team got back (C46): the workbook of what was
+        actionable. Everything is read in memory and nothing is stored."""
+        files: list[tuple[bytes, str] | None] = []
+        for f in (claims, settlement, approvals):
+            if f is None:
+                files.append(None)
+                continue
+            content = await f.read(MAX_BACKTEST + 1)
+            if len(content) > MAX_BACKTEST:
+                raise ApiError(413, "payload_too_large", "A file is larger than 50 MB")
+            files.append((content, f.filename or ""))
+        with request.app.state.sessions() as db:
+            small = float(triage.recovery_settings(db, user.tenant_id)["small_sar"])
+
+        def run() -> bytes:
+            try:
+                claims_file, settlement_file_ = files[0], files[1]
+                assert claims_file is not None and settlement_file_ is not None  # both are required uploads
+                result = backtest.run(claims_file, settlement_file_, files[2], date_order, small)
+            except backtest.BacktestError as exc:
+                raise ApiError(422, "invalid_upload", str(exc)) from exc
+            return backtest.workbook(result, lang)
+
+        content = await run_in_threadpool(run)
+        return workbook(content, "closed_month_backtest.xlsx", "اختبار_الشهر_المغلق.xlsx", lang)
+
+    @app.get("/v1/me/payers")
+    def get_my_payers(request: Request, user: User = Depends(require_role("viewer"))):
+        """The payers this person works in Denial Recovery (a payer desk); null = all."""
+        return {"payers": my_payers(request, user)}
+
+    @app.put("/v1/me/payers")
+    def put_my_payers(body: PayersIn, request: Request, user: User = Depends(require_role("viewer"))):
+        with request.app.state.sessions() as db:
+            row = db.scalar(select(UserAccount).where(UserAccount.username == user.user_id,
+                                                      UserAccount.tenant_id == user.tenant_id))
+            if row is None:  # a key or a dev token has no account to keep it on
+                raise ApiError(409, "no_account", "Only a signed-in person keeps a list of payers")
+            row.payers = sorted({p.strip() for p in body.payers if p.strip()}) if body.payers else None
+            db.commit()
+            return {"payers": row.payers}
 
     @app.post("/v1/recovery/claims/{claim_ref}/items/{seq}/evaluate")
     async def evaluate_paper(claim_ref: str, seq: int, request: Request, file: UploadFile | None = File(default=None),
@@ -125,6 +394,7 @@ def register_recovery_routes(app: FastAPI) -> None:
         branches.guard_claim(request, user, claim_ref, ("recovery",))
         sections: list[tuple[str, str]] | None = None  # None with doc_ref: the paper on file is read
         title, content_type = "", "text/plain"
+        original: bytes | None = None
         if doc_ref:
             sections = None
         elif file is not None and file.filename:
@@ -134,6 +404,7 @@ def register_recovery_routes(app: FastAPI) -> None:
             except extract.Unreadable as exc:
                 raise ApiError(422, "unreadable_document", str(exc), [{"ar": exc.ar}]) from exc
             title, content_type = file.filename[:300], extract.content_type(file.filename)
+            original = content
         elif text and text.strip():
             if len(text) > MAX_PASTED:
                 raise ApiError(413, "payload_too_large", "The pasted text is longer than 100,000 characters")
@@ -145,7 +416,7 @@ def register_recovery_routes(app: FastAPI) -> None:
         def run() -> dict:
             try:
                 return svc.evaluate(user.tenant_id, claim_ref, seq, user.user_id, sections=sections, title=title,
-                                    content_type=content_type, doc_ref=doc_ref or None)
+                                    content_type=content_type, doc_ref=doc_ref or None, original=original)
             except triage.NotDenied as exc:
                 raise ApiError(404, "not_found", "No denied line with this claim and item") from exc
             except triage.NoPaperNeeded as exc:
@@ -156,6 +427,39 @@ def register_recovery_routes(app: FastAPI) -> None:
                 raise ApiError(503, "data_key", str(exc)) from exc
 
         return json_safe(await run_in_threadpool(run))
+
+    @app.get("/v1/recovery/claims/{claim_ref}/items/{seq}/paper.pdf")
+    def portal_pdf(claim_ref: str, seq: int, request: Request, user: User = Depends(require_role("viewer"))):
+        """The one file for the payer's portal or the HIS screen (portal mode): a cover with the justification and the
+        quotes, then the paper's pages; only once a paper was read as enough and kept (a real organization)."""
+        branches.guard_claim(request, user, claim_ref, ("recovery",))
+        with request.app.state.sessions() as db:
+            reading = triage.stored_resolutions(db, user.tenant_id).get((claim_ref, seq))
+            cap = float(triage.recovery_settings(db, user.tenant_id).get("attachment_mb") or pdfout.DEFAULT_CAP_MB)
+        if not reading or not reading.get("sufficient") or not (reading.get("justification") or reading.get("correction")):
+            raise ApiError(404, "not_found", "No paper read as enough for this line")
+        text = (reading.get("justification") or reading.get("correction") or {}).get("en", "")
+        quotes = [q.get("quote", "") for q in reading.get("found", [])]
+        original = None
+        path = (triage.paper_path(triage_service(request).data_dir, user.tenant_id, reading["doc_ref"])
+                if reading.get("doc_ref") else None)
+        try:
+            if path is not None and storage.fetch_file(path):
+                original = storage.read_file(path)
+        except MissingKey as exc:
+            raise ApiError(503, "data_key", str(exc)) from exc
+        tools, case, _denied, _row = triage_service(request).one(user.tenant_id, claim_ref, seq)
+        doc = next((d for d in case.documents if d.doc_ref == reading.get("doc_ref")), None)
+        sections = [s.get("text") or "" for s in (doc.sections if doc else [])]
+        title = reading.get("title") or "paper"
+        try:
+            pdf, notes = pdfout.merged(pdfout.cover_lines(claim_ref, seq, text, quotes, title), original, title, sections,
+                                       quotes, cap)
+        except pdfout.TooLarge as exc:
+            raise ApiError(413, "payload_too_large", str(exc)) from exc
+        headers = {"Content-Disposition": f'attachment; filename="{claim_ref}-item{seq}.pdf"',
+                   "X-Teriaq-Notes": ",".join(notes)}
+        return Response(pdf, media_type="application/pdf", headers=headers)
 
     # ---- the test bench (a demonstration organization only) -------------------------------------------------------
     def synthetic_only(request: Request, user: User) -> bool:

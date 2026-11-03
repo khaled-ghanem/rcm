@@ -2,6 +2,7 @@
 
 Before a package is handed to a person it is checked against what the tools returned for it:
 
+0. no route cancels a claim the payer paid part of (a hard block: NPHIES reverses a cancelled claim's adjudication);
 1. every appeal has at least one assertion, every assertion a known key and at least one evidence id, and every id is
    one the tools returned (an id the agent did not read is an invented citation);
 2. every number, date, code and reference in the letters appears in the case or in the cited evidence.
@@ -18,7 +19,7 @@ from rcm.recovery_agent.intake import DeniedItem
 from rcm.recovery_agent.playbooks import Finding
 from rcm.recovery_agent.tools import CaseView, Evidence
 from rcm.recovery_agent.types import ACTION_APPEAL, ACTION_REVIEW, Package
-from rcm.world.mechanisms import ASSERTIONS
+from rcm.world.mechanisms import ASSERTIONS, ROUTE_CORRECTED
 
 TOKEN = re.compile(r"\b\d{4}-\d{2}-\d{2}\b|\b[A-Z]{2}-\d-\d{1,2}\b|\b[A-Z]{2,4}-[A-Z0-9]+(?:-[A-Z0-9]+)*\b|\b\d+(?:\.\d+)?\b")
 
@@ -52,7 +53,16 @@ def _pool(case: CaseView, evidence: list[Evidence], package: Package) -> str:
 def verify(package: Package, entries: list[tuple[DeniedItem, Finding]], extra: list[Evidence], case: CaseView) -> Package:
     evidence = [case.evidence] + [e for _d, f in entries for e in f.evidence] + list(extra)
     known = {e.id for e in evidence}
+    paid = case.paid_items
     for action in package.actions:
+        if action.route == ROUTE_CORRECTED and paid:  # hard block: a cancel would reverse what the payer paid
+            action.action, action.route, action.assertions = ACTION_REVIEW, None, []
+            action.note = "Held back: this would cancel a claim the payer paid part of. " + action.note
+            action.note_ar = "أُوقف: هذا يلغي مطالبة دفعت شركة التأمين جزءًا منها. " + action.note_ar
+            package.tasks.append({"kind": "review", "owner": "reviewer", "item_seq": action.item_seq,
+                                  "text": "Never cancel a claim with a paid item; answer the unpaid item by Communication.",
+                                  "text_ar": "لا تُلغَ مطالبة فيها بند مدفوع؛ يُرد على البند غير المدفوع برسالة Communication."})
+            continue
         if action.action != ACTION_APPEAL:
             continue
         bad = (not action.assertions) or any(

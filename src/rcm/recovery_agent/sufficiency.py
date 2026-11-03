@@ -59,7 +59,7 @@ NEG_WORDS = 6  # how far back a negation reaches: "no fever, cough or vomiting" 
 # words that look like a negation and are not one: a modality in a service's name ("CT BRAIN WITHOUT CONTRAST")
 NOT_NEGATION = re.compile(r"\bwith(out)?\s+contrast\b|\bwith or without\b|\bnon[- ]?contrast\b", re.I)
 LOOK_BACK = 2  # sentences before the statement of need where its clinical reason may sit ("Indication: ...")
-NEGATABLE = {"red_flags", "results", "admission"}  # pertinent negatives are common for these: "no red flags"
+NEGATABLE = {"red_flags", "results", "admission", "change"}  # pertinent negatives are common: "no red flags"
 DETECT: dict[str, re.Pattern] = {k: re.compile(p, re.I) for k, p in {
     "complaint": r"\b(c/o|complain(s|ed|ing)?|present(ed|s|ing)? with|chief complaint|symptoms?)\b|يشكو|يشتكي|الشكوى|يعاني|"
                  r"حضر ب|جاء ب",
@@ -97,6 +97,11 @@ DETECT: dict[str, re.Pattern] = {k: re.compile(p, re.I) for k, p in {
                     r"(mg/dl|mmol/l|g/dl|%|iu/l|u/l|ng/ml)|نتيجة|النتيجة|الانطباع",
     "quantity": r"\b(qty|quantity|#\s*\d+|x\s*\d+|\d+\s*(tablets?|tabs?|caps?|sessions?|units?|vials?|ampoules?|doses?))\b|"
                 r"الكمية|عدد",
+    # a change since the last one (frequency, refill): the dose moved, a new indication, an acute event, a lost supply
+    "change": r"\b(dose|dosage)\s+(was\s+)?(increas|decreas|chang|adjust|titrat|doubl)\w*|\b(increas|decreas|chang|adjust|"
+              r"titrat|doubl)\w*\s+(the\s+)?(dose|dosage)\b|\bnew (indication|diagnosis|episode|complaint|symptoms?)\b|"
+              r"\bswitched\b|\bexacerbation\b|\bacute(ly)?\b|\bemergency\b|\blost\s+(his|her|the)?\s*(medication|"
+              r"supply|tablets|prescription)\b|(تغيير|تعديل|زيادة|زياده|رفع|خفض)\s+(ال)?(جرعة|جرعه)|حالة حادة|حاله حاده|طارئ",
 }.items()}
 # a statement of need about the service ("X is needed / indicated / repeated / the next step", "need X", "X to rule out
 # ...", "X requested for evaluation of ...", "due to ..."); an order line ("Ordered: MRI BRAIN"), a label ("Requested

@@ -166,6 +166,9 @@ class Claim(Base):
     world_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     # the branch the claim was uploaded for (rcm.admin.branches); None = the whole hospital
     site_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    # the hospital's own numbers for the patient and the visit ({"mrn", "visit"}), encrypted: shown only to the hospital
+    # (pull lists, fill sheets, matching papers); never a name or a national ID
+    identifiers: Mapped[dict | None] = mapped_column(EncryptedJSON, nullable=True)
 
 
 class ClaimItem(Base):
@@ -182,6 +185,9 @@ class ClaimItem(Base):
     amount: Mapped[float] = mapped_column(Float)
     invoice_no: Mapped[str] = mapped_column(String(64))
     sbs_code: Mapped[str | None] = mapped_column(String(16), nullable=True)  # the standard code sent to NPHIES, when known
+    # what the specialty paths read when the sheet has it: days_supply (pharmacy), tooth / surface (dental), admission /
+    # discharge dates (inpatient days); never clinical text
+    details: Mapped[dict | None] = mapped_column(JSON, nullable=True)
 
 
 class ClaimDecision(Base):
@@ -234,6 +240,58 @@ class RecoveryResolution(Base):
     body: Mapped[dict] = mapped_column(EncryptedJSON, default=dict)
     created_by: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class RecoveryLineState(Base):
+    """What people decided about a denied line outside a package: written off (the manager approved the write-off
+    basket) or transferred to patient accounts (the payer will never pay, e.g. a limit exhausted). One row per line; the
+    reason is the agent's own words at the time, so a later change of the rules does not rewrite history."""
+
+    __tablename__ = "recovery_line_states"
+    __table_args__ = (UniqueConstraint("tenant_id", "claim_ref", "item_seq", name="uq_recovery_line_state"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    claim_ref: Mapped[str] = mapped_column(String(64))
+    item_seq: Mapped[int] = mapped_column(Integer)
+    state: Mapped[str] = mapped_column(String(24))  # written_off | patient_collection
+    reason: Mapped[str] = mapped_column(Text, default="")
+    owner: Mapped[str | None] = mapped_column(String(24), nullable=True)  # where it started (rcm.recovery_agent.triage)
+    amount: Mapped[float] = mapped_column(Float, default=0.0)
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class ApprovalLink(Base):
+    """A person's confirmation that an approval found near the service date (issued up to two days after it, e.g. after
+    midnight for an emergency visit) belongs to this denied line (docs/recovery_change_plan.md C7). The agent never links
+    such an approval by itself."""
+
+    __tablename__ = "approval_links"
+    __table_args__ = (UniqueConstraint("tenant_id", "claim_ref", "item_seq", "pa_ref", name="uq_approval_link"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    claim_ref: Mapped[str] = mapped_column(String(64))
+    item_seq: Mapped[int] = mapped_column(Integer)
+    pa_ref: Mapped[str] = mapped_column(String(64))
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class UploadProfile(Base):
+    """How one source's sheet maps to Teriaq's fields (rcm.claims.mapping): the columns of, say, "the Waseel rejection
+    sheet", saved the first time a person confirms them so the same layout loads with no question next time."""
+
+    __tablename__ = "upload_profiles"
+    __table_args__ = (UniqueConstraint("tenant_id", "kind", "signature", name="uq_upload_profile"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    kind: Mapped[str] = mapped_column(String(24))  # claims | approvals | coverage | remittance
+    name: Mapped[str] = mapped_column(String(120))
+    signature: Mapped[str] = mapped_column(String(64))  # a hash of the normalized header
+    mapping: Mapped[dict] = mapped_column(JSON, default=dict)  # {our field: their column} + {"date_order": "DMY"}
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class RecoveryPackage(Base):

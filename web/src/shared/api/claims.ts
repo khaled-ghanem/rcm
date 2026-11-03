@@ -8,10 +8,11 @@ export type Severity = "high" | "medium" | "info";
 export type Verdict = "fix" | "review" | "ready";
 export type PackageStatus = "draft" | "approved" | "sent" | "rejected" | "superseded";
 export type AgentAction =
-  | "appeal" | "not_recoverable" | "clinician_task" | "obtain_knowledge" | "request_reason" | "accept" | "human_review";
+  | "appeal" | "not_recoverable" | "clinician_task" | "obtain_knowledge" | "request_reason" | "accept" | "human_review"
+  | "correct";
 export type Outcome = "approved" | "partial" | "denied";
 /** nphies: the payers' answers and information requests as NPHIES FHIR JSON (ClaimResponse, CommunicationRequest) */
-export type UploadKind = "claims" | "approvals" | "coverage" | "nphies";
+export type UploadKind = "claims" | "approvals" | "coverage" | "nphies" | "responses";
 export const PACKAGE_STATUSES: PackageStatus[] = ["draft", "approved", "sent", "rejected"];
 export const OUTCOMES: Outcome[] = ["approved", "partial", "denied"];
 
@@ -265,11 +266,47 @@ export const checkStoredClaim = (token: string, claimRef: string) =>
   json<CheckReport>(`/v1/claims/${ref(claimRef)}/check`, ...auth(token, post()));
 export const checkClaim = (token: string, claim: ClaimInput) => json<CheckReport>("/v1/claims/check", ...auth(token, post(claim)));
 
-export function uploadClaimsFile(token: string, kind: UploadKind, file: File, replace = false): Promise<Record<string, number | string>> {
+/** How the person confirmed the sheet's columns (the column mapper, rcm/claims/mapping.py). */
+export interface ColumnChoice { fields: Record<string, string>; dateOrder?: "ISO" | "DMY" | "MDY"; profileName?: string }
+
+export function uploadClaimsFile(token: string, kind: UploadKind, file: File, replace = false,
+  choice?: ColumnChoice): Promise<Record<string, number | string>> {
   const form = new FormData();
   form.append("file", file);
+  if (choice) {
+    form.append("fields", JSON.stringify(choice.fields));
+    if (choice.dateOrder) form.append("date_order", choice.dateOrder);
+    if (choice.profileName) form.append("profile_name", choice.profileName);
+  }
   const path = `/v1/claims/upload${qs({ kind, replace: replace ? "true" : undefined })}`;
   return json(kind === "claims" ? withBranch(path, "site_id") : path, { method: "POST", body: form }, token);  // claims are a branch's
+}
+
+/** What the column mapper proposes for a sheet; nothing is stored. */
+export interface MappingPreview {
+  kind: Exclude<UploadKind, "nphies">;
+  mapping: Record<string, string>;
+  guessed: string[];
+  unmapped: string[];
+  dropped: string[];
+  missing: string[];
+  date_order: "ISO" | "DMY" | "MDY" | "ambiguous";
+  signature: string;
+  /** the saved layout this sheet matches */
+  profile: string | null;
+  /** loads with no question */
+  ready: boolean;
+  fields: string[];
+  required: string[];
+  columns: string[];
+  rows: number;
+  sample: Record<string, string>[];
+}
+
+export function previewClaimsFile(token: string, kind: Exclude<UploadKind, "nphies">, file: File): Promise<MappingPreview> {
+  const form = new FormData();
+  form.append("file", file);
+  return json(`/v1/claims/upload/preview${qs({ kind })}`, { method: "POST", body: form }, token);
 }
 
 // ---- the recovery agent ----------------------------------------------------------------------------------------------
@@ -302,7 +339,15 @@ export const BUCKETS = ["ready", "document", "close", "review"] as const;
 export type Bucket = (typeof BUCKETS)[number];
 export type Pathway =
   | "re_adjudication" | "cancel_reissue" | "information_submission" | "dispute" | "settlement" | "ask_reason" | "fix_resend"
-  | "none";
+  | "none" | "patient_collection";
+/** the two queues (docs/recovery_change_plan.md C22): the rejections & coding specialist, and the claims physician */
+export const QUEUES = ["specialist", "physician"] as const;
+export type Queue = (typeof QUEUES)[number];
+/** where a line sits in its queue: open lines by what they need, the write-off basket, patient accounts, decided */
+export const VIEWS = ["ready", "document", "writeoff", "patient", "review", "done"] as const;
+export type View = (typeof VIEWS)[number];
+export const SORTS = ["priority", "expected", "amount", "deadline", "payer", "code", "claim"] as const;
+export type Sort = (typeof SORTS)[number];
 export type Owner =
   | "registration" | "approvals" | "coding" | "documentation" | "billing" | "coverage" | "integration" | "payer" | "other";
 
@@ -365,6 +410,8 @@ export interface TriageLine {
   service_name: string;
   service_kind: string;
   code: string | null;
+  /** payer: the payer's own code; remark: read from its words (an official wording or a phrase); none */
+  code_source?: "payer" | "remark" | "none" | "confirmed";
   meaning_en: string | null;
   meaning_ar: string | null;
   payer_note: string | null;
@@ -390,15 +437,42 @@ export interface TriageLine {
   resolution: PaperReading | null;
   claim_lines: number;
   claim_at_stake: number;
+  queue: Queue;
+  /** under the organization's small-line threshold: worked in batch */
+  small: boolean;
+  /** the payer paid part of the claim: never cancelled */
+  partly_paid: boolean;
+  encounter_type: string;
+  /** what people decided about the line outside a package */
+  state: { state: "written_off" | "patient_collection"; by: string; at: string; reason: string } | null;
+  /** the chance the answer is accepted, and its basis: measured (the organization's own answers), agent, prior, closed */
+  chance: number;
+  basis: "measured" | "agent" | "prior" | "closed";
+  /** at_stake x chance */
+  expected: number;
+  /** expected x urgency (the 15 days running out): the default order */
+  score: number;
+  /** an approval issued shortly after the service: a person confirms it is this visit's (C7) */
+  candidate?: { pa_ref: string; decided_on: string; valid_until: string; approved_qty: number } | null;
 }
+
+export interface ViewCell { items: number; at_stake: number; expected: number }
 
 export interface TriageSummary {
   buckets: Record<Bucket, { items: number; claims: number; at_stake: number }>;
   items: number;
   claims: number;
   at_stake: number;
+  expected: number;
+  queues: Record<Queue, Record<View, ViewCell>>;
+  decided: Record<"written_off" | "patient_collection", { items: number; at_stake: number }>;
   close_owners: Partial<Record<Owner, { items: number; at_stake: number }>>;
+  money?: Record<MoneyState, { lines: number; amount: number }>;
 }
+
+export interface RecoverySettings { small_sar: number; output: "portal" | "fhir"; four_eyes: boolean; attachment_mb?: number; mn_floor?: number }
+/** The money states (C53), never mixed: only a payer's answer makes money recovered. */
+export type MoneyState = "prepared" | "submitted" | "recovered" | "written_off" | "patient_collection" | "lapsed";
 
 export interface TriagePage {
   /** every line in reach, whatever the filters */
@@ -408,19 +482,88 @@ export interface TriagePage {
   payers: string[];
   /** a demonstration organization: papers are read, never kept */
   synthetic: boolean;
+  /** the payers this person works (a payer desk); null = all */
+  my_payers: string[] | null;
+  settings: RecoverySettings;
 }
 
-export type TriageQuery = { bucket?: Bucket; payer?: string; owner?: string; q?: string; limit?: number; offset?: number };
+export type TriageQuery = {
+  bucket?: Bucket; payer?: string; owner?: string; q?: string; limit?: number; offset?: number;
+  queue?: Queue; view?: View; small?: boolean; mine?: boolean; sort?: Sort; order?: "asc" | "desc";
+};
+export interface LineFilters { queue?: Queue; view?: View; payer?: string; q?: string; small?: boolean; mine?: boolean }
+type LinesBody = { lines?: { claim_ref: string; item_seq: number }[]; filters?: LineFilters };
 
+/** The manager's decisions: the write-off basket, patient accounts, or undo (only lines in that view act). */
+export const decideLines = (token: string, action: "writeoff" | "patient" | "reopen", body: LinesBody) =>
+  json<{ done: number; skipped: number }>(withBranch(`/v1/recovery/lines/${action}`), ...auth(token, post(body)));
+/** Many ready lines at once: a draft package for each claim, then approve them (four eyes respected). */
+export const batchLines = (token: string, action: "prepare" | "approve", body: LinesBody) =>
+  json<{ prepared?: number; approved?: number; skipped: number }>(withBranch(`/v1/recovery/batch/${action}`), ...auth(token, post(body)));
+/** What the team needs from other departments (C39): at most three packets, largest money first. */
+export interface NeedsPacket {
+  kind: "approvals" | "prices" | "records";
+  lines: number;
+  at_stake: number;
+  expected: number;
+  payers?: { payer: string; payer_ar?: string | null; lines: number; at_stake: number; from?: string; to?: string;
+    services?: { service_code: string; service_name: string; lines: number; at_stake: number; claims: number }[] }[];
+}
+export const getNeeds = (token: string) => json<{ packets: NeedsPacket[] }>(withBranch("/v1/recovery/needs"), ...auth(token));
+export async function downloadSheet(token: string, path: string, lang: "en" | "ar", fallback: string): Promise<{ blob: Blob; filename: string }> {
+  const res = await request(withBranch(`${path}${qs({ lang })}`), undefined, token);
+  const cd = res.headers.get("Content-Disposition") ?? "";
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
+  return { blob: await res.blob(), filename: m ? decodeURIComponent(m[1]) : fallback };
+}
+export function uploadFilledApprovals(token: string, file: File): Promise<{ approvals: number; skipped: number }> {
+  const form = new FormData();
+  form.append("file", file);
+  return json(withBranch("/v1/recovery/needs/approvals"), { method: "POST", body: form }, token);
+}
+export const enterPrices = (token: string, payer: string, prices: { service_code: string; price: number }[]) =>
+  json<{ contract: string; prices: number }>(withBranch("/v1/recovery/needs/prices"), ...auth(token, post({ payer, prices })));
+/** A closed month run through the triage, beside what the team got back; nothing is stored (C46). */
+export async function runBacktest(token: string, files: { claims: File; settlement: File; approvals?: File },
+  lang: "en" | "ar", dateOrder?: "DMY" | "MDY"): Promise<{ blob: Blob; filename: string }> {
+  const form = new FormData();
+  form.append("claims", files.claims);
+  form.append("settlement", files.settlement);
+  if (files.approvals) form.append("approvals", files.approvals);
+  if (dateOrder) form.append("date_order", dateOrder);
+  const res = await request(`/v1/recovery/backtest${qs({ lang })}`, { method: "POST", body: form }, token);
+  return { blob: await res.blob(), filename: lang === "ar" ? "اختبار_الشهر_المغلق.xlsx" : "closed_month_backtest.xlsx" };
+}
+
+export const getMyPayers = (token: string) => json<{ payers: string[] | null }>("/v1/me/payers", ...auth(token));
+export const putMyPayers = (token: string, payers: string[] | null) =>
+  json<{ payers: string[] | null }>("/v1/me/payers", ...auth(token, {
+    method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ payers }),
+  }));
+
+/** booleans as the API reads them (true / false), left out when not set */
+const flat = (p: TriageQuery) => ({ ...p, small: p.small === undefined ? undefined : String(p.small), mine: p.mine ? "true" : undefined });
 export const getTriage = (token: string, p: TriageQuery = {}) =>
-  json<TriagePage>(withBranch(`/v1/recovery/triage${qs(p)}`), ...auth(token));
+  json<TriagePage>(withBranch(`/v1/recovery/triage${qs(flat(p))}`), ...auth(token));
 
 export async function downloadTriage(token: string, lang: "en" | "ar", p: TriageQuery = {}): Promise<{ blob: Blob; filename: string }> {
-  const res = await request(withBranch(`/v1/recovery/triage.xlsx${qs({ ...p, limit: undefined, offset: undefined, lang })}`), undefined, token);
+  const res = await request(withBranch(`/v1/recovery/triage.xlsx${qs({ ...flat(p), limit: undefined, offset: undefined, lang })}`), undefined, token);
   const cd = res.headers.get("Content-Disposition") ?? "";
   const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
   return { blob: await res.blob(), filename: m ? decodeURIComponent(m[1]) : "denial_triage.xlsx" };
 }
+
+/** The one PDF for the payer's portal (portal mode): the cover with the justification, then the paper's own pages.
+ * `notes`: arabic_original (attach the Arabic file itself too), trimmed (only the quoted pages, for the size limit). */
+export async function downloadPortalPdf(token: string, claimRef: string, seq: number): Promise<{ blob: Blob; filename: string; notes: string[] }> {
+  const res = await request(withBranch(`/v1/recovery/claims/${ref(claimRef)}/items/${seq}/paper.pdf`), undefined, token);
+  const notes = (res.headers.get("X-Teriaq-Notes") ?? "").split(",").filter(Boolean);
+  return { blob: await res.blob(), filename: `${claimRef}-item${seq}.pdf`, notes };
+}
+
+/** A person confirms the approval the agent found near the service date; the line comes back answered with it. */
+export const confirmApproval = (token: string, claimRef: string, seq: number, paRef: string) =>
+  json<TriageLine>(withBranch(`/v1/recovery/claims/${ref(claimRef)}/items/${seq}/approval`), ...auth(token, post({ pa_ref: paRef })));
 
 /** Stage 2 for one denied line: an uploaded file, pasted text, or a paper already on file. */
 export function readPaper(token: string, claimRef: string, seq: number,

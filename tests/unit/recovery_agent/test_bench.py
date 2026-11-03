@@ -5,6 +5,8 @@ from datetime import date
 import pytest
 from sqlalchemy import func, select
 
+from rcm.claims.ingest import ingest_approvals, ingest_claims, ingest_coverage, read_table
+from rcm.db.session import create_schema, make_engine, make_session_factory
 from rcm.db.world_models import ORIGIN_UPLOADED, Claim
 from rcm.recovery_agent import extract
 from rcm.recovery_agent.evaluation import bench
@@ -45,6 +47,44 @@ def test_writing_again_replaces_the_cases_and_a_real_tenant_is_refused(agent_ses
         db.commit()
     with pytest.raises(SandboxConflict):
         bench.write_bench(agent_sessions, "real-hospital")
+
+
+def test_the_cases_as_upload_files_sort_the_same_in_a_real_tenant(tmp_path):
+    engine = make_engine(f"sqlite:///{tmp_path / 'upload.db'}")  # its own database: reading a paper here keeps it
+    create_schema(engine)
+    agent_sessions = make_session_factory(engine)
+    counts = bench.export_files(tmp_path)
+    assert counts["claims"] == len(bench.CASES) + sum(c.twin for c in bench.CASES)
+    assert counts["papers"] == len(list((tmp_path / "papers").iterdir())) == \
+        sum(len(c.papers) + bool(c.on_file) for c in bench.CASES)
+    tenant = "bench-upload"
+    for table, ingest in (("claims", ingest_claims), ("approvals", ingest_approvals), ("coverage", ingest_coverage)):
+        name = bench.FILES[table]
+        ingest(agent_sessions, tenant, "test", read_table((tmp_path / name).read_bytes(), name), "secret")
+    triage = TriageService(agent_sessions)
+    got = {x["claim_ref"]: (x["bucket"], x["pathway"], (x["request"] or {}).get("doc_type"))
+           for x in triage.items(tenant) if x["item_seq"] == 1}
+    for n, case in enumerate(bench.CASES, start=1):
+        if case.on_file:  # here the note is not on file: the line asks for it, and reading it makes the line ready
+            assert got[bench.claim_ref(n)][:2] == ("document", case.pathway), case.key
+            note = bench.note_paper(case)
+            content = (tmp_path / "papers" / f"{bench.claim_ref(n)}_{note.filename}").read_bytes()
+            reading = triage.evaluate(tenant, bench.claim_ref(n), 1, "test",
+                                      sections=extract.sections_of(content, note.filename), title=note.filename)
+            assert reading["sufficient"]
+            after = {x["claim_ref"]: x["bucket"] for x in triage.items(tenant)}
+            assert after[bench.claim_ref(n)] == "ready"
+        else:
+            assert got[bench.claim_ref(n)] == (case.bucket, case.pathway, case.doc_type), case.key
+    assert "SAMPLE-29" in (tmp_path / "README.md").read_text(encoding="utf-8")
+    # the payer asked for the ECG: once the paper is read, the line is ready and still answers the payer's request
+    n, case = next((n, c) for n, c in enumerate(bench.CASES, start=1) if c.key == "payer-asks-ecg")
+    paper = case.papers[0]
+    content = (tmp_path / "papers" / f"{bench.claim_ref(n)}_{paper.filename}").read_bytes()
+    assert triage.evaluate(tenant, bench.claim_ref(n), 1, "test", sections=extract.sections_of(content, paper.filename),
+                           title=paper.filename)["sufficient"]
+    after = next(x for x in triage.items(tenant) if x["claim_ref"] == bench.claim_ref(n))
+    assert (after["bucket"], after["pathway"]) == ("ready", "information_submission")
 
 
 def test_sample_papers_are_real_files_and_a_wrapped_pdf_keeps_its_sentences():

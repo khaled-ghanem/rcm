@@ -69,7 +69,7 @@ describe("services", () => {
     expect(within(screen.getByTestId("service-tabs")).getByRole("link", { name: "Claim check" })).toHaveAttribute("aria-current", "page");
     // each service takes its own file in its own workspace: nothing uploads "for the platform"
     expect(screen.queryByRole("link", { name: /Upload a file/ })).toBeNull();
-    expect(screen.queryByRole("link", { name: /Book the free diagnosis session/ })).toBeNull(); // nothing to sell in the platform
+    expect(screen.queryByRole("link", { name: /Get a free Denial X-ray/ })).toBeNull(); // nothing to sell in the platform
   });
 
   it("the account menu opens the admin console only for a session from the admin sign-in", async () => {

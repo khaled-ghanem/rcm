@@ -20,7 +20,7 @@ from rcm.world.base import BasePopulation
 from rcm.world.bundle import save_world
 from rcm.world.checks import check_world
 from rcm.world.report import build_report, render_markdown
-from rcm.world.synthetic import WorldConfig, generate_world
+from rcm.world.synthetic import WorldConfig, generate_world, post_billing
 
 log = get_logger("build_world")
 
@@ -37,6 +37,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--no-db", action="store_true", help="write the folder only")
     ap.add_argument("--hard", action="store_true",
                     help="hard mode: 30%% of justifications in clinician shorthand, 30%% of unreferenced approvals not on file")
+    ap.add_argument("--post-billing", action="store_true",
+                    help="the after-billing mix: more billing, approval-link, price and document defects, less medical "
+                         "necessity (uncalibrated, docs/recovery_change_plan.md C1)")
     ap.add_argument("--report-copy", default=str(s.reports_dir / "world_validation.md"),
                     help="also copy the validation report here ('' for none)")
     args = ap.parse_args(argv)
@@ -44,7 +47,9 @@ def main(argv: list[str] | None = None) -> int:
     base = BasePopulation.from_parquet(args.source)
     log.info("base: %d requests, %d lines, payers %s", len(base.requests), len(base.lines), ", ".join(base.payers))
     hard = {"shorthand_share": 0.3, "pa_visible_share": 0.7} if args.hard else {}
-    world = generate_world(base, WorldConfig(seed=args.seed, claims=args.claims, **hard))
+    config = (post_billing(seed=args.seed, claims=args.claims, **hard) if args.post_billing
+              else WorldConfig(seed=args.seed, claims=args.claims, **hard))
+    world = generate_world(base, config)
     problems = check_world(world)
     report = build_report(world, base.real, problems)
     markdown = render_markdown(report)

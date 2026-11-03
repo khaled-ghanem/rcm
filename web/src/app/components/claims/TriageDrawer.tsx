@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  benchPaper, readPaper, type BenchCase, type FoundQuote, type PaperReading, type TriageLine,
+  benchPaper, confirmApproval, downloadPortalPdf, readPaper, type BenchCase, type FoundQuote, type PaperReading, type TriageLine,
 } from "../../../shared/api/claims";
 import { ApiError, errorMessage, saveBlob } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
@@ -23,11 +23,15 @@ interface Props {
   sample?: BenchCase;
   /** opened from the row's "upload the paper": go straight to where the paper is dropped */
   focusPaper?: boolean;
+  /** the organization's output: portal (copy and one PDF, the default) or fhir (the NPHIES message first) */
+  output?: "portal" | "fhir";
+  /** something about the line changed (an approval confirmed): the list reloads */
+  onChanged?: () => void;
 }
 
 /** One denied line: what the payer said, what to do, and, when it waits for one, the paper it needs, read on the spot
  * (stage 2 of the two-stage intake): the justification and the NPHIES message, or the question to the doctor. */
-export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sample, focusPaper = false }: Props) {
+export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sample, focusPaper = false, output = "portal", onChanged }: Props) {
   const { token } = useAuth();
   const { lang } = useLang();
   const t = useT();
@@ -96,6 +100,21 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
       ? String((error.details[0] as { ar: string }).ar)
       : errorMessage(error, t);
 
+  const [confirming, setConfirming] = useState(false);
+  async function confirm() {
+    if (!token || !line.candidate) return;
+    setConfirming(true);
+    setError(null);
+    try {
+      await confirmApproval(token, line.claim_ref, line.item_seq, line.candidate.pa_ref);
+      onChanged?.();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setConfirming(false);
+    }
+  }
+
   const ready = line.bucket === "ready" || Boolean(line.package);
   const what = (
       <section className={`drawer-section${line.bucket === "ready" ? " fix-box" : ""}`} aria-labelledby="tri-what-h" data-testid="tri-what">
@@ -103,6 +122,16 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
         <p dir="auto">{ar ? line.summary_ar : line.summary_en}</p>
         {(ar ? line.fix_ar : line.fix_en) && (ar ? line.fix_ar : line.fix_en) !== (ar ? line.summary_ar : line.summary_en) && (
           <p dir="auto" className="evidence"><Icon name="info" /> {ar ? line.fix_ar : line.fix_en}</p>
+        )}
+        {line.candidate && (
+          <div className="evidence" data-testid="tri-candidate">
+            <p>{t("tri.candidate.lede", { pa: line.candidate.pa_ref, issued: fmt.date(line.candidate.decided_on), until: fmt.date(line.candidate.valid_until) })}</p>
+            {canEdit && (
+              <button type="button" className="btn btn-primary" disabled={confirming} onClick={() => void confirm()} data-testid="tri-candidate-confirm">
+                {t("tri.candidate.confirm", { pa: line.candidate.pa_ref })}
+              </button>
+            )}
+          </div>
         )}
         <div className="chip-row">
           <span className={`status-chip act-${line.action}`}>{enumLabel(t, "action", line.action)}</span>
@@ -227,7 +256,7 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
 
       {line.bucket === "document" ? <>{paperSection}{what}</> : <>{what}{paperSection}</>}
 
-      {reading && <Reading reading={reading} />}
+      {reading && <Reading reading={reading} line={line} output={output} />}
     </DrawerShell>
   );
 }
@@ -246,11 +275,27 @@ function grouped(found: FoundQuote[]): { quote: string; section: string; labels:
 
 /** What the agent made of a paper: its verdict, the sentences it found (as written), what is missing, and the text to
  * send (the justification with its NPHIES message, the correction, or the question to the doctor). */
-function Reading({ reading }: { reading: PaperReading }) {
+function Reading({ reading, line, output }: { reading: PaperReading; line: TriageLine; output: "portal" | "fhir" }) {
   const t = useT();
   const { lang } = useLang();
+  const { token } = useAuth();
   const [out, setOut] = useState<"en" | "ar">(lang);
   const [copied, setCopied] = useState<string | null>(null);
+  const [pdfNotes, setPdfNotes] = useState<string[] | null>(null);
+  const [pdfError, setPdfError] = useState<unknown>(null);
+  const portalPdf = reading.stored && reading.sufficient && Boolean(reading.justification ?? reading.correction);
+
+  async function downloadPdf() {
+    if (!token) return;
+    setPdfError(null);
+    try {
+      const r = await downloadPortalPdf(token, line.claim_ref, line.item_seq);
+      saveBlob(r.blob, r.filename);
+      setPdfNotes(r.notes);
+    } catch (e) {
+      setPdfError(e);
+    }
+  }
   const ar = lang === "ar";
   const text = reading.correction ?? reading.justification ?? reading.cdi_query;
   const heading = reading.correction ? "tri.result.correction" : reading.justification ? "tri.result.justification" : "tri.result.cdi";
@@ -311,11 +356,20 @@ function Reading({ reading }: { reading: PaperReading }) {
             <button type="button" className="btn" onClick={() => copy("text", text[out])}>
               {copied === "text" ? t("tri.result.copied") : t("tri.result.copy")}
             </button>
+            {portalPdf && output === "portal" && (
+              <button type="button" className="btn btn-primary" onClick={() => void downloadPdf()} data-testid="tri-portal-pdf">
+                <Icon name="download" size={16} />{t("tri.result.portalPdf")}
+              </button>
+            )}
           </div>
+          {pdfNotes?.includes("arabic_original") && <p className="muted small">{t("tri.result.pdfArabic")}</p>}
+          {pdfNotes?.includes("trimmed") && <p className="muted small">{t("tri.result.pdfTrimmed")}</p>}
+          {pdfError != null && <ErrorBanner message={errorMessage(pdfError, t)} />}
         </>
       )}
       {message && (
-        <Disclosure title={t("tri.result.communication")} icon="data" testId="tri-message">
+        <Disclosure title={t(output === "fhir" ? "tri.result.communication" : "tri.result.communicationIt")} icon="data"
+          testId="tri-message" defaultOpen={output === "fhir"}>
           <pre className="fhir" dir="ltr">{message}</pre>
           <div className="row-actions">
             <button type="button" className="btn" onClick={() => copy("message", message)}>
@@ -324,8 +378,10 @@ function Reading({ reading }: { reading: PaperReading }) {
           </div>
           {reading.communication_notes.length > 0 && (
             <>
-              <p className="small"><strong>{t("tri.result.notes")}</strong></p>
-              <ul className="plain small">{reading.communication_notes.map((n, i) => <li key={i} dir="auto">{ar ? n.ar : n.en}</li>)}</ul>
+              <p className="muted small">{t("tri.result.integrationLine")}</p>
+              <Disclosure title={t("tri.result.integration")} icon="data" testId="tri-integration">
+                <ul className="plain small">{reading.communication_notes.map((n, i) => <li key={i} dir="auto">{ar ? n.ar : n.en}</li>)}</ul>
+              </Disclosure>
             </>
           )}
         </Disclosure>

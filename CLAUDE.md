@@ -8,6 +8,16 @@ The user (Khaled) writes in Egyptian Arabic; answer in Arabic unless asked other
 **The two-stage intake (2026-10-29, the owner's blueprint): [docs/recovery_two_stage.md](docs/recovery_two_stage.md)**:
 every denied line in ready / one paper / close / review with its NPHIES pathway; the one paper read (PDF/Word/text) ->
 the justification + a re-adjudication Communication, or a question to the doctor; where the blueprint was corrected.
+**Marketing (2026-11-03): [marketing/02_strategy.md](marketing/02_strategy.md)** (three segments, Recovery first, the free Denial X-ray then a launch price) and the LinkedIn campaign in `marketing/campaign/` (section 31).
+**Recovery backlog (2026-11-03): [docs/recovery_backlog.md](docs/recovery_backlog.md)**: the changes still to make to
+the recovery agent and its intake (the owner is testing and adding items); read it before touching recovery_agent/.
+**Recovery redesign (2026-11-03, under discussion): [docs/recovery_redesign.md](docs/recovery_redesign.md)** (real denial
+mix, the AI clinical reviewer for MN-1-1, on-demand scoped inputs, decisions to take) and the brief for the outside
+expert [docs/recovery_redesign_argon_prompt.md](docs/recovery_redesign_argon_prompt.md).
+**The change plan to build from (2026-11-03, for review): [docs/recovery_change_plan.md](docs/recovery_change_plan.md)**
+(seven rounds with the outside expert, C1-C57, owner decisions, sprints); **to approve first: the one-page
+[docs/recovery_decisions_sheet.md](docs/recovery_decisions_sheet.md)**. Fact: partial approvals are answered by a
+Communication per item; never cancel (WI) a claim with a paid item (the NPHIES guide; sheet.py is wrong today, C23).
 **Decisions record: [docs/decisions.md](docs/decisions.md)** (what was decided, when, why; open questions). The
 2026-10-27 service review and what came of it: [docs/service_review.md](docs/service_review.md); hosting in the Kingdom:
 [docs/hosting_ksa.md](docs/hosting_ksa.md) (estimate only, nothing provisioned).
@@ -433,23 +443,22 @@ lines, TriagePanel; +`/queue` the claims queue, RecoverPanel; +`/cases`),
 since 2026-11-02 each service takes its own file in its own intake (section 30); `/upload?type=` and other old paths
 redirect. Public pages: `/services/<slug>` introduces a service to a visitor (header menu, home cards and footer lead
 there when signed out; `products.serviceLink`), `/book` books the meeting + demo (settings from `/v1/site`,
-`useSiteSettings`). The logo's Latin "ia" flips to "AI" on load and hover. Marketing copy names NO country or region
-(no Saudi / Qatar / Gulf / CHI / NPHIES on the public site, user 2026-10-24; amounts in vignettes are "riyals");
-chips HL7 FHIR R4, ICD-10-AM, Excel/CSV (the user chose to show FHIR before the adapter exists; no "HL7 v2").
-**Home page since 2026-10-27 (PM + marketer review, docs/service_review.md):** two solutions, not five services
-(`products.OFFERS`: recover = recovery + insights, prevent = prior_auth + claims + documentation): the hero's picture is
-`site/components/Cycle.tsx` (the cycle in two halves, before sending / after the answer; the Orbit is gone), then
-#solutions ("recover" as the large dark feature with "start here", "prevent" smaller with its three services), #fit
-(a solution fitted to the organization: data, payers and contracts, way of working, identity; 25+ years; weeks not
-months), #start (free diagnosis session -> the Denial X-ray in 48 hours -> a Recover pilot), #trust, and a closing
-band. The way in everywhere is the free diagnosis session (`book.cta`, no person named; `/book`, its length from the
-booking service). WhatsApp (`RCM_SITE_WHATSAPP` via `/v1/site`): a corner button on every page + beside the calls to
+`useSiteSettings`). The logo's Latin "ia" flips to "AI" on load and hover. **Since 2026-11-03 the site names Saudi
+Arabia and NPHIES** (the user reversed the 2026-10-24 "no country" rule for the campaign); standards chips NPHIES ·
+HL7 FHIR R4, ICD-10-AM, SBS V3, Excel / CSV. **Home page since 2026-11-03 (the campaign, section 31):** Recovery
+first; since the same evening (the owner: "show the other services better") the hero carries the category line
+"An AI platform for the healthcare revenue cycle" above the promise and a moving tour of the five services drawn in
+HTML (`site/components/HeroTour.tsx`: Recovery first and longest, tabs to jump, pauses under the pointer / off screen,
+stands still with reduced motion; synthetic, says so) instead of a screenshot; sections hero, #problem, #how, #paper,
+#solutions (the whole platform: Recover with Recovery as the core card + Insights, Prevent with the three others; the
+header's first link "Services"), #who (three segments), #start, #trust, #faq, closing band; `Cycle.tsx` is gone. The way in everywhere is the free Denial X-ray (`book.cta` "احصل على
+أشعة الرفض مجانًا", `/book`, the session's length from the booking service). WhatsApp (`RCM_SITE_WHATSAPP` via `/v1/site`): a corner button on every page + beside the calls to
 action (`site/components/WhatsApp.tsx`). Page views: `site/visits.ts` beacon -> `rcm.booking.visits`. Share previews:
 `public/og-image.png` + Open Graph tags written by a Vite plugin (`vite.config.ts`, absolute with `VITE_SITE_URL`,
 which `make demo-deploy` passes). Service pages: the solution they belong to (a pill + crumb), hero, bento grid of 4
 features (`svc.<id>.f1-4`), without/with Teriaq (`svc.<id>.b1-3`), the diagnosis session + WhatsApp, other services
 in the solutions' order. `useReveal` also watches sections added later (MutationObserver). The header links to
-#solutions, #start and #trust; the phone menu lists the services under the two solutions. Owner console (2026-10-27, docs/admin.md): `/owner` (hospitals), `/owner/hospitals/:id`
+#how, #who, #start and #faq. Owner console (2026-10-27, docs/admin.md): `/owner` (hospitals), `/owner/hospitals/:id`
 (subscription | branches | admins | model | support | activity), `/owner/demos`, `/owner/activity`; the old
 `/admin/tenants` and `/admin/demos` redirect there. Admin: `/admin`, `/admin/security` (branches, network, support
 access), `/admin/activity`, `/admin/users` (accounts with email + services + branches, two-step state, invitations, API keys),
@@ -895,6 +904,10 @@ sentences about intent and edge cases. Tests: pytest, synthetic data from `tests
   --write [--report docs/reports/intake_evaluation.md]`; written by the nightly demo reset; `GET /v1/recovery/bench[?run=
   true]`, `/bench/papers/{key}` (synthetic tenant only, 409 `not_synthetic`); web BenchPanel + the drawer's sample papers
   (i18n `bench.*`); CI runs it whole (test_bench.py). 29/29, 22/22. Also in `./rcm.db` tenant sandbox (2026-10-29).
+  `--export data/samples/recovery` (2026-11-03) writes the same cases as the files a hospital uploads (1_claims.csv,
+  2_approvals.csv, 3_coverage.csv), the papers named `<claim>_<key>` (+ the note on file as a paper: no screen puts
+  one on file) and an Arabic README with the expected sort per line, for trying the intake in a real tenant (the
+  sandbox refuses uploads); dated from today, so regenerate after the 15-day window; test_bench uploads them.
 - Gate details since the bench: `NOT_NEGATION` ("without contrast"), `LOOK_BACK` 2 sentences, labels "Requested for:" are
   not a need, `unsupported` knows the code's official meaning; `extract._reflow` joins PDF lines wrapped mid-sentence.
 
@@ -972,3 +985,68 @@ mapping was already there. Recent updates and invariants for Claude to keep in m
   indexes present, WAL on, the public links 200, the refresh cookie Secure + HttpOnly, HSTS over https). The SSH rule
   of `teriaq-dev-ssh` now allows the owner's address of that day (it changes with the home connection).
 
+
+## 31. Marketing: the campaign and the specialised home page (2026-11-03; marketing/)
+
+- **Decisions (the user, 2026-11-03; docs/decisions.md):** three segments only: private hospitals and medical
+  complexes, revenue-cycle (RCM) operating companies, small clinics / polyclinics (not TPAs: they work for the
+  payers). Name Saudi Arabia and NPHIES. Recovery first, the other services stay but smaller. Offer: the free Denial
+  X-ray, then a subscription at a launch price for the first 3 months (no price in posts). **2026-11-03 later:** the first
+  contract is preceded by a validation month on the customer's own data (DPA first, no integration, deleted if they do
+  not subscribe); the home page's #start has 4 steps (`home.start.3` = that month) and FAQ 3-5 say it. Real data only
+  with that first customer (Kingdom hosting before it).
+- **Documents:** `marketing/01_research.md` (problem, market, competitors, with sources), `marketing/02_strategy.md`
+  (the promise, the three segments, the offer, what we cannot say, funnel and targets, the 12-post calendar, the home
+  page changes), `marketing/campaign/README.md` (calendar, how to post, before the first post, the X-ray steps,
+  regeneration), `marketing/campaign/00_outreach.md` (LinkedIn messages per segment, AR + EN, objection replies).
+- **Assets are generated, never hand-made** (`marketing/_build/`, needs the dev API on :8010 and the platform on
+  :5174 against the sandbox): `posts.py` is the single source of the 12 posts' text, comments, slides and video
+  captions; `render.py` writes `campaign/pXX-*/post.md` + `image.png` or `slide-XX.png` + `carousel.pdf` (Chrome
+  printToPDF) + the videos' title/end cards; `capture.py` shoots the platform (for the posts; the site's
+  hero is drawn in code since 2026-11-03) and a synthetic X-ray; `record.py` records P04 / P07 / P11 (Chrome
+  screencast at 1160 px, real CDP clicks, a drawn pointer, captions in the page, ffmpeg from `imageio-ffmpeg`;
+  frames keep their exact durations or the timeline stretches past the end card). `cdp.Browser` reads the socket in a
+  background task so events (screencast frames, the file chooser) are answered while a script waits.
+- **Rules every asset follows:** synthetic data only (sandbox; bench lines SAMPLE-07 / -09 / -14); the regulatory
+  answer window is **15 days** (art. 90-13), 30 days is the filing window; never claim in-Kingdom hosting, CHI or
+  NPHIES certification, white label, customer results or the SGH data. **The Denial X-ray (`ml/denial_xray.py`) is
+  an aggregate report from an Excel / CSV in the answers layout** (the Insights template, no patient fields): how much,
+  why, where it starts, each payer's codes with the usual way back. It has NO line list and NO "recoverable before the
+  deadline"; those come from the platform's triage after subscribing. Copy was corrected to say so (site, P02, P05,
+  P10, strategy).
+- **Links:** `posts.SITE` = the demo server today (`/book?utm_source=linkedin-pXX`, DMs `linkedin-dm`); change it
+  when the domain exists and run `render.py`. Visits per source: `python -m rcm.booking.visits` on the demo server.
+- **Deployed 2026-11-03 08:00 UTC to the demo server** (`make demo-deploy`, from the uncommitted working tree; databases
+  copied first to `~/teriaq-backups`; checked after: the new home page and its Open Graph text on the public link, the
+  hero shots 200, healthz/readyz 200, no restart or OOM). The demo's `/app/` carries the restrained design (f0f2503);
+  the dev server (subscribers' platform) got it at 08:07 UTC (`make server-deploy`, web only: no backend change since
+  8fd0825; database copied first; same checks). Not committed yet: the home page and `marketing/`.
+- Seen while recording: in the justification text an Arabic sentence wraps a Latin file name at its hyphen
+  ("operative-" / "report.pdf"); harmless, but the name could be isolated like `router.iso` does for service names.
+
+## 32. Denial Recovery redesign, sprint 1 (2026-11-03; docs/recovery_change_plan.md "Build log")
+
+- **Never cancel a claim with a paid item** (`CaseView.paid_items`, `Investigator._no_cancel`, the verifier's hard block,
+  `sheet.py` "Do not cancel"): the NPHIES guide answers a partial approval by a Communication per item; a cancel reverses
+  paid items (IG cancel use case). Corrections are the action `correct` (types.py), made by the Investigator (NPHIES error
+  codes: fix and resend; AD-1-1..4, SE-1-7, CV-1-3: the coder); the triage only reads the finding (one rule source).
+- **Queues:** triage rows carry `queue` (specialist | physician), `view` (`triage.view_of`: ready / document / writeoff /
+  patient / review / done), `expected` / `chance` / `basis` / `score` (`priority.py`; basis agent | prior | measured |
+  closed), `small`, `partly_paid`, `state`. CV-1-8 -> patient accounts; an emergency visit's CV/MN close -> review.
+  `recovery_line_states`, `POST /v1/recovery/lines/{writeoff|patient|reopen}`, `POST /v1/recovery/batch/{prepare|approve}`
+  (approver routes), `GET/PUT /v1/me/payers`, settings small_sar / output / attachment_mb.
+- **Any sheet:** `rcm/claims/mapping.py` + `POST /v1/claims/upload/preview` + saved layouts (`upload_profiles`);
+  `Claim.identifiers` (encrypted MRN / visit), `ClaimItem.details`. Alembic 0026.
+- **Portal PDF:** `pdfout.py`, `GET .../items/{seq}/paper.pdf`; papers' own files under `<data_dir>/papers/` (the
+  TriageService gets `data_dir` from the app: never `get_settings()` in tests).
+- Test set (`bench.CASES`) 37 cases (38 claims with SAMPLE-24B, 41 lines, 26 papers); `--export` writes the upload
+  folder. Lesson: two test files may not share a basename (tests/unit/claims/test_column_mapper.py, not test_mapping.py).
+- **Sprint 2 (same day):** approval finder (`find_approvals(line=)`: issued up to 2 days after the service, offered,
+  confirmed by a person, `approval_links`); `needs.py` = at most three request packets (approvals desk fill sheet,
+  the denied codes' prices typed on screen into `PRICES-<payer>`, the records pull list by MRN; web `NeedsStrip`);
+  playbooks BE-1-2 / CV-3-2 / CV-4-8 / CV-1-5 / CV-1-1 (gate criterion `change`); MN floor 100 SAR (`mn_floor`; hard
+  world 96.5% -> 95.9%, the intended trade-off); `outcomes.py` (payer answers in bulk = upload kind `responses`, money
+  states never mixed, learned chances = Wilson lower bound from 10 answers); `settlement.xlsx` per payer;
+  `backtest.py` (+ `POST /v1/recovery/backtest`, `ml/backtest.py`: a closed month in an in-memory database, what was
+  actionable, never "would have recovered"); `WorldConfig.profile="post_billing"` (`--post-billing`, uncalibrated).
+  Deferred: C20 tables of benefits, the eligibility card, the settlement PDF / `joint_committee` / finance role.

@@ -12,7 +12,7 @@ from rcm.world.contracts import CONTRACT_PREFIX
 from rcm.world.mechanisms import MECHANISMS, SENDING_ROUTES
 from rcm.world.official import PA_CATEGORIES, official_sections, pa_categories, pa_category
 from rcm.world.report import build_report, render_markdown
-from rcm.world.synthetic import answer_key, generate_world
+from rcm.world.synthetic import WorldConfig, answer_key, generate_world
 
 
 def _dump(cases):
@@ -168,3 +168,13 @@ def test_official_sections_cover_the_reason_codes_and_rules():
     assert {"90-6", "90-7", "90-13", "90-15", "98", "103"} <= set(executive)
     assert all(s["origin"] == "official" and s["url"].startswith("https://www.chi.gov.sa/") for s in executive.values())
     assert "15 يوم" in executive["90-13"]["text_ar"] and "24 ساعة" in executive["103"]["text_ar"]
+
+
+def test_the_post_billing_mix_weighs_billing_defects_more_and_necessity_less_and_names_itself():
+    from rcm.world.synthetic import DEFAULT_RATES, post_billing
+
+    config = post_billing(seed=3, claims=100)
+    assert config.profile == "post_billing" and config.mn_scale < 1
+    assert config.rates["pa_unlinked"] > DEFAULT_RATES["pa_unlinked"]
+    assert config.rates["true_duplicate"] == DEFAULT_RATES["true_duplicate"]
+    assert config.world_id("abcdef123").endswith("-post") and not WorldConfig().world_id("abcdef123").endswith("-post")

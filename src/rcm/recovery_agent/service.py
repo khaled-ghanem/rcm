@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from rcm.admin import branches
 from rcm.db.models import AuditLog
-from rcm.db.world_models import Claim, ClaimDecision, ClaimItem, RecoveryPackage
+from rcm.db.world_models import Claim, ClaimDecision, ClaimItem, RecoveryLineState, RecoveryPackage
 from rcm.jsonutil import json_safe
 from rcm.localize.glossary import arabic_name
 from rcm.logging import get_logger
@@ -111,6 +111,67 @@ class RecoveryService:
             db.add(AuditLog(tenant_id=tenant, user_id=user, action="recovery_prepared", object_type="claim", object_id=claim_ref))
             db.commit()
             return self._row(row)
+
+    # ---- many lines at once (the queues' batches, docs/recovery_change_plan.md C5 / C15 / C16) ---------------------
+    def decide_lines(self, tenant: str, lines: list[dict], state: str | None, user: str) -> dict:
+        """Record what people decided about lines the triage put in the write-off basket (`written_off`) or in
+        patient accounts (`patient_collection`), or undo it (`state` None). `lines` are triage rows the caller already
+        checked are in reach and in the right view; the agent's words at the time are kept as the reason."""
+        done = 0
+        with self.sessions() as db:
+            existing = {(r.claim_ref, r.item_seq): r for r in db.scalars(
+                select(RecoveryLineState).where(RecoveryLineState.tenant_id == tenant))}
+            for line in lines:
+                key = (line["claim_ref"], line["item_seq"])
+                row = existing.get(key)
+                if state is None:
+                    if row is not None:
+                        db.delete(row)
+                        done += 1
+                    continue
+                if row is not None:
+                    continue
+                db.add(RecoveryLineState(tenant_id=tenant, claim_ref=key[0], item_seq=key[1], state=state,
+                                         reason=(line.get("summary_en") or "")[:2000], owner=line.get("owner"),
+                                         amount=float(line.get("at_stake") or 0.0), created_by=user))
+                done += 1
+            db.add(AuditLog(tenant_id=tenant, user_id=user, action=f"recovery_lines_{state or 'reopened'}",
+                            object_type="recovery_lines", object_id=str(done),
+                            detail={"lines": done, "at_stake": round(sum(float(x.get("at_stake") or 0) for x in lines), 2)}))
+            db.commit()
+        return {"done": done, "skipped": len(lines) - done}
+
+    def prepare_many(self, tenant: str, claim_refs: list[str], user: str) -> dict:
+        """A draft package for each claim that has none waiting for review (a batch of small lines or corrections)."""
+        made = skipped = 0
+        with self.sessions() as db:
+            pending = set(db.scalars(select(RecoveryPackage.claim_ref).where(
+                RecoveryPackage.tenant_id == tenant, RecoveryPackage.claim_ref.in_(claim_refs),
+                RecoveryPackage.status.in_((STATUS_DRAFT, STATUS_APPROVED, STATUS_SENT)))))
+        for ref in dict.fromkeys(claim_refs):
+            if ref in pending:
+                skipped += 1
+                continue
+            self.prepare(tenant, ref, user)
+            made += 1
+        return {"prepared": made, "skipped": skipped}
+
+    def approve_many(self, tenant: str, claim_refs: list[str], user: str, four_eyes: bool = False) -> dict:
+        """Approve the latest draft of each claim. With four eyes on, the drafts this person prepared are skipped (a
+        second person approves them); nothing is edited, so the verified letters go as the agent wrote them."""
+        approved = skipped = 0
+        with self.sessions() as db:
+            drafts = db.scalars(select(RecoveryPackage).where(
+                RecoveryPackage.tenant_id == tenant, RecoveryPackage.claim_ref.in_(claim_refs),
+                RecoveryPackage.status == STATUS_DRAFT)).all()
+            ids = [(p.id, p.created_by) for p in drafts]
+        for package_id, creator in ids:
+            if four_eyes and creator == user:
+                skipped += 1
+                continue
+            self.review(tenant, package_id, "approve", user, note="approved in a batch", four_eyes=four_eyes)
+            approved += 1
+        return {"approved": approved, "skipped": skipped + max(0, len(set(claim_refs)) - len(ids))}
 
     def refine(self, tenant: str, claim_ref: str, package_id: int, user: str) -> bool:
         """The model-assisted agent's package in place of the rule-made draft, if that draft is still untouched (not

@@ -12,7 +12,9 @@ Columns (case and spaces do not matter):
 
 * claims: claim_ref, payer, service_date, service_code, quantity, and unit_price or amount (required); member_id,
   encounter_type (outpatient | emergency | inpatient), department, submitted_on, pa_refs (separated by ;), diagnoses (;),
-  item_seq, service_name, service_category, invoice_no, sbs_code (the SBS code sent to NPHIES); and, for answered claims,
+  item_seq, service_name, service_category, invoice_no, sbs_code (the SBS code sent to NPHIES), mrn and visit_ref
+  (the hospital's own numbers, kept encrypted), days_supply, tooth, surface, admission_date, discharge_date; and, for
+  answered claims,
   outcome (approved | partial | denied),
   approved_amount, approved_qty, reason_codes (;), remark, decided_on.
 * approvals: pa_ref, member_id, payer, service_code, approved_qty, decided_on, valid_until (required); requested_qty, status.
@@ -54,6 +56,7 @@ OUTCOMES = ("approved", "partial", "denied")
 CLAIM_REQUIRED = ("claim_ref", "payer", "service_date", "service_code", "quantity")
 APPROVAL_REQUIRED = ("pa_ref", "member_id", "payer", "service_code", "approved_qty", "decided_on", "valid_until")
 COVERAGE_REQUIRED = ("member_id", "payer", "policy_start", "policy_end")
+ITEM_DETAILS = ("days_supply", "tooth", "surface", "admission_date", "discharge_date")  # kept per item when given
 
 
 def member_key(member_id: str, tenant_id: str, secret: str) -> str:
@@ -74,7 +77,9 @@ def _guard(db: Session, tenant_id: str) -> None:
         raise KbError("set RCM_DATA_KEY before loading claims: diagnoses and documents are stored encrypted")
 
 
-def read_table(content: bytes, filename: str) -> pd.DataFrame:
+def read_table(content: bytes, filename: str, keep_headers: bool = False) -> pd.DataFrame:
+    """The sheet as text cells. Headers become our snake_case unless `keep_headers` (the column mapper shows the
+    hospital's own headers)."""
     name = (filename or "").lower()
     try:
         if name.endswith(".xlsx"):
@@ -90,7 +95,10 @@ def read_table(content: bytes, filename: str) -> pd.DataFrame:
         raise
     except Exception as exc:
         raise KbError("the file could not be read as a table") from exc
-    frame.columns = [re.sub(r"\s+", "_", str(c).strip().lower()) for c in frame.columns]
+    if not keep_headers:
+        frame.columns = [re.sub(r"\s+", "_", str(c).strip().lower()) for c in frame.columns]
+    elif len(set(map(str, frame.columns))) != len(frame.columns):
+        raise KbError("two columns have the same header")
     if len(frame) > MAX_ROWS:
         raise KbError(f"at most {MAX_ROWS} rows per upload")
     return frame.astype(object).where(frame.notna(), None)  # pandas 3 string columns keep NaN unless object
@@ -174,7 +182,9 @@ def ingest_claims(sessions: sessionmaker[Session], tenant_id: str, user: str, fr
         encounter = str(r.get("encounter_type") or "outpatient").strip().lower()
         if encounter not in ENCOUNTERS:
             raise KbError(f"row {n}: encounter_type must be one of {', '.join(ENCOUNTERS)}")
+        ids = {k: str(r[f]).strip() for k, f in (("mrn", "mrn"), ("visit", "visit_ref")) if r.get(f)}
         head = claims.setdefault(ref, {
+            "identifiers": ids or None,
             "payer": _payer(r.get("payer"), n), "member_key": member_key(r.get("member_id") or f"claim:{ref}", tenant_id, secret),
             "encounter_type": encounter, "department": r.get("department"), "service_date": _day(r.get("service_date"), n, "service_date"),
             "submitted_on": _day(r.get("submitted_on"), n, "submitted_on", required=False),
@@ -192,12 +202,14 @@ def ingest_claims(sessions: sessionmaker[Session], tenant_id: str, user: str, fr
                         "approved_qty": _number(r.get("approved_qty"), n, "approved_qty", required=False),
                         "reason_codes": _list(r.get("reason_codes")), "remark": r.get("remark"),
                         "decided_on": _day(r.get("decided_on"), n, "decided_on")}
+        details = {k: r[k] for k in ITEM_DETAILS if r.get(k) not in (None, "")}
         sbs_raw = str(r.get("sbs_code") or "").strip()
         head["items"].append({"seq": seq, "service_code": _text(r["service_code"], n, "service_code"),
                               "sbs_code": (hyphenate(sbs_raw) or sbs_raw[:16]) if sbs_raw else None,
                               "service_name": r.get("service_name"), "service_category": r.get("service_category"),
                               "quantity": qty, "unit_price": unit, "amount": amount,
-                              "invoice_no": str(r.get("invoice_no") or f"{ref}-{seq}"), "decision": decision})
+                              "invoice_no": str(r.get("invoice_no") or f"{ref}-{seq}"), "decision": decision,
+                              "details": details or None})
     with sessions() as db:
         _guard(db, tenant_id)
         existing = set(db.scalars(select(Claim.claim_ref).where(Claim.tenant_id == tenant_id, Claim.claim_ref.in_(list(claims)))))
@@ -217,14 +229,15 @@ def ingest_claims(sessions: sessionmaker[Session], tenant_id: str, user: str, fr
             row = Claim(tenant_id=tenant_id, claim_ref=ref, member_key=head["member_key"], payer=head["payer"],
                         encounter_type=head["encounter_type"], department=head["department"], service_date=head["service_date"],
                         submitted_on=head["submitted_on"] or head["service_date"], diagnoses=head["diagnoses"],
-                        pa_refs=head["pa_refs"], attachments=[], origin=ORIGIN_UPLOADED, site_id=site_id)
+                        pa_refs=head["pa_refs"], attachments=[], origin=ORIGIN_UPLOADED, site_id=site_id,
+                        identifiers=head["identifiers"])
             db.add(row)
             db.flush()
             for item in head["items"]:
                 db.add(ClaimItem(claim_id=row.id, seq=item["seq"], service_code=item["service_code"], sbs_code=item["sbs_code"],
                                  service_name=item["service_name"], service_category=item["service_category"],
                                  quantity=item["quantity"], unit_price=item["unit_price"], amount=item["amount"],
-                                 invoice_no=item["invoice_no"]))
+                                 invoice_no=item["invoice_no"], details=item["details"]))
                 if item["decision"]:
                     d = item["decision"]
                     db.add(ClaimDecision(claim_id=row.id, round=1, item_seq=item["seq"], outcome=d["outcome"],

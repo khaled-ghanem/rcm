@@ -1,4 +1,5 @@
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -135,4 +136,40 @@ def test_nphies_answers_and_information_requests_land_on_the_claims_on_file(app_
     unknown = nphies(raw("claim-response.json").replace(b"req_3085", b"req_unknown")).json()
     assert unknown["claims_not_on_file"] == 1 and unknown["examples_not_on_file"] == ["req_unknown"]
     bad = nphies(b"not json")
+    assert bad.status_code == 422 and bad.json()["error"]["code"] == "invalid_upload"
+
+
+WASEEL = ("Claim Numbr,Insurer,Patient Name,File No,DOS,Service Code,Description,Qty,Gross Amount,Net Paid,Status,"
+          "Rejection Reason\n"
+          "W-1,BUPA,X Y,40912,03/04/2025,RAD1,MRI KNEE,1,1800,0,Rejected,MN-1-1 not justified\n")
+
+
+def test_any_sheet_loads_through_the_column_mapper_and_its_layout_is_remembered(client, token):
+    operator = token("operator", "h-map")
+    files = {"file": ("waseel.csv", WASEEL.encode(), "text/csv")}
+    needed = client.post("/v1/claims/upload", params={"kind": "claims"}, headers=operator, files=files)
+    assert needed.status_code == 422 and needed.json()["error"]["code"] == "mapping_needed"
+    proposal = needed.json()["error"]["details"][0]
+    assert proposal["guessed"] == ["claim_ref"] and proposal["date_order"] == "ambiguous"
+
+    preview = client.post("/v1/claims/upload/preview", params={"kind": "claims"}, headers=operator, files=files).json()
+    assert preview["dropped"] == ["Patient Name"] and preview["rows"] == 1 and preview["sample"][0]["mrn"] == "40•••"
+    assert "X Y" not in str(preview)
+    assert client.post("/v1/claims/upload/preview", params={"kind": "claims"}, headers=token("viewer", "h-map"),
+                       files=files).status_code == 403
+
+    fields = {**preview["mapping"]}
+    done = client.post("/v1/claims/upload", params={"kind": "claims"}, headers=operator, files=files,
+                       data={"fields": json.dumps(fields), "date_order": "MDY", "profile_name": "Waseel rejections"})
+    assert done.status_code == 201, done.text
+    assert done.json()["claims"] == 1 and done.json()["mapped"]["date_order"] == "MDY"
+    claim = client.get("/v1/claims/W-1", headers=operator).json()
+    assert claim["service_date"] == "2025-03-04" and claim["items"][0]["decisions"][0]["reason_codes"] == ["MN-1-1"]
+
+    again = client.post("/v1/claims/upload/preview", params={"kind": "claims"}, headers=operator, files=files).json()
+    assert again["profile"] == "Waseel rejections" and again["ready"] is True
+    reload = client.post("/v1/claims/upload", params={"kind": "claims", "replace": "true"}, headers=operator, files=files)
+    assert reload.status_code == 201 and reload.json()["replaced"] == 1  # the saved layout, no question
+    bad = client.post("/v1/claims/upload", params={"kind": "claims"}, headers=operator, files=files,
+                      data={"fields": "not json"})
     assert bad.status_code == 422 and bad.json()["error"]["code"] == "invalid_upload"

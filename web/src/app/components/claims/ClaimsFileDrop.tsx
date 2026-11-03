@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { uploadClaimsFile, type UploadKind } from "../../../shared/api/claims";
+import { previewClaimsFile, uploadClaimsFile, type ColumnChoice, type MappingPreview, type UploadKind } from "../../../shared/api/claims";
 import { errorMessage, LocalError } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
 import { ErrorBanner, Spinner } from "../../../shared/components/Common";
 import { Dropzone } from "../Dropzone";
+import { ColumnMapper } from "./ColumnMapper";
 import { useT, type MsgKey } from "../../../shared/i18n";
 
 const FHIR = /\.(json|ndjson)$/i;
@@ -30,6 +31,24 @@ export function ClaimsFileDrop({ table, fhir = false, onLoaded, title, hint, rep
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
+  // a sheet in another layout: the mapper's proposal waits for the person (the file is kept here, never stored)
+  const [asking, setAsking] = useState<{ file: File; preview: MappingPreview } | null>(null);
+
+  async function send(kind: UploadKind, file: File, choice?: ColumnChoice) {
+    if (!token) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await uploadClaimsFile(token, kind, file, replace && kind === "claims", choice);
+      setDone(t(`data.done.${kind}` as MsgKey, result as Record<string, number>));
+      setAsking(null);
+      onLoaded?.(kind, result);
+    } catch (e) {
+      setError(e);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function load(file: File | undefined) {
     if (!token || !file) return;
@@ -38,18 +57,23 @@ export function ClaimsFileDrop({ table, fhir = false, onLoaded, title, hint, rep
       setError(new LocalError(fhir ? "intake.badType" : "upload.badType"));
       return;
     }
+    setDone(null);
+    setAsking(null);
+    if (kind === "nphies") return send(kind, file);
     setBusy(true);
     setError(null);
-    setDone(null);
+    let preview: MappingPreview;
     try {
-      const result = await uploadClaimsFile(token, kind, file, replace && kind === "claims");
-      setDone(t(`data.done.${kind}` as MsgKey, result as Record<string, number>));
-      onLoaded?.(kind, result);
+      preview = await previewClaimsFile(token, kind, file);
     } catch (e) {
       setError(e);
-    } finally {
       setBusy(false);
+      return;
     }
+    setBusy(false);
+    // our template or a layout confirmed before: no question (and an answer without the mapper's fields too)
+    if (preview.ready || !Array.isArray(preview.fields)) return send(kind, file);
+    setAsking({ file, preview });
   }
 
   return (
@@ -61,6 +85,10 @@ export function ClaimsFileDrop({ table, fhir = false, onLoaded, title, hint, rep
       )}
       {busy && <Spinner label={t("data.loading")} />}
       <ErrorBanner message={error == null ? null : errorMessage(error, t)} />
+      {asking && (
+        <ColumnMapper preview={asking.preview} fileName={asking.file.name} busy={busy}
+          onConfirm={(choice) => void send(asking.preview.kind, asking.file, choice)} onCancel={() => setAsking(null)} />
+      )}
       {done && <p className="banner banner-info" role="status" data-testid="drop-done">{done}</p>}
     </div>
   );

@@ -45,7 +45,7 @@ export interface MyService extends SubscriptionState {
 export interface MySubscription {
   services: MyService[];
   sites: { id: number; name: string; active: boolean }[];
-  recovery: { four_eyes: boolean };
+  recovery: { four_eyes: boolean; small_sar: number; output: "portal" | "fhir"; attachment_mb: number; mn_floor: number };
   kind: OrgKind;
 }
 
@@ -63,3 +63,7 @@ export const chooseSites = (token: string, service: ServiceId, siteIds: number[]
   json<MySubscription>(`/v1/admin/subscription/${service}/sites`, put({ site_ids: siteIds }), token);
 export const setFourEyes = (token: string, fourEyes: boolean) =>
   json<{ four_eyes: boolean }>("/v1/admin/settings/recovery", put({ four_eyes: fourEyes }), token);
+/** Denial Recovery's settings: the small-line threshold, the output (portal: copy and one PDF; fhir: the NPHIES
+ * messages for an integration team) and the largest attachment the payer's portal takes. Only the fields sent change. */
+export const setRecoverySettings = (token: string, body: { small_sar?: number; output?: "portal" | "fhir"; attachment_mb?: number; mn_floor?: number }) =>
+  json<MySubscription["recovery"]>("/v1/admin/settings/recovery", put(body), token);

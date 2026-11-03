@@ -24,6 +24,7 @@ from rcm.api.owner_routes import Kind, require_owner
 from rcm.api.security import ApiError, User, require_manager, require_role
 from rcm.db.models import AuditLog, Site, Subscription, Tenant, UserAccount
 from rcm.jsonutil import json_safe
+from rcm.recovery_agent.triage import recovery_settings
 from rcm.subscriptions import pricing, roles
 from rcm.subscriptions.access import clear_cache, tenant_access
 
@@ -52,8 +53,15 @@ class SitesIn(BaseModel):
 
 
 class RecoverySettingsIn(BaseModel):
+    """Only the fields sent change: four eyes, the small-line threshold (SAR) and the output mode (copy-paste and a
+    merged PDF for a portal, or the NPHIES messages for an integration team)."""
+
     model_config = ConfigDict(extra="forbid")
-    four_eyes: bool
+    four_eyes: bool | None = None
+    small_sar: float | None = Field(default=None, ge=0, le=100_000)
+    output: Literal["portal", "fhir"] | None = None
+    attachment_mb: float | None = Field(default=None, ge=0.5, le=50)  # the largest file the payer's portal takes
+    mn_floor: float | None = Field(default=None, ge=0, le=100_000)  # under it a necessity line never goes to a doctor
 
 
 def four_eyes_on(db, tenant_id: str) -> bool:
@@ -79,7 +87,7 @@ def subscription_view(db, tenant_id: str) -> dict:
             "monthly_price": row.monthly_price if row else None, "billing": row.billing if row else None}))
     tenant = db.get(Tenant, tenant_id)
     return {"services": services, "sites": [{"id": s.id, "name": s.name, "active": s.active} for s in sites],
-            "recovery": {"four_eyes": four_eyes_on(db, tenant_id)},
+            "recovery": recovery_settings(db, tenant_id),
             "kind": tenant.kind if tenant is not None else "hospital"}
 
 
@@ -160,15 +168,17 @@ def register_plan_routes(app: FastAPI) -> None:
             return subscription_view(db, user.tenant_id)
 
     @app.put("/v1/admin/settings/recovery")
-    def recovery_settings(body: RecoverySettingsIn, request: Request, user: User = Depends(require_role("admin"))):
+    def put_recovery_settings(body: RecoverySettingsIn, request: Request, user: User = Depends(require_role("admin"))):
         with request.app.state.sessions() as db:
             tenant = db.get(Tenant, user.tenant_id)
             if tenant is None:
                 raise ApiError(404, "not_found", "Organization not found")
             config = dict(tenant.config_json or {})
-            config["recovery"] = {**(config.get("recovery") or {}), "four_eyes": body.four_eyes}
+            changed = body.model_dump(exclude_none=True)
+            config["recovery"] = {**(config.get("recovery") or {}), **changed}
             tenant.config_json = config
-            db.add(AuditLog(tenant_id=user.tenant_id, user_id=user.user_id, action="four_eyes",
-                            object_type="tenant", object_id=user.tenant_id, detail={"four_eyes": body.four_eyes}))
+            db.add(AuditLog(tenant_id=user.tenant_id, user_id=user.user_id,
+                            action="four_eyes" if set(changed) == {"four_eyes"} else "recovery_settings",
+                            object_type="tenant", object_id=user.tenant_id, detail=changed))
             db.commit()
-            return {"four_eyes": body.four_eyes}
+            return recovery_settings(db, user.tenant_id)

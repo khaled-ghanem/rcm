@@ -23,6 +23,8 @@ LEVELS: dict[str, tuple[str, ...]] = {
 # (method, path) -> the service whose top role it needs
 TOP_ROUTES: list[tuple[str, re.Pattern[str], str]] = [
     ("POST", re.compile(r"^/v1/recovery/packages/\d+/(approve|reject|sent)$"), "recovery"),
+    ("POST", re.compile(r"^/v1/recovery/lines/(writeoff|patient|reopen)$"), "recovery"),  # the manager's decisions
+    ("POST", re.compile(r"^/v1/recovery/batch/approve$"), "recovery"),
     ("POST", re.compile(r"^/v1/dictation/encounters/[^/]+/approve-and-predict$"), "documentation"),
 ]
 # ready-made maps the admin starts from (each one can then be changed service by service)

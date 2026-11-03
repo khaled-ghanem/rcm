@@ -14,13 +14,15 @@ import re
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from rcm.admin import branches
+from rcm.db.models import Tenant
 from rcm.db.world_models import (
+    ApprovalLink,
     Claim,
     ClaimDecision,
     ClaimDocument,
@@ -39,6 +41,7 @@ from rcm.world.kb import plain_arabic
 from rcm.world.official import RESPONSE_DAYS
 
 WORD = re.compile(r"[A-Za-z؀-ۿ0-9]{3,}")
+NEAR_DAYS = 2  # an approval issued this many days after the service may still be that visit's (a person confirms it)
 
 
 @dataclass
@@ -106,6 +109,13 @@ class CaseView:
     def decided_on(self) -> date:
         return max(d["decided_on"] for i in self.items for d in i.decisions)
 
+    @property
+    def paid_items(self) -> list[int]:
+        """Items the payer paid something on in its latest answer. Such a claim is never cancelled: NPHIES reverses the
+        adjudication of a cancelled claim, paid items included (IG cancel use case); the unpaid items are answered by a
+        Communication per item (NPHIES re-submission guide, partial approval)."""
+        return [i.seq for i in self.items if i.decisions and i.paid > 0]
+
 
 class Toolbox:
     def __init__(self, sessions: sessionmaker[Session], tenant_id: str) -> None:
@@ -151,21 +161,51 @@ class Toolbox:
         return view
 
     # ---- approvals -----------------------------------------------------------------------------------------------
-    def find_approvals(self, member_key: str, payer: str, service_code: str, on: date) -> list[Evidence]:
-        """Approvals of this member and service, newest first, each saying whether it covers the date."""
+    def find_approvals(self, member_key: str, payer: str, service_code: str, on: date,
+                       line: tuple[str, int] | None = None) -> list[Evidence]:
+        """Approvals of this member and service, newest first, each saying whether it covers the date. `near_date`:
+        issued within NEAR_DAYS after the service (an emergency visit approved after midnight, an admission approved
+        the next morning): a candidate a person confirms for the line (`line` = claim and item), never linked by the
+        agent alone; once confirmed it counts as valid on the date (`confirmed`)."""
         with self.sessions() as db:
             rows = db.scalars(select(PriorAuthorization).where(
                 PriorAuthorization.tenant_id == self.tenant, PriorAuthorization.member_key == member_key,
                 PriorAuthorization.payer == payer, PriorAuthorization.service_code == service_code)
                 .order_by(PriorAuthorization.decided_on.desc())).all()
-            out = [Evidence(ev.pa_id(r.pa_ref, r.service_code), "approval",
-                            f"Approval {r.pa_ref} for {r.service_code}: {r.approved_qty:g} of {r.requested_qty:g} approved on "
-                            f"{r.decided_on}, valid until {r.valid_until}.",
-                            {"pa_ref": r.pa_ref, "service_code": r.service_code, "status": r.status, "approved_qty": r.approved_qty,
-                             "requested_qty": r.requested_qty, "decided_on": r.decided_on, "valid_until": r.valid_until,
-                             "valid_on_date": r.decided_on <= on <= r.valid_until, "before_date": r.decided_on <= on})
-                   for r in rows]
+            confirmed = set() if line is None else set(db.scalars(select(ApprovalLink.pa_ref).where(
+                ApprovalLink.tenant_id == self.tenant, ApprovalLink.claim_ref == line[0], ApprovalLink.item_seq == line[1])))
+            out = []
+            for r in rows:
+                near = on < r.decided_on <= on + timedelta(days=NEAR_DAYS) and r.valid_until >= r.decided_on
+                linked = r.pa_ref in confirmed and near
+                out.append(Evidence(
+                    ev.pa_id(r.pa_ref, r.service_code), "approval",
+                    f"Approval {r.pa_ref} for {r.service_code}: {r.approved_qty:g} of {r.requested_qty:g} approved on "
+                    f"{r.decided_on}, valid until {r.valid_until}"
+                    + (", confirmed by the hospital as this visit's approval." if linked else "."),
+                    {"pa_ref": r.pa_ref, "service_code": r.service_code, "status": r.status, "approved_qty": r.approved_qty,
+                     "requested_qty": r.requested_qty, "decided_on": r.decided_on, "valid_until": r.valid_until,
+                     "valid_on_date": r.decided_on <= on <= r.valid_until or linked, "before_date": r.decided_on <= on,
+                     "near_date": near and not linked, "confirmed": linked}))
         self._log("find_approvals", [e.id for e in out])
+        return out
+
+    def recovery_setting(self, key: str, default: float) -> float:
+        """The organization's own recovery setting (docs/recovery_change_plan.md: e.g. the MN floor), else the default."""
+        with self.sessions() as db:
+            tenant = db.get(Tenant, self.tenant)
+            value = (((tenant.config_json or {}).get("recovery") or {}) if tenant is not None else {}).get(key)
+        return float(value) if value is not None else default
+
+    def member_approvals(self, member_key: str, payer: str, on: date) -> list[str]:
+        """The services this member's approvals with this payer cover on the date (any service): to say that an
+        approval exists but for another service (BE-1-5, claim information inconsistent with the approval)."""
+        with self.sessions() as db:
+            codes = db.scalars(select(PriorAuthorization.service_code).where(
+                PriorAuthorization.tenant_id == self.tenant, PriorAuthorization.member_key == member_key,
+                PriorAuthorization.payer == payer, PriorAuthorization.decided_on <= on, PriorAuthorization.valid_until >= on))
+            out = sorted(set(codes))
+        self._log("member_approvals", [])
         return out
 
     def approval_used(self, member_key: str, payer: str, pa_ref: str, service_code: str, exclude: str) -> float:

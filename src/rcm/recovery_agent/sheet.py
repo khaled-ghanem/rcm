@@ -14,6 +14,13 @@ A letter tells the payer why; the biller still has to know what to key. NPHIES c
   (portal.nphies.sa/ig/usecase-claims.html) has the new claim point at the original (`Claim.related`, relationship
   "prior") and carry all its services, the approved ones too.
 
+**Never a cancel of a claim the payer paid part of.** The IG's cancel use case (usecase-cancel.html): an insurer that
+already processed the claim "SHALL reverse the effect of the adjudication ... including ... the usage of funds"; the
+guide's own example of a partial approval (two services approved, one rejected) is answered by a Communication for the
+rejected service. So when any item of the claim was paid, the correction (the approval number, the coder's fix) goes
+in a re-adjudication Communication for the unpaid item, and the sheet says not to cancel. A message NPHIES itself
+refused (a numeric error code) was never adjudicated: the field is corrected and the claim sent again, no cancel.
+
 A payer's request for information (a CommunicationRequest) is answered with a Communication based on that request
 (`basedOn`, as the IG's example Communication has it; its Information Submission page puts the request in `about`) and
 about the claim, whose payload carries the documents. A dispute under the provider agreement and a referral to the CHI
@@ -27,16 +34,18 @@ from __future__ import annotations
 
 from typing import Any
 
+from rcm.explain.nphies import error_name
 from rcm.localize.glossary import document_name
 from rcm.recovery_agent.intake import DeniedItem
 from rcm.recovery_agent.playbooks import Finding
 from rcm.recovery_agent.tools import CaseView
-from rcm.recovery_agent.types import ACTION_APPEAL, ACTION_ASK_REASON, ROUTE_SETTLEMENT
+from rcm.recovery_agent.types import ACTION_APPEAL, ACTION_ASK_REASON, ACTION_CORRECT, ROUTE_SETTLEMENT
 from rcm.world.mechanisms import ROUTE_CORRECTED, ROUTE_DISPUTE, ROUTE_INFORMATION, ROUTE_JUSTIFIED
 
-RESUBMIT, RE_ADJUDICATION, COMMUNICATION, DISPUTE, SETTLEMENT, ASK_REASON = (
-    "resubmission", "re_adjudication", "communication", "dispute", "settlement", "ask_reason")
+RESUBMIT, RE_ADJUDICATION, COMMUNICATION, DISPUTE, SETTLEMENT, ASK_REASON, FIX_RESEND = (
+    "resubmission", "re_adjudication", "communication", "dispute", "settlement", "ask_reason", "fix_resend")
 TITLES = {
+    FIX_RESEND: ("Correct the field NPHIES refused and send the claim again", "تصحيح الحقل الذي رفضته نفيس وإعادة إرسال المطالبة"),
     RESUBMIT: ("Cancel the claim and send a corrected one in NPHIES", "إلغاء المطالبة وإرسال مطالبة مصححة في نفيس"),
     RE_ADJUDICATION: ("Re-adjudication request in NPHIES (Communication)", "طلب إعادة تقييم في نفيس (Communication)"),
     COMMUNICATION: ("Information submission in NPHIES (Communication)", "تقديم معلومات في نفيس (Communication)"),
@@ -70,18 +79,38 @@ def _attachments(refs: list[str], kinds: dict[str, str], where_en: str, where_ar
     return out
 
 
+def _coder(group: list[tuple[DeniedItem, Finding]]) -> list[dict]:
+    """The coder's correction of each item, in the finding's own words."""
+    return [_line(f"Correction, item {d.item.seq}: {t['text']}", f"التصحيح، البند {d.item.seq}: {t['text_ar']}")
+            for d, f in group if f.action == ACTION_CORRECT for t in f.tasks[:1]]
+
+
 def action_sheet(case: CaseView, entries: list[tuple[DeniedItem, Finding]]) -> list[dict[str, Any]]:
     """One step per kind of sending: {kind, title_en, title_ar, items, lines: [{en, ar}]}; empty when nothing is sent."""
     kinds = {d.doc_ref: d.doc_type for d in case.documents}
     for _d, f in entries:
         kinds.update({e.data["doc_ref"]: e.data["doc_type"] for e in f.evidence if e.kind == "document" and "doc_ref" in e.data})
+    paid = case.paid_items
     by_route: dict[str, list[tuple[DeniedItem, Finding]]] = {}
+    fixes: list[tuple[DeniedItem, Finding]] = []
     for d, f in entries:
-        if f.action == ACTION_APPEAL and f.route:
-            by_route.setdefault(f.route, []).append((d, f))
+        if f.action == ACTION_CORRECT and f.corrections.get("kind") == "fix_resend":
+            fixes.append((d, f))
+        elif f.action in (ACTION_APPEAL, ACTION_CORRECT) and f.route:
+            route = ROUTE_JUSTIFIED if f.route == ROUTE_CORRECTED and paid else f.route  # never cancel a paid claim
+            by_route.setdefault(route, []).append((d, f))
         elif f.action == ACTION_ASK_REASON:
             by_route.setdefault(ASK_REASON, []).append((d, f))
     steps: list[dict[str, Any]] = []
+    if fixes:
+        seqs = [d.item.seq for d, _f in fixes]
+        names = "; ".join(f"{c} {error_name(c)}" for c in dict.fromkeys(c for _d, f in fixes
+                                                                         for c in f.corrections.get("errors", [])))
+        lines = [_line(f"NPHIES refused claim {case.claim_ref} before the payer read it ({names}). Correct that field and "
+                       "send the claim again; it was never adjudicated, so no cancel request is needed.",
+                       f"رفضت نفيس المطالبة {case.claim_ref} قبل أن تصل إلى شركة التأمين ({names}). صحّح هذا الحقل وأعد "
+                       "إرسال المطالبة؛ لم تُقيَّم أصلًا، فلا حاجة لطلب إلغاء.")]
+        steps.append({"kind": FIX_RESEND, "items": seqs, "lines": lines + _items(case, seqs)})
     if ROUTE_CORRECTED in by_route:
         group = by_route[ROUTE_CORRECTED]
         seqs = [d.item.seq for d, _f in group]
@@ -99,20 +128,34 @@ def action_sheet(case: CaseView, entries: list[tuple[DeniedItem, Finding]]) -> l
                                f"Claim.insurance.preAuthRef: أضف {'، '.join(refs)}."))
         lines.append(_line("Corrected:", "البنود المصححة:"))
         lines += _items(case, seqs)
+        lines += _coder(group)
         lines += _attachments(docs, kinds, "supportingInfo (attachment)", "supportingInfo (مرفق)")
         steps.append({"kind": RESUBMIT, "items": seqs, "lines": lines})
     if ROUTE_JUSTIFIED in by_route:
         group = by_route[ROUTE_JUSTIFIED]
         seqs = [d.item.seq for d, _f in group]
         docs = list(dict.fromkeys(a for _d, f in group for a in f.attachments))
-        lines = [_line(f"Communication.reasonCode: re-adjudication; Communication.about: claim {case.claim_ref} (its "
-                       "identifier).",
-                       f"Communication.reasonCode: re-adjudication؛ Communication.about: المطالبة {case.claim_ref} (معرّفها)."),
-                 _line("Communication.payload.contentString: the justification, as the letter states it, with its evidence "
-                       "numbers.",
-                       "Communication.payload.contentString: المبرر كما يرد في الخطاب، مع أرقام أدلته."),
-                 _line("Contested:", "البنود محل الاعتراض:")]
+        refs = list(dict.fromkeys(r for _d, f in group for r in f.corrections.get("pa_refs", [])))
+        corrects = paid and (refs or any(f.action == ACTION_CORRECT for _d, f in group))
+        lines = []
+        if corrects:
+            items = ", ".join(str(s) for s in paid)
+            lines.append(_line(f"Do not cancel claim {case.claim_ref}: the payer paid item(s) {items}, and a cancel reverses "
+                               "what was paid. The correction goes in this Communication, for the unpaid item only.",
+                               f"لا تُلغِ المطالبة {case.claim_ref}: دفعت شركة التأمين البند(ين) {items}، والإلغاء يعكس ما "
+                               "دُفع. يُرسل التصحيح في رسالة Communication هذه، للبند غير المدفوع فقط."))
+        lines += [_line(f"Communication.reasonCode: re-adjudication; Communication.about: claim {case.claim_ref} (its "
+                        "identifier).",
+                        f"Communication.reasonCode: re-adjudication؛ Communication.about: المطالبة {case.claim_ref} (معرّفها)."),
+                  _line("Communication.payload.contentString: the justification, as the letter states it, with its evidence "
+                        "numbers.",
+                        "Communication.payload.contentString: المبرر كما يرد في الخطاب، مع أرقام أدلته.")]
+        if refs and corrects:
+            lines.append(_line(f"State approval {', '.join(refs)} in it and attach the approval notice.",
+                               f"اذكر فيها الموافقة {'، '.join(refs)} وأرفق إشعار الموافقة."))
+        lines.append(_line("Contested:", "البنود محل الاعتراض:"))
         lines += _items(case, seqs)
+        lines += _coder(group)
         lines += _attachments(docs, kinds, "Communication.payload.contentAttachment",
                               "Communication.payload.contentAttachment")
         lines.append(_line("Name the item in each payload: the guide's ClaimItemSequence extension is not in the published "
@@ -135,6 +178,13 @@ def action_sheet(case: CaseView, entries: list[tuple[DeniedItem, Finding]]) -> l
         for d, _f in group:
             if d.info_request:
                 lines.append(_line(f"The payer asked: \"{d.info_request}\"", f"طلبت شركة التأمين: «{d.info_request}»"))
+        if any(d.item.decisions and not d.item.last.get("info_request") for d, _f in group):
+            lines.append(_line("The request came in the payer's remark, not as a CommunicationRequest on file: put the request's "
+                               "identifier in basedOn if your NPHIES inbox has it; otherwise answer it in the payer's portal "
+                               "or as a re-adjudication Communication quoting the remark.",
+                               "جاء الطلب في ملاحظة شركة التأمين وليس كرسالة CommunicationRequest مسجلة: ضع معرّف الطلب في "
+                               "basedOn إن كان في صندوق نفيس لديكم، وإلا فأجب عنه في بوابة شركة التأمين أو برسالة "
+                               "Communication لإعادة التقييم تقتبس الملاحظة."))
         lines += _items(case, seqs)
         docs = list(dict.fromkeys(a for _d, f in group for a in f.attachments))
         lines += _attachments(docs, kinds, "Communication.payload (attachment)", "Communication.payload (مرفق)")

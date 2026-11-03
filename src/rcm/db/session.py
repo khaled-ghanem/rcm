@@ -63,6 +63,9 @@ ADDED_COLUMNS = (
     ("subscriptions", "site_ids", "JSON"),
     ("subscriptions", "monthly_price", "FLOAT"),
     ("subscriptions", "billing", "VARCHAR(8)"),
+    ("user_accounts", "payers", "JSON"),
+    ("claims", "identifiers", "JSON"),
+    ("claim_items", "details", "JSON"),
 )
 
 

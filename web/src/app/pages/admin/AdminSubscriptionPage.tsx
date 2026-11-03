@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { chooseSites, getMySubscription, setFourEyes, type MyService, type MySubscription } from "../../../shared/api/plan";
+import { chooseSites, getMySubscription, setFourEyes, setRecoverySettings, type MyService, type MySubscription } from "../../../shared/api/plan";
 import { ErrorBanner, Spinner } from "../../../shared/components/Common";
 import { Icon } from "../../../shared/components/Icon";
 import { ServiceGlyph } from "../../../shared/components/ServiceGlyph";
@@ -76,6 +76,15 @@ export function AdminSubscriptionPage() {
   const admin = me?.role === "admin" && !me?.support;
   const load = useCallback(() => { if (token) getMySubscription(token).then(setData).catch(setError); }, [token, setError]);
   useEffect(load, [load]);
+  async function recovery(body: Parameters<typeof setRecoverySettings>[1]) {
+    if (!token) return;
+    try {
+      await setRecoverySettings(token, body);
+      load();
+    } catch (e) {
+      setError(e);
+    }
+  }
   async function fourEyes(on: boolean) {
     if (!token) return;
     try {
@@ -113,6 +122,32 @@ export function AdminSubscriptionPage() {
                 <input type="checkbox" checked={data.recovery.four_eyes} disabled={!admin} onChange={(e) => void fourEyes(e.target.checked)} />
                 <span>{t("plan.fourEyes")}<small className="muted"> · {t("plan.fourEyesLede")}</small></span>
               </label>
+            )}
+            {s.service === "recovery" && (
+              <div className="filter-row plan-recovery" data-testid="plan-recovery">
+                <label className="field narrow">
+                  <span>{t("plan.smallSar")}</span>
+                  <input type="number" min={0} step={10} defaultValue={data.recovery.small_sar} disabled={!admin}
+                    onBlur={(e) => { const v = Number(e.target.value); if (v >= 0 && v !== data.recovery.small_sar) void recovery({ small_sar: v }); }} />
+                </label>
+                <label className="field">
+                  <span>{t("plan.output")}</span>
+                  <select value={data.recovery.output} disabled={!admin} onChange={(e) => void recovery({ output: e.target.value as "portal" | "fhir" })}>
+                    <option value="portal">{t("plan.output.portal")}</option>
+                    <option value="fhir">{t("plan.output.fhir")}</option>
+                  </select>
+                </label>
+                <label className="field narrow">
+                  <span>{t("plan.mnFloor")}</span>
+                  <input type="number" min={0} step={10} defaultValue={data.recovery.mn_floor} disabled={!admin}
+                    onBlur={(e) => { const v = Number(e.target.value); if (v >= 0 && v !== data.recovery.mn_floor) void recovery({ mn_floor: v }); }} />
+                </label>
+                <label className="field narrow">
+                  <span>{t("plan.attachmentMb")}</span>
+                  <input type="number" min={0.5} max={50} step={0.5} defaultValue={data.recovery.attachment_mb} disabled={!admin}
+                    onBlur={(e) => { const v = Number(e.target.value); if (v >= 0.5 && v <= 50 && v !== data.recovery.attachment_mb) void recovery({ attachment_mb: v }); }} />
+                </label>
+              </div>
             )}
           </section>
         ))}

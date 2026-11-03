@@ -134,7 +134,8 @@ def create_app(
     app.state.rule_measurer = RuleMeasurer(settings.history_path, settings.data_dir / "cache")
     # the package comes from the rules while the person waits; a language model only refines it afterwards
     app.state.recovery = RecoveryService(app.state.sessions, PlaybookAgent, refiner_factory(settings))
-    app.state.triage = TriageService(app.state.sessions)  # papers are read by rules here: the API waits for no model
+    # papers are read by rules here (the API waits for no model); their files are kept under the app's data_dir
+    app.state.triage = TriageService(app.state.sessions, data_dir=settings.data_dir)
     app.state.claims = ClaimsService(app.state.sessions, settings.registry_dir, settings.hash_secret)
     app.state.store = configure_store(settings)  # S3 when a bucket is set (EC2), else data_dir
     app.state.dictation_limiter = RateLimiter(settings.dictation_per_minute, 60.0)

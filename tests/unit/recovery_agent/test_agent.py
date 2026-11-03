@@ -240,7 +240,24 @@ def test_the_action_sheet_says_what_to_key_in_nphies_from_the_package_only(agent
             if step["kind"] == "re_adjudication":  # an appeal with supporting information
                 assert routes == {"justified_resubmission"}
                 assert "reasonCode: re-adjudication" in text and f"claim {case['claim_ref']}" in text
-                assert "contentString" in text and "ClaimItemSequence" in text and "cancel" not in text.lower()
+                assert "contentString" in text and "ClaimItemSequence" in text and "reasonCode WI" not in text
+                assert "cancel request" not in text.lower()  # a Communication never comes with a cancel
+            if "reasonCode WI" in text:  # a cancel only for a claim nothing of which was paid
+                assert not Toolbox(agent_sessions, tenant).get_case(case["claim_ref"]).paid_items
             if step["kind"] == "communication":
                 assert "CommunicationRequest" in text and "Communication.payload" in text
     assert {"resubmission", "re_adjudication", "communication", "dispute"} <= seen, seen
+
+
+def test_a_remark_in_words_is_read_to_its_code_from_the_official_wording_or_the_phrases_payers_use():
+    """Phrases measured on real payer remarks (2026-11-03): the official wording without its code, and the short forms."""
+    assert read_code("Annual limit/sublimit amount exceeded") == "CV-1-8"  # the official wording, no code
+    assert read_code("Service/procedure is not covered") == "CV-1-4"
+    assert read_code("SERVICE/SUPPLY MAY BE APPROPRIATE, BUT TOO FREQUENT") == "CV-3-2"
+    assert read_code("INVALID AUTHREF NUMBER NOT RELATED TO THE SAME PROVIDER GROUP") == "BE-1-4"
+    assert read_code("APPROVAL ALREADY EXIST WITH THE SAME VISA NO") == "AD-2-4"
+    assert read_code("UNJUSTIFIED") == "MN-1-1" and read_code("NJ") == "MN-1-1" and read_code("NOT INDICATED") == "MN-1-1"
+    assert read_code("NOT SFDA") == "CV-4-10" and read_code("refill too soon") == "CV-4-8"
+    assert read_code("خارج الشبكة") == "CV-1-1"
+    for noise in ("CASH", "R", "12,", "REJECTED", "DECISION SUBJECT TO CCHI TERMS AND CONDITIONS."):
+        assert read_code(noise) is None, noise  # no reason in it: the payer is asked (art. 98)

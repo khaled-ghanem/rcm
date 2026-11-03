@@ -290,18 +290,21 @@ class ClaimsService:
                 "documents": [{"doc_ref": d.doc_ref, "doc_type": d.doc_type, "title": d.title, "attached": d.attached,
                                "sections": d.sections} for d in case.documents]}
 
-    def delete_claim(self, tenant_id: str, user: str, claim_ref: str) -> None:
+    def delete_claim(self, tenant_id: str, user: str, claim_ref: str) -> list[str]:
         """Remove an uploaded claim with its items, answers and documents (a hospital's right to delete its data).
-        A synthetic world's claims stay: the world's answer key depends on them."""
+        A synthetic world's claims stay: the world's answer key depends on them. Returns the documents' refs, whose
+        own files the caller removes."""
         with self.sessions() as db:
             claim = db.scalar(select(Claim).where(Claim.tenant_id == tenant_id, Claim.claim_ref == claim_ref))
             if claim is None:
                 raise NotFound(claim_ref)
             if claim.origin == ORIGIN_SYNTHETIC:
                 raise SandboxConflict("claims of a synthetic world cannot be deleted one by one")
+            refs = list(db.scalars(select(ClaimDocument.doc_ref).where(ClaimDocument.claim_id == claim.id)))
             for model in (ClaimDecision, ClaimItem, ClaimDocument):
                 db.execute(delete(model).where(model.claim_id == claim.id))
             db.delete(claim)
             db.add(AuditLog(tenant_id=tenant_id, user_id=user, action="claim_deleted", object_type="claim",
                             object_id=claim_ref[:64]))
             db.commit()
+        return refs

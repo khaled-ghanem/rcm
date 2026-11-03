@@ -28,8 +28,18 @@ interface AnswerDraft {
   remark: string;
 }
 
-const SENDING = new Set(["appeal", "request_reason"]);
+const SENDING = new Set(["appeal", "request_reason", "correct"]);
 const today = () => new Date().toISOString().slice(0, 10);
+
+/** The one sentence a person reads first: who does what now with this package (#5 of the recovery backlog). */
+function nextKey(actions: string[], status: string) {
+  if (status === "sent") return "pkg.next.sent" as const;
+  if (status === "approved") return "pkg.next.approved" as const;
+  if (actions.includes("appeal")) return "pkg.next.appeal" as const;
+  if (actions.includes("correct")) return "pkg.next.correct" as const;
+  if (actions.includes("request_reason")) return "pkg.next.ask" as const;
+  return "pkg.next.nothing" as const;
+}
 
 /** One denied claim: the agent's package (actions, tasks, letters, evidence), the review, and the payer's answer. */
 export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, onClose }: Props) {
@@ -178,6 +188,11 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
 
       {pkg && (
         <>
+          <section className="drawer-section fix-box" aria-labelledby="pkg-next-h" data-testid="pkg-next">
+            <h4 id="pkg-next-h"><Icon name="review" />{t("pkg.next.title")}</h4>
+            <p>{t(nextKey(pkg.actions.map((a) => a.action), pkg.status))}</p>
+          </section>
+
           <section className="drawer-section" aria-labelledby="pkg-items-h">
             <h4 id="pkg-items-h"><Icon name="review" />{t("pkg.items")}</h4>
             <ul className="action-list" data-testid="pkg-actions">
@@ -263,7 +278,7 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
               <label className="field"><span>{t("pkg.note")}</span><input value={note} onChange={(e) => setNote(e.target.value)} dir="auto" /></label>
             )}
             <div className="row-actions">
-              {draft && canApprove && <button type="button" className="btn btn-primary" disabled={busy != null} onClick={approve} data-testid="pkg-approve">{t("pkg.approve")}{edited ? " *" : ""}</button>}
+              {draft && canApprove && sending && <button type="button" className="btn btn-primary" disabled={busy != null} onClick={approve} data-testid="pkg-approve">{t(pkg.actions.some((a) => a.action === "appeal" || a.action === "request_reason") ? "pkg.approve" : "pkg.approveCorrection")}{edited ? " *" : ""}</button>}
               {(draft || pkg.status === "approved") && canApprove && <button type="button" className="btn" disabled={busy != null} onClick={reject}>{t("pkg.reject")}</button>}
               {draft && !canApprove && <span className="muted small">{t("pkg.awaitsApprover")}</span>}
               {canPrepare && <button type="button" className="btn btn-quiet" disabled={busy != null} onClick={prepare}>{pkg.status === "sent" ? t("pkg.prepareNext") : t("pkg.prepareAgain")}</button>}

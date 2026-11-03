@@ -32,7 +32,7 @@ describe("SignInPage", () => {
     mount("/signin");
     expect(await screen.findByRole("heading", { level: 1, name: "The platform is for subscribers" })).toBeInTheDocument();
     expect(screen.getByText("To try Teriaq, book a demo first.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Book the free diagnosis session/ })).toHaveAttribute("href", "/book");
+    expect(screen.getByRole("link", { name: /Get a free Denial X-ray/ })).toHaveAttribute("href", "/book");
     expect(screen.getByRole("link", { name: /I have a demo key/ })).toHaveAttribute("href", "/login?key=1");
     const contact = await screen.findByRole("link", { name: "Contact your administrator" });
     expect(contact.getAttribute("href")).toBe("mailto:support@teriaq.example?subject=Teriaq%20platform%20access");
