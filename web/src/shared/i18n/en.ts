@@ -1967,7 +1967,7 @@ export const en = {
   "home.hero.h1": "Get denied NPHIES claims paid before their deadline runs out",
   "home.hero.lede2": "Upload the payer's rejection statement. Teriaq sorts every line: what can go back today, the one paper a line is missing, and what is not worth disputing. Then it drafts the response in NPHIES terms, and nothing is sent until your team approves it.",
   "home.hero.ctaXray": "Get a free Denial X-ray",
-  "home.hero.how": "See how it works",
+  "home.hero.services": "Explore our services",
   "home.hero.for": "For denial teams in hospitals and medical complexes, revenue-cycle companies and clinics in Saudi Arabia.",
   "home.hero.chip1": "Reads NPHIES messages and answers in their format",
   "home.hero.chip2": "A person approves every submission",

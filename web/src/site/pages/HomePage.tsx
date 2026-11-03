@@ -94,7 +94,7 @@ export function HomePage() {
             <p className="hero-lede">{t("home.hero.lede2")}</p>
             <div className="hero-ctas">
               <Link to="/book" className="btn btn-gold btn-lg"><Icon name="calendar" size={20} />{t("home.hero.ctaXray")}</Link>
-              <a href="#how" className="btn btn-lg btn-outline hero-secondary">{t("home.hero.how")}<Icon name="down" size={18} /></a>
+              <a href="#solutions" className="btn btn-lg btn-outline hero-secondary"><Icon name="grid" size={18} />{t("home.hero.services")}</a>
             </div>
             <p className="hero-for">{t("home.hero.for")}</p>
             <ul className="hero-trust">

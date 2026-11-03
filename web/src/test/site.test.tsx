@@ -69,6 +69,7 @@ describe("HomePage", () => {
     expect(screen.getByText(/in Saudi Arabia/)).toBeInTheDocument();
     // the category above the promise, and a tour of every service with Recovery first, marked as the core
     expect(screen.getByText("An AI platform for the healthcare revenue cycle")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Explore our services" })).toHaveAttribute("href", "#solutions");
     const tour = within(screen.getByRole("region", { name: "A tour of the platform" }));
     expect(tour.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["RecoveryCore", "Coding", "Prior auth", "Claim check", "Insights"]);
     expect(tour.getByRole("tab", { selected: true })).toHaveTextContent("Recovery");
