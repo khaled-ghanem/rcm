@@ -21,6 +21,118 @@ TAGS = "#NPHIES #دورة_الإيرادات #المطالبات_الطبية"
 # a slide: kind (cover | statement | table | list | buckets | shot | diagram | cta) and its fields
 POSTS: list[dict] = [
     {
+        # the company page's first post (2026-11-03): the whole platform through one story, Recovery as the core
+        "n": 0, "slug": "page-launch", "week": 1, "audience": "الكل", "format": "carousel",
+        "where": "من صفحة ترياق (الأحد–الخميس 8–9 صباحًا بتوقيت الرياض)، ثم أعد نشره من حسابك بالنص الشخصي تحت",
+        "goal": "أول منشور للصفحة: نلمس الألم (الريال المرفوض يضيع على أربع محطات، وأغلبها قبل شركة التأمين)، ونقدّم ترياق "
+                "منصةً: الاسترداد أساسها، وخدمة لكل محطة. سؤال المحطات يجلب تعليقات حقيقية من أهل المجال.",
+        "foot": "ترياق · منصة ذكاء اصطناعي لدورة الإيرادات الصحية",
+        "tags": "#NPHIES #دورة_الإيرادات #المطالبات_الطبية #الذكاء_الاصطناعي",
+        "doc_title": "الرفض لا يبدأ عند شركة التأمين",
+        "ar": """الرفض لا يبدأ عند شركة التأمين.
+يبدأ قبلها بأسابيع، في جملة لم تُكتب في ملف المريض.
+
+دراسة محكّمة نُشرت هذا العام على 203 مطالبات مرفوضة في مستشفيين بالمملكة وجدت أن نحو نصف الرفض (47%) سببه التوثيق والمعلومات.
+
+تتبّع أي ريال مرفوض، وستجده مرّ بأربع محطات:
+
+1. في العيادة: التشخيص مكتوب، وسبب الحاجة إلى الأشعة أو التحليل غير مكتوب.
+2. عند الموافقة المسبقة: الطلب خرج دون ما يثبت الحاجة.
+3. قبل الرفع: رمز غير ساري، أو ورقة لم تُرفق.
+4. بعد الرد: كشف الرفض وصل، والمهلة النظامية للرد بالمستندات 15 يومًا.
+
+المحطة الرابعة هي الأصعب: مئات البنود، وفريق صغير، ووقت يمرّ. فيُشطب ما كان يمكن استرداده، ويعود السبب نفسه في الشهر التالي.
+
+لهذا بنينا ترياق، منصة ذكاء اصطناعي لدورة الإيرادات الصحية، وبدأنا من المحطة الأصعب:
+
+• الاسترداد: يقرأ كشف الرفض أو رسائل NPHIES، ويفرز كل بند: يُرسل اليوم، أو تنقصه ورقة واحدة يسمّيها، أو لا يستحق الاعتراض. ثم يكتب الرد بصيغة NPHIES، وكل جملة فيه مربوطة بدليلها.
+
+وللمحطات الثلاث الأولى خدمات تعمل وحدها أو معه:
+• التوثيق والترميز: من ملاحظة الطبيب إلى رموز ICD-10-AM وSBS يعتمدها المرمّز.
+• فحص الموافقات المسبقة: احتمال الخصم وسببه قبل إرسال الطلب.
+• فحص المطالبات: الأخطاء والأوراق الناقصة قبل الرفع.
+
+ومعها تحليلات الرفض: أين يضيع المال، ولماذا، ومن يستطيع إصلاحه من مصدره.
+
+ولا يُرسل شيء قبل أن يعتمده شخص من فريقكم.
+
+سؤال لمن يعمل في المطالبات أو المرفوضات:
+أي محطة من الأربع تستهلك وقت فريقك أكثر؟ اكتب رقمها في التعليقات.""",
+        "en": """Denials don't start at the insurer.
+They start weeks earlier, with a sentence nobody wrote in the patient's file.
+
+A peer-reviewed study published this year, of 203 denied claims at two hospitals in Saudi Arabia, found that about half of the denials (47%) came from documentation and information issues.
+
+Follow any denied riyal and you will find it passed four stops:
+
+1. At the clinic: the diagnosis is written; why the patient needs the scan or the test is not.
+2. At prior authorization: the request went out without what shows the need.
+3. Before submission: a code not active, or a paper not attached.
+4. After the answer: the rejection statement is in, and the regulatory window to answer with documents is 15 days.
+
+The fourth stop is the hardest: hundreds of lines, a small team, and the clock running. What could have been recovered is written off, and the same cause returns next month.
+
+That is why we built Teriaq, an AI platform for the healthcare revenue cycle, and started at the hardest stop:
+
+• Recovery: it reads the rejection statement or the NPHIES messages and sorts every line: send today, missing one paper it names, or not worth disputing. Then it drafts the response in NPHIES terms, every statement tied to its evidence.
+
+For the first three stops, services that work on their own or with it:
+• Documentation & coding: from the doctor's note to ICD-10-AM and SBS codes the coder approves.
+• Prior authorization check: the risk of a cut, and why, before the request goes.
+• Claim check: errors and missing papers caught before submission.
+
+And denial insights: where the money is lost, why, and who can fix it at the source.
+
+Nothing is sent until a person on your team approves it.
+
+A question for anyone in claims or denials:
+Which of the four stops takes most of your team's time? Comment its number.""",
+        "comment": "أشعة الرفض المجانية: شهر واحد من ردود شركات التأمين، وتقرير بحجم الرفض وأسبابه ومن أين يبدأ: {link}\n\n"
+                   "مصدر الدراسة: Alumran وآخرون، Risk Management and Healthcare Policy، 2026: https://doi.org/10.2147/RMHP.S586134\n"
+                   "المهلة: المادة 90-13 من اللائحة التنفيذية لنظام الضمان الصحي التعاوني، ما لم يحدد العقد غيرها.",
+        "repost": """أطلقنا اليوم صفحة ترياق.
+
+أكثر ما تعلّمناه ونحن نبنيه: الريال المرفوض لا يضيع في مكان واحد. يضيع على أربع محطات، وأغلبها قبل أن تقرأ شركة التأمين المطالبة.
+
+بدأنا من أصعبها: كشف رفض وصل، و15 يومًا للرد.
+
+تابعوا الصفحة، وقولوا لي في التعليقات: أي محطة تتعب فريقكم أكثر؟""",
+        "spread": [
+            "قبل النشر بيوم: ادعُ من يعمل في المستشفيات والمطالبات ودورة الإيرادات لمتابعة الصفحة (Invite to follow).",
+            "انشره من الصفحة، ثم أعد نشره من حسابك خلال 30 دقيقة بالنص الشخصي أعلاه (لا مشاركة فارغة).",
+            "اكتب أول تعليق (الرابط والمصدر) فور النشر، ولا تضع الرابط في نص المنشور.",
+            "رُدّ على كل تعليق في أول ساعة، باسم الصفحة وباسمك، بجملة فيها معلومة لا «شكرًا» فقط.",
+            "اطلب من 5 إلى 10 زملاء في المجال أن يعلّقوا برأيهم في المحطات، لا بإعجاب فقط.",
+            "لا تعدّل المنشور في أول ساعة. وبعد يوم ثبّته في Featured في الصفحة.",
+        ],
+        "visual": [
+            {"kind": "cover", "title": "الرفض لا يبدأ\nعند شركة التأمين.",
+             "sub": "رحلة الريال المرفوض في 4 محطات، وأين يمكن إيقافه في كل واحدة."},
+            {"kind": "statement", "title": "نحو نصف الرفض سببه التوثيق.",
+             "body": "دراسة محكّمة على 203 مطالبات مرفوضة في مستشفيين بالمملكة: 47% من الرفض بسبب التوثيق والمعلومات، والباقي سياسات وفوترة.",
+             "source": "Alumran وآخرون، Risk Management and Healthcare Policy، 2026"},
+            {"kind": "station", "n": 1, "place": "في العيادة", "title": "التشخيص مكتوب.\nسبب الحاجة غير مكتوب.",
+             "body": "تُطلب الأشعة أو التحليل، ولا يذكر الملف لماذا يحتاجها المريض.",
+             "service": ("التوثيق والترميز", "من ملاحظة الطبيب، صوتًا أو كتابة، إلى سجل واضح ورموز يعتمدها المرمّز")},
+            {"kind": "station", "n": 2, "place": "عند الموافقة المسبقة", "title": "الطلب خرج\nدون ما يثبت الحاجة.",
+             "body": "وشركة التأمين تخصم الخدمة نفسها، للسبب نفسه، مرة بعد مرة.",
+             "service": ("فحص الموافقات المسبقة", "احتمال الخصم على كل بند وسببه، قبل إرسال الطلب")},
+            {"kind": "station", "n": 3, "place": "قبل رفع المطالبة", "title": "رمز غير ساري،\nأو ورقة لم تُرفق.",
+             "body": "خطأ صغير في ملف المطالبة يكفي لرفض البند كله.",
+             "service": ("فحص المطالبات", "الأخطاء والأوراق الناقصة قبل أن تصير رفضًا")},
+            {"kind": "station", "n": 4, "dark": True, "place": "بعد رد شركة التأمين", "title": "كشف الرفض وصل.\n15 يومًا للرد.",
+             "body": "مئات البنود وفريق صغير. فيُشطب ما كان يمكن استرداده.",
+             "service": ("الاسترداد", "يفرز كل بند: يُرسل اليوم، أو تنقصه ورقة واحدة، أو لا يستحق الاعتراض. ويكتب الرد بصيغة NPHIES بأدلته"),
+             "core": "نبدأ من هنا",
+             "source": "المهلة: المادة 90-13 من اللائحة التنفيذية لنظام الضمان الصحي التعاوني، ما لم يحدد العقد غيرها"},
+            {"kind": "station", "place": "وبعد الرحلة", "title": "حتى لا يتكرر\nالشهر القادم.",
+             "body": "الرفض نفسه يعود كل شهر، لأن أحدًا لا يرى من أين يبدأ.",
+             "service": ("تحليلات الرفض", "أين يضيع المال، ولماذا، ومن يستطيع إصلاحه من مصدره")},
+            {"kind": "cta", "title": "ترياق\nمنصة ذكاء اصطناعي\nلدورة الإيرادات الصحية",
+             "sub": "نبدأ من المحطة الأصعب، ولا يُرسل شيء قبل أن يعتمده فريقك."},
+        ],
+    },
+    {
         "n": 1, "slug": "launch", "week": 1, "audience": "الكل", "format": "image",
         "goal": "الإطلاق: نعرّف المشكلة (المهلة) والوعد في صورة واحدة، ونجمع أول المهتمين بكلمة «أشعة».",
         "ar": """كشف الرفض وصل، والمهلة النظامية للرد بالمستندات 15 يومًا.

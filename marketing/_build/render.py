@@ -57,6 +57,7 @@ h2.long {{ font-size: 48px; line-height: 1.45; }}
 .sub {{ font-size: 38px; line-height: 1.6; color: #475569; margin: 0; }}
 .dark .sub {{ color: #cfe2e4; }}
 p.text {{ font-size: 38px; line-height: 1.7; color: #475569; margin: 0; }}
+.dark p.text {{ color: #cfe2e4; }}
 table {{ width: 100%; border-collapse: collapse; font-size: 32px; background: #fff; border: 2px solid #e2e8f0; border-radius: 16px; overflow: hidden; }}
 th {{ text-align: start; background: #f1f5f9; color: #475569; font-weight: 600; padding: 22px 26px; font-size: 28px; }}
 td {{ padding: 24px 26px; border-top: 2px solid #e2e8f0; line-height: 1.45; }}
@@ -94,14 +95,33 @@ ol li::before {{ content: counter(n); flex: none; width: 58px; height: 58px; bor
 .offer-row + .offer-row b {{ background: #f2b14a; }}
 .square .body {{ gap: 26px; }}
 .card-title {{ font-size: 76px; line-height: 1.28; }}
+.station-head {{ display: flex; align-items: center; gap: 22px; }}
+.station-n {{ width: 78px; height: 78px; flex: none; border-radius: 50%; background: #0f766e; color: #fff; display: grid; place-items: center;
+  font-family: "Readex Pro"; font-weight: 700; font-size: 40px; }}
+.dark .station-n {{ background: #f2b14a; color: #2b1a02; }}
+.station-place {{ font-family: "Readex Pro"; font-weight: 600; font-size: 36px; color: #0f766e; }}
+.dark .station-place {{ color: #5eead4; }}
+.station-svc {{ display: grid; gap: 10px; padding: 30px 36px; border-radius: 18px; background: #fff; border: 2px solid #e2e8f0;
+  border-inline-start: 10px solid #0f766e; }}
+.dark .station-svc {{ background: rgb(255 255 255 / .06); border-color: rgb(255 255 255 / .14); border-inline-start-color: #f2b14a; }}
+.station-svc small {{ font-size: 26px; color: #64748b; }}
+.dark .station-svc small {{ color: #9cb6ba; }}
+.station-svc b {{ font-family: "Readex Pro"; font-size: 42px; color: #08242a; display: flex; align-items: center; gap: 18px; }}
+.dark .station-svc b {{ color: #fff; }}
+.station-svc span {{ font-size: 32px; line-height: 1.5; color: #475569; }}
+.dark .station-svc span {{ color: #cfe2e4; }}
+.core-tag {{ font-family: "IBM Plex Sans Arabic"; font-size: 24px; font-weight: 700; padding: 4px 18px; border-radius: 999px; background: #f2b14a; color: #2b1a02; }}
 """
+
+
+FOOT = "ترياق · استرداد المطالبات المرفوضة في NPHIES"
 
 
 def esc(s: str) -> str:
     return html.escape(s, quote=False)
 
 
-def page(slide: dict, i: int, total: int, square: bool = False) -> str:
+def page(slide: dict, i: int, total: int, square: bool = False, foot: str = FOOT) -> str:
     kind = slide["kind"]
     dark = slide.get("dark") or kind in ("cover", "cta", "offer", "card")
     count = f"{i:02d} / {total:02d}" if total > 1 else ""
@@ -142,6 +162,16 @@ def page(slide: dict, i: int, total: int, square: bool = False) -> str:
     elif kind == "cta":
         parts += [f'<h1 class="card-title">{esc(slide["title"])}</h1>', f'<p class="sub">{esc(slide["sub"])}</p>',
                   '<span class="pill">أشعة الرفض مجانًا</span>', '<p class="note">الرابط في أول تعليق</p>']
+    elif kind == "station":  # one stop of a claim's journey, what goes wrong there and the service for it
+        if slide.get("n"):
+            parts.append(f'<div class="station-head"><span class="station-n">{slide["n"]}</span>'
+                         f'<span class="station-place">{esc(slide["place"])}</span></div>')
+        else:
+            parts.append(f'<div class="station-head"><span class="station-place">{esc(slide["place"])}</span></div>')
+        name, line = slide["service"]
+        core = f'<span class="core-tag">{esc(slide["core"])}</span>' if slide.get("core") else ""
+        parts += [f'<h2>{esc(slide["title"])}</h2>', f'<p class="text">{esc(slide["body"])}</p>',
+                  f'<div class="station-svc"><small>الخدمة في ترياق</small><b>{esc(name)}{core}</b><span>{esc(line)}</span></div>']
     elif kind == "card":  # a video's title or end card
         parts += [f'<h1 class="card-title">{esc(slide["title"])}</h1>']
         if slide.get("sub"):
@@ -151,7 +181,7 @@ def page(slide: dict, i: int, total: int, square: bool = False) -> str:
     classes = "page" + (" dark" if dark else "") + (" square" if square else "")
     return (f'<section class="{classes}"><header class="top"><span class="brand">{MARK.format(s=44)}ترياق</span>'
             f'<span dir="ltr">{count}</span></header><main class="body">{"".join(parts)}</main>'
-            f'<footer class="foot">ترياق · استرداد المطالبات المرفوضة في NPHIES</footer></section>')
+            f'<footer class="foot">{esc(foot)}</footer></section>')
 
 
 def document(pages: list[str]) -> str:
@@ -167,13 +197,19 @@ def post_md(p: dict) -> str:
              f"- **الأسبوع:** {p['week']}  ",
              f"- **الشريحة:** {p['audience']}  ",
              f"- **الصيغة:** {p['format']} ← `{files}`  ",
-             "- **النشر:** من حسابك الشخصي، الأحد–الخميس 8–9 صباحًا بتوقيت الرياض، والصفحة تشارك المنشور  ",
+             f"- **النشر:** {p.get('where', 'من حسابك الشخصي، الأحد–الخميس 8–9 صباحًا بتوقيت الرياض، والصفحة تشارك المنشور')}  ",
              f"- **الهدف:** {p['goal']}", "",
-             "## النص (عربي)", "", "```", p["ar"].strip(), "", TAGS, "```", ""]
+             "## النص (عربي)", "", "```", p["ar"].strip(), "", p.get("tags", TAGS), "```", ""]
+    if p.get("doc_title"):
+        lines += [f"**عنوان المستند عند الرفع:** {p['doc_title']}", ""]
     if p.get("poll"):
         lines += ["**خيارات الاستطلاع (أسبوع واحد):**", ""] + [f"{i}. {o}" for i, o in enumerate(p["poll"], 1)] + [""]
     if p.get("comment"):
         lines += ["## أول تعليق (اكتبه أنت فور النشر)", "", "```", p["comment"].format(link=link(p["n"])), "```", ""]
+    if p.get("repost"):
+        lines += ["## إعادة النشر من حسابك (خلال 30 دقيقة، بنص شخصي لا مشاركة فارغة)", "", "```", p["repost"].strip(), "```", ""]
+    if p.get("spread"):
+        lines += ["## ليصل أبعد", "", *[f"- {x}" for x in p["spread"]], ""]
     if p.get("captions"):
         lines += ["## الفيديو", "", f"- العنوان الافتتاحي: «{p['intro'].replace(chr(10), ' ')}»",
                   *[f"- لقطة {i}: «{c}»" for i, c in enumerate(p["captions"], 1)],
@@ -220,7 +256,7 @@ async def main(only: set[int]) -> None:
             folder.mkdir(parents=True, exist_ok=True)
             (folder / "post.md").write_text(post_md(p), encoding="utf-8")
             if p["format"] == "carousel":
-                pages = [page(s, i + 1, len(p["visual"])) for i, s in enumerate(p["visual"])]
+                pages = [page(s, i + 1, len(p["visual"]), foot=p.get("foot", FOOT)) for i, s in enumerate(p["visual"])]
                 await render(b, pages, folder)
             elif p["format"] == "image":
                 [png] = await render(b, [page(p["visual"][0], 1, 1)], folder, pdf=False)
