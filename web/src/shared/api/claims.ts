@@ -637,6 +637,25 @@ export function readPaper(token: string, claimRef: string, seq: number,
   return json<PaperReading>(`/v1/recovery/claims/${ref(claimRef)}/items/${seq}/evaluate`, { method: "POST", body: form }, token);
 }
 
+// ---- a folder of papers dropped at once (C10, rcm/recovery_agent/bulk.py) -------------------------------------------------
+export type DropStatus = "read" | "ambiguous" | "unmatched" | "unreadable" | "not_needed";
+export interface DropCandidate { claim_ref: string; item_seq: number; doc_type: string; service_name: string; service_date: string }
+export interface DropResult {
+  file: string; status: DropStatus; by: string | null; claim_ref: string | null; item_seq: number | null;
+  service_name?: string; sufficient: boolean | null; candidates: DropCandidate[]; message_en?: string; message_ar?: string;
+  scan: PaperReading["scan"];
+}
+export interface DropJob {
+  status: "running" | "done" | "failed"; papers: number; results: DropResult[] | null;
+  summary: Record<DropStatus | "enough" | "papers", number> | null;
+}
+export function dropPapers(token: string, files: File[]): Promise<{ job: string; papers: number }> {
+  const form = new FormData();
+  for (const f of files) form.append("files", f);
+  return json(withBranch("/v1/recovery/papers/bulk"), { method: "POST", body: form }, token);
+}
+export const dropStatus = (token: string, job: string) => json<DropJob>(`/v1/recovery/papers/bulk/${encodeURIComponent(job)}`, {}, token);
+
 // ---- the test bench (a demonstration organization only; rcm/recovery_agent/evaluation/bench.py) ----------------------
 export type PaperVerdict = "enough" | "not_enough" | "unreadable";
 

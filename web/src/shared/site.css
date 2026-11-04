@@ -1412,3 +1412,9 @@
 .ask-choices { display: grid; gap: var(--s-1); margin-bottom: var(--s-2); }
 .ask-none { margin: var(--s-2) 0; }
 .ask-card .btn-block { width: 100%; justify-content: center; margin-top: var(--s-2); }
+/* a folder of papers dropped at once (BulkDrop, C10) */
+.app-shell .bulk-drop { margin-block: var(--s-4); }
+.app-shell .bulk-drop h3 { display: flex; align-items: center; gap: var(--s-2); font-size: 1rem; margin: 0 0 var(--s-1); }
+.app-shell .dropzone-compact { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); padding: var(--s-4); text-align: start; }
+.app-shell .drop-list li { padding-block: var(--s-2); border-block-end: 1px solid var(--line); overflow-wrap: anywhere; }
+.app-shell .drop-list .row-actions { display: inline-flex; flex-wrap: wrap; gap: var(--s-2); margin-inline-start: var(--s-2); }

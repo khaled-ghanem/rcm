@@ -62,7 +62,18 @@ from rcm.db.world_models import (
 from rcm.explain.nphies import error_name, is_error_code, reason_name
 from rcm.localize.glossary import arabic_name
 from rcm.logging import get_logger
-from rcm.recovery_agent import cards, outcomes, pharmacy, phi, priority, reviewer, router, sufficiency
+from rcm.recovery_agent import (
+    bulk,
+    cards,
+    extract,
+    outcomes,
+    pharmacy,
+    phi,
+    priority,
+    reviewer,
+    router,
+    sufficiency,
+)
 from rcm.recovery_agent import days as stay
 from rcm.recovery_agent.intake import DeniedItem, denied_items
 from rcm.recovery_agent.playbooks import CODING, Finding, Investigator
@@ -75,6 +86,7 @@ from rcm.recovery_agent.types import (
     ACTION_KNOWLEDGE,
     ACTION_NOT_RECOVERABLE,
     ROUTE_SETTLEMENT,
+    TASK_EMERGENCY_CARE,
 )
 from rcm.world.kb import is_sandbox
 from rcm.world.mechanisms import ROUTE_CORRECTED, ROUTE_DISPUTE, ROUTE_INFORMATION, ROUTE_JUSTIFIED
@@ -245,9 +257,12 @@ def _deadline(windows: Callable[[str, date], int], case: CaseView, item, waiting
     return item.last["decided_on"] + timedelta(days=windows(case.payer, case.service_date))
 
 
-def queue_of(code: str | None, bucket: str, action: str) -> str:
-    """The claims physician takes the clinical lines that are still to be argued; the specialist everything else."""
+def queue_of(code: str | None, bucket: str, action: str, tasks: list[dict] | None = None) -> str:
+    """The claims physician takes the clinical lines that are still to be argued, and a line whose finding leaves a
+    clinical judgement to him (TASK_EMERGENCY_CARE); the specialist everything else."""
     if bucket in (READY, DOCUMENT) and (code or "")[:2] in CLINICAL_FAMILIES and action != ACTION_CORRECT:
+        return PHYSICIAN
+    if bucket in (READY, DOCUMENT) and any(t.get("kind") == TASK_EMERGENCY_CARE for t in tasks or ()):
         return PHYSICIAN
     return SPECIALIST
 
@@ -293,7 +308,7 @@ def triage_case(tools: Toolbox, case: CaseView, windows: Callable[[str, date], i
             "payer_due": payer_due, "package": package,
             "request": request.as_dict() if request is not None else None,
             "on_file": [{"doc_ref": doc.doc_ref, "doc_type": doc.doc_type, "title": doc.title} for doc in on_file],
-            "resolution": resolution, "queue": queue_of(d.code, c["bucket"], f.action),
+            "resolution": resolution, "queue": queue_of(d.code, c["bucket"], f.action, f.tasks),
             "candidate": next(({**e.data, "decided_on": e.data["decided_on"], "valid_until": e.data["valid_until"]}
                                for e in f.evidence if f.corrections.get("confirm_pa") and e.kind == "approval"), None),
             "small": d.at_stake < small_sar, "partly_paid": bool(case.paid_items), "department": case.department,
@@ -539,6 +554,58 @@ class TriageService:
             while len(self._cache) > CACHE_SIZE:
                 self._cache.popitem(last=False)
         return out
+
+    def waiting(self, tenant: str, sites: frozenset[int] | None = None) -> list[bulk.Waiting]:
+        """The lines that wait for a paper (the "one paper" bucket), with the claim's file number to match by (C10)."""
+        rows = [r for r in self.items(tenant, sites) if r["bucket"] == DOCUMENT and r.get("request")
+                and r["request"]["doc_type"] != "contract"]
+        tools = Toolbox(self.sessions, tenant)
+        mrns: dict[str, str | None] = {}
+        for ref in {r["claim_ref"] for r in rows}:
+            try:
+                mrns[ref] = str(tools.get_case(ref).identifiers.get("mrn") or "") or None
+            except LookupError:
+                mrns[ref] = None
+        return [bulk.Waiting(r["claim_ref"], r["item_seq"], r["request"]["doc_type"],
+                             tuple(r["request"].get("alternatives") or ()), r["service_name"],
+                             r["service_date"] if isinstance(r["service_date"], date)
+                             else date.fromisoformat(str(r["service_date"])[:10]), mrns.get(r["claim_ref"]))
+                for r in rows]
+
+    def read_drop(self, tenant: str, sites: frozenset[int] | None, user: str,
+                  files: list[tuple[str, bytes]]) -> dict[str, Any]:
+        """A folder of papers (C10): each read, matched to the line that waits for it, and read for that line when the
+        match is sure; the rest listed for a person. Raises bulk.BulkError over the drop's limits."""
+        papers = bulk.unpack(files)
+        lines = self.waiting(tenant, sites)
+        results: list[dict[str, Any]] = []
+        for name, content in papers:
+            row: dict[str, Any] = {"file": name[:300], "status": bulk.UNREADABLE, "by": None, "candidates": [],
+                                   "claim_ref": None, "item_seq": None, "sufficient": None, "scan": None}
+            try:
+                if not content:
+                    raise extract.Unreadable("The file is larger than 15 MB.", "حجم الملف أكبر من 15 ميجابايت.")
+                paper = extract.read(content, name)
+            except extract.Unreadable as exc:
+                results.append({**row, "message_en": str(exc), "message_ar": exc.ar})
+                continue
+            m = bulk.match(name, "\n".join(t for _r, t in paper.sections), lines)
+            row.update(status=m.status, by=m.by, candidates=[c.brief() for c in m.candidates],
+                       message_en=m.message_en, message_ar=m.message_ar, scan=paper.scan)
+            if m.status == bulk.READ and m.line is not None:
+                row.update(claim_ref=m.line.claim_ref, item_seq=m.line.item_seq, service_name=m.line.service_name)
+                try:
+                    reading = self.evaluate(tenant, m.line.claim_ref, m.line.item_seq, user, sections=paper.sections,
+                                            title=name.rsplit("/", 1)[-1][:300], content_type=extract.content_type(name),
+                                            original=content, source={"scan": paper.scan} if paper.scan else None)
+                    row["sufficient"] = bool(reading.get("sufficient"))
+                except (NoPaperNeeded, NotDenied):  # e.g. another paper of the same drop already answered it
+                    row.update(status=bulk.NOT_NEEDED, message_en="This line no longer waits for a paper (another "
+                               "paper already answered it).", message_ar="لم يعد هذا السطر ينتظر مستندًا (أجاب عنه "
+                               "مستند آخر).")
+            results.append(row)
+        log.info("bulk drop read: %d papers", len(results))
+        return {"results": results, "summary": bulk.summary(results)}
 
     def one(self, tenant: str, claim_ref: str, seq: int) -> tuple[Toolbox, CaseView, DeniedItem, dict]:
         tools = Toolbox(self.sessions, tenant)

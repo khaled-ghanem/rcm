@@ -196,6 +196,22 @@ proposed shape (section 7). Agree the shape before building items one by one.
   same order in the Excel export; the default stays "most urgent" and the header says it ("مرتّب: الأقرب مهلةً ثم
   الأكبر مبلغًا"). Same for the claims queue (`/recovery/queue`).
 
+### 16. Talk to the agent instead of a review note; the organization's own style (raised 2026-11-04)
+
+- **Today:** the package drawer has one free-text "note" box; edits to the letter are typed by hand and re-verified.
+- **Wanted (the owner):** a chat with the agent on the package: "remove point 5", "shorter", "start with the contract",
+  "check that the approval was valid on the service date". The agent edits the letter and shows the difference; nothing
+  changes until the person accepts it. Questions are answered from the tools with the evidence id, never from memory
+  ("not found" when it is not there).
+- **Rules:** every edit passes `verify.py` (no number, date, code or fact outside the evidence); simple commands
+  (remove / reorder / shorten a cited point) work without a model; rewording uses the model.
+- **The organization's skill:** a style guide per organization (salutation, signature, phrases, per-payer preferences),
+  versioned and approved by the admin like the criteria cards; the agent drafts with it. Learning = comparing the
+  agent's draft with the letter actually sent and *proposing* style rules the admin accepts or refuses (never silent).
+  Ties in with C19 (payer-style letters).
+- **Model:** build on the local Qwen now (`services/llm_engine.py`); the owner will change the model later. Slow on CPU
+  for rewording (~2 tokens/s on the dev server), so the model-free commands come first.
+
 ## Done
 
 Sprint 1 of [recovery_change_plan.md](recovery_change_plan.md) (2026-11-03): **#1** (one rule source: corrections made by

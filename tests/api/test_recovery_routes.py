@@ -384,3 +384,22 @@ def test_a_closed_month_backtest_shows_what_was_actionable_and_stores_nothing(cl
     bad = client.post("/v1/recovery/backtest", headers=operator, files={
         "claims": ("closed.csv", b"x,y\n1,2\n", "text/csv"), "settlement": ("s.csv", settlement, "text/csv")})
     assert bad.status_code == 422 and bad.json()["error"]["code"] == "invalid_upload"
+
+
+def test_a_drop_of_papers_runs_as_a_job_only_its_organization_sees(client, token, sandbox):
+    """C10: papers dropped at once are matched and read in the background; the job answers its own organization only,
+    and a damaged zip or a drop over the limits is refused before anything is read."""
+    operator, viewer = token("operator", tenant="sandbox"), token("viewer", tenant="sandbox")
+    assert client.post("/v1/recovery/papers/bulk", files=[("files", ("a.txt", b"x", "text/plain"))],
+                       headers=viewer).status_code == 403
+    bad = client.post("/v1/recovery/papers/bulk", files=[("files", ("drop.zip", b"PK broken", "application/zip"))],
+                      headers=operator)
+    assert bad.status_code == 422 and bad.json()["error"]["code"] == "invalid_upload" and bad.json()["error"]["details"][0]["ar"]
+    r = client.post("/v1/recovery/papers/bulk", headers=operator, files=[
+        ("files", ("note.txt", b"Back pain for eight weeks despite physiotherapy, no claim number here.", "text/plain"))])
+    assert r.status_code == 202, r.text
+    job = r.json()["job"]
+    done = client.get(f"/v1/recovery/papers/bulk/{job}", headers=viewer).json()  # the test client runs the task inline
+    assert done["status"] == "done" and done["summary"]["unmatched"] == 1 and "tenant" not in done
+    assert done["results"][0]["message_ar"]
+    assert client.get(f"/v1/recovery/papers/bulk/{job}", headers=token("viewer", tenant="other")).status_code == 404

@@ -14,6 +14,7 @@ import { Icon } from "../../../shared/components/Icon";
 import { IntakeCard } from "../Intake";
 import { BacktestBox } from "./BacktestBox";
 import { BenchPanel } from "./BenchPanel";
+import { BulkDrop } from "./BulkDrop";
 import { ClaimsFileDrop } from "./ClaimsFileDrop";
 import { NeedsStrip } from "./NeedsStrip";
 import { RowDeadline } from "./Deadline";
@@ -289,6 +290,7 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
             </p>
           )}
           <NeedsStrip canEdit={canEdit} revision={data.summary} onChanged={load} />
+          {canEdit && summary.buckets.document.items > 0 && <BulkDrop onDone={load} />}
 
           <div className="segmented tri-queues" role="group" aria-label={t("tri.queue.label")} data-testid="tri-queues">
             {(["specialist", "physician"] as Queue[]).map((qu) => (

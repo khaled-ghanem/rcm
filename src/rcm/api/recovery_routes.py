@@ -10,6 +10,8 @@ Nothing is sent to a payer from here: "sent" records that a person sent the appr
 
 from __future__ import annotations
 
+import secrets
+from collections import OrderedDict
 from collections.abc import Callable
 from datetime import date
 from typing import Any, Literal
@@ -28,7 +30,8 @@ from rcm.db.crypto import MissingKey
 from rcm.db.models import AuditLog, UserAccount
 from rcm.db.world_models import ApprovalLink
 from rcm.jsonutil import json_safe
-from rcm.recovery_agent import backtest, desk, extract, needs, outcomes, pdfout, priority, triage
+from rcm.logging import get_logger
+from rcm.recovery_agent import backtest, bulk, desk, extract, needs, outcomes, pdfout, priority, triage
 from rcm.recovery_agent.evaluation import bench
 from rcm.recovery_agent.service import FourEyes, NotFound, RecoveryError, RecoveryService, WrongDesk
 from rcm.subscriptions.access import desks_of
@@ -38,6 +41,8 @@ VIEWS = Literal["ready", "document", "writeoff", "patient", "review", "done", "e
 
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 MAX_PASTED = 100_000  # characters of a pasted paper
+BULK_JOBS = 50  # drops kept in memory for their results (per process)
+log = get_logger(__name__)
 MAX_SHEET = 10_000_000  # a filled approvals sheet
 MAX_BACKTEST = 50_000_000  # a month's denial sheet
 
@@ -513,6 +518,56 @@ def register_recovery_routes(app: FastAPI) -> None:
         if reading.get("stored") and reading.get("review") and svc.reviewer_client is not None:
             background.add_task(svc.shadow_review, user.tenant_id, reading["id"])
         return json_safe(reading)
+
+    def bulk_jobs(request: Request) -> OrderedDict[str, dict[str, Any]]:
+        if not hasattr(request.app.state, "bulk_jobs"):
+            request.app.state.bulk_jobs = OrderedDict()
+        return request.app.state.bulk_jobs
+
+    @app.post("/v1/recovery/papers/bulk", status_code=202)
+    async def drop_papers(request: Request, background: BackgroundTasks, files: list[UploadFile] = File(...),
+                          site: int | None = None, user: User = Depends(require_role("operator"))):
+        """A folder of papers dropped at once (C10): files or zips, up to 200 papers and 150 MB. Each is matched to the
+        line that waits for it and read there when the match is sure; the rest come back for a person to place. The work
+        runs in the background (a scan takes seconds): poll the job. The result holds no clinical text."""
+        sites = branches.narrow(branches.scope_of(request, user, ("recovery",)), site)
+        received: list[tuple[str, bytes]] = []
+        total = 0
+        for f in files:
+            content = await f.read(bulk.MAX_TOTAL + 1)
+            total += len(content)
+            if total > bulk.MAX_TOTAL:
+                raise ApiError(413, "payload_too_large", "Drop at most 150 MB at a time")
+            received.append((f.filename or "paper", content))
+        try:
+            papers = bulk.unpack(received)  # the limits are checked before anything is read
+        except bulk.BulkError as exc:
+            raise ApiError(422, "invalid_upload", str(exc), [{"ar": exc.ar}]) from exc
+        jobs = bulk_jobs(request)
+        job = secrets.token_urlsafe(12)
+        jobs[job] = {"tenant": user.tenant_id, "user": user.user_id, "status": "running", "papers": len(papers),
+                     "results": None, "summary": None}
+        while len(jobs) > BULK_JOBS:
+            jobs.popitem(last=False)
+        svc = triage_service(request)
+
+        def run() -> None:
+            try:
+                out = svc.read_drop(user.tenant_id, sites, user.user_id, papers)
+                jobs[job].update(status="done", **out)
+            except Exception as exc:  # the job says it failed; the log carries the type only
+                log.error("bulk drop failed: %s", type(exc).__name__)
+                jobs[job].update(status="failed")
+
+        background.add_task(run)  # a plain function: Starlette runs it in a worker thread
+        return {"job": job, "papers": len(papers), "status": "running"}
+
+    @app.get("/v1/recovery/papers/bulk/{job}")
+    def drop_status(job: str, request: Request, user: User = Depends(require_role("viewer"))):
+        found = bulk_jobs(request).get(job)
+        if found is None or found["tenant"] != user.tenant_id:
+            raise ApiError(404, "not_found", "No such drop")
+        return json_safe({k: v for k, v in found.items() if k not in ("tenant", "user")})
 
     @app.get("/v1/recovery/claims/{claim_ref}/items/{seq}/paper")
     def line_paper(claim_ref: str, seq: int, request: Request, user: User = Depends(require_role("viewer"))):
