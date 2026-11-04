@@ -61,6 +61,7 @@ from rcm.models.registry import Registry
 from rcm.models.service import ScoringService
 from rcm.outcomes.appeal import AppealService
 from rcm.outcomes.memory import tenant_memory
+from rcm.recovery_agent import ocr
 from rcm.recovery_agent.agent import PlaybookAgent
 from rcm.recovery_agent.cards import seed_library
 from rcm.recovery_agent.factory import refiner_factory, reviewer_client
@@ -155,6 +156,7 @@ def create_app(
         seed_official(app.state.sessions)  # shared NPHIES / CHI sections of the knowledge base (idempotent)
     except Exception as exc:
         log.error("regulation seed failed: %s", type(exc).__name__)
+    ocr.configure(settings.ocr)  # scanned papers (rcm.recovery_agent.ocr); unavailable engines are reported per paper
     try:
         seed_library(app.state.sessions)  # the criteria cards' shared drafts (idempotent; never used until approved)
     except Exception as exc:

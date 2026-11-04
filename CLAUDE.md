@@ -1074,3 +1074,27 @@ mapping was already there. Recent updates and invariants for Claude to keep in m
   admin), web tabs "Criteria cards" and "Report"; owner tab "Validation month" (`/v1/owner/tenants/{id}/pilot`, `/purge`),
   the backtest's totals as baseline (`baseline` form field, admin). Alembic 0027.
 - Lesson: a QA tenant made only by uploads has no `tenants` row, so tenant settings 404 until one exists.
+
+## 34. Denial Recovery sprint 4, first part (2026-11-04; the plan's "Sprint 4")
+
+- **Scans (backlog #8):** `recovery_agent/ocr.py` (Tesseract `ara+eng`, pypdfium2 for scanned PDFs, 10 pages, refuse
+  under mean confidence 75, `NoEngine` -> "not available on this server", `RCM_OCR=off`); `extract.read` -> `Paper`
+  (sections + `scan`), `sections_of` unchanged; the reading carries `scan`, the drawer warns to compare quotes. PDF text
+  is NFKC-normalised (Arabic presentation forms, ligatures) and an Arabic line's leading stop moves to its end. Extra
+  `ocr`; the API image and CI install tesseract-ocr(-ara, -eng); a real-engine test runs only where it is installed.
+  Local check: `docker build` from a python:3.12-slim + tesseract image and run `extract.read` with `src` mounted.
+- **Specialty paths:** kind `dental` (SBS chapter 6 or name) -> `dental_chart` with groups tooth + dental_finding;
+  reserve antibiotics (`router.RESTRICTED_ANTIBIOTIC`) -> `infection` (before the inpatient branch); ICU bed days ->
+  `icu_care` day by day (`days.assess(..., kind)`, ward days accept ICU care too); CV-4-3 -> prescription checked by
+  `pharmacy.check` (sig: dose x times a day x days, EN/AR) -> `quantity_check` in the reading; triage rows of medicines
+  carry `supply` (units a day from days_supply) and, for CV-4-10, `sfda` (`pharmacy.SFDA`, today `NotConfigured`).
+  New criteria in `router.CRITERIA` + `sufficiency.DETECT`: tooth, dental_finding, infection, icu_care; `acute_day`
+  now lives in DETECT (days.ACUTE points to it). NEGATION reads "off X" / "weaned off X" as stopped.
+- **Cards:** 30 library drafts (`cards.DRAFTS`), no sources (the approving clinician cites them); `match.none`
+  excludes neighbours; `seed_library` adds a new draft version when the library's own latest draft changed, never
+  touching approved / active versions or an organization's card. Tests: tests/unit/recovery_agent/test_specialties.py,
+  test_ocr.py. Bench 40 cases / 32 papers.
+- **Lesson:** writing Python source through a heredoc with `\b` in a normal (non-raw) string writes a backspace
+  character; use raw strings (r'''...''') for regex edits, and grep for `\x08` after.
+- Not yet: the bulk drop zone (C10), the printed round sheet (C42), the settlement PDF / finance step, eligibility card
+  and tables of benefits, the pdf.js page view, time logging, and the later rounds (C52, C54, C19).

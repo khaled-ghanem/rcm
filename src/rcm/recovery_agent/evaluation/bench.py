@@ -16,7 +16,9 @@ from __future__ import annotations
 import argparse
 import csv
 import io
+import struct
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
@@ -45,16 +47,16 @@ from rcm.world.official import RESPONSE_DAYS
 
 PREFIX = "SAMPLE-"
 ENOUGH, NOT_ENOUGH, UNREADABLE = "enough", "not_enough", "unreadable"
-PDF, DOCX, TXT, SCAN = "pdf", "docx", "txt", "scan"
+PDF, DOCX, TXT, SCAN, PHOTO = "pdf", "docx", "txt", "scan", "photo"
 CONTENT_TYPES = {PDF: "application/pdf", SCAN: "application/pdf", TXT: "text/plain; charset=utf-8",
-                 DOCX: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
-SUFFIX = {PDF: ".pdf", SCAN: ".pdf", TXT: ".txt", DOCX: ".docx"}
+                 DOCX: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", PHOTO: "image/png"}
+SUFFIX = {PDF: ".pdf", SCAN: ".pdf", TXT: ".txt", DOCX: ".docx", PHOTO: ".png"}
 
 
 @dataclass(frozen=True)
 class Paper:
     key: str
-    kind: str  # pdf | docx | txt | scan
+    kind: str  # pdf | docx | txt | scan | photo
     title_en: str
     title_ar: str
     text: str
@@ -172,7 +174,9 @@ CASES: tuple[Case, ...] = (
                    "Back pain for 1 week. No red flags: no numbness, no weakness, no weight loss, no fever. MRI LUMBAR SPINE "
                    "requested to rule out pathology. O/E: mild paraspinal tenderness.", NOT_ENOUGH),
              Paper("mn-scan-clinic-scan", SCAN, "A scanned page (image only)", "صفحة ممسوحة ضوئيًا (صورة فقط)", "",
-                   UNREADABLE))),
+                   UNREADABLE),
+             Paper("mn-scan-clinic-photo", PHOTO, "A blurred phone photo of the note", "صورة مهزوزة للملاحظة بالهاتف",
+                   "", UNREADABLE))),
     Case("mn-lab", "Lab test not justified (MN-1-1)", "تحليل غير مبرر (MN-1-1)",
          "The note must link the test to a reason (an out-of-range result to follow, a treatment to adjust).",
          "يجب أن تربط الملاحظة التحليل بسبب (نتيجة خارج المدى تُتابع، أو علاج يُعدَّل).",
@@ -183,6 +187,32 @@ CASES: tuple[Case, ...] = (
                    "is repeated to adjust treatment.", ENOUGH),
              Paper("mn-lab-vague", TXT, "\"Requested by the patient\"", "«بطلب من المريض»",
                    "Routine check requested by the patient. HBA1C requested.", NOT_ENOUGH))),
+    Case("mn-dental", "Root canal not justified (MN-1-1)", "علاج عصب غير مبرر (MN-1-1)",
+         "A dental line is answered by the tooth and what was found on it (C26), from the dental chart; a chart that "
+         "names the tooth but finds nothing wrong with it is not an answer.",
+         "يُرد على بند الأسنان برقم السن وما وُجد فيه (C26)، من سجل الأسنان؛ والسجل الذي يذكر السن ولا يجد فيه علة ليس ردًا.",
+         "BUPA", "outpatient", "DENTAL", (Line("SMP-DEN1", "ROOT CANAL TREATMENT - MOLAR", "DENTAL", 950,
+                                              reasons=("MN-1-1",)),),
+         "document", "re_adjudication", "dental_chart", diagnoses=("K04.0",), papers=(
+             Paper("mn-dental-enough", TXT, "Dental chart with the tooth and the finding", "سجل أسنان بالسن والموجود",
+                   "Tooth 36 MOD: deep caries reaching the pulp, lingering pain to cold, tender to percussion. Periapical "
+                   "X-ray: widened PDL space at the mesial root. Plan: root canal treatment.", ENOUGH),
+             Paper("mn-dental-nothing", TXT, "A chart that finds nothing wrong", "سجل لا يجد علة",
+                   "Tooth 36 examined: no caries, not tender to percussion, no swelling. Patient asks for root canal "
+                   "treatment.", NOT_ENOUGH))),
+    Case("mn-reserve-antibiotic", "Reserve antibiotic not justified (MN-1-1)", "مضاد حيوي مقيَّد غير مبرر (MN-1-1)",
+         "A reserve antibiotic is paid on proof of a bacterial infection (C25): the culture, or raised infection "
+         "markers; a fever alone and an empirical start are not proof.",
+         "يُدفع المضاد الحيوي المقيَّد عند ثبوت العدوى البكتيرية (C25): المزرعة أو ارتفاع مؤشرات الالتهاب؛ والحمى وحدها "
+         "والبدء التجريبي ليسا دليلًا.",
+         "TAWUNIYA", "emergency", "INTERNAL MEDICINE", (Line("SMP-MED9", "MEROPENEM 1 GM VIAL", "PHARMACY", 420,
+                                                           quantity=3, reasons=("MN-1-1",)),),
+         "document", "re_adjudication", "lab_result", diagnoses=("N10",), papers=(
+             Paper("mn-reserve-culture", PDF, "Culture with its sensitivities", "مزرعة مع حساسيتها",
+                   "Urine culture grew Escherichia coli (ESBL producer), resistant to ceftriaxone and ciprofloxacin, "
+                   "sensitive to meropenem.", ENOUGH),
+             Paper("mn-reserve-fever", TXT, "Fever and an empirical start", "حمى وبدء تجريبي",
+                   "Temperature 38.6 C, dysuria. Started meropenem empirically.", NOT_ENOUGH))),
     Case("mn-medicine", "Medicine not justified (MN-1-1)", "دواء غير مبرر (MN-1-1)",
          "A second-line medicine needs the first line that failed; a reason written for another service on the same claim "
          "does not count.",
@@ -475,6 +505,18 @@ def _pdf_text(lines: list[str] | None) -> bytes:
     return out + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
 
 
+def _photo(width: int = 320, height: int = 200) -> bytes:
+    """A grey, grainy PNG with no legible line: what a blurred phone photo of a note gives the reader. Written by hand
+    (no imaging library) so the bench needs none; with OCR installed it is refused as unclear, without it as a scan."""
+    rows = b"".join(b"\x00" + bytes((150 + (x * 7 + y * 13) % 60) for x in range(width)) for y in range(height))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)  # 8-bit greyscale
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
+
+
 def _wrap(text: str, width: int = 88) -> list[str]:
     """The paper as printed: each paragraph wrapped at `width` characters, so sentences run over lines."""
     lines: list[str] = []
@@ -516,6 +558,8 @@ def paper_file(paper: Paper) -> tuple[bytes, str, str]:
         content = _pdf_text(_wrap(paper.text))
     elif paper.kind == SCAN:
         content = _pdf_text(None)
+    elif paper.kind == PHOTO:
+        content = _photo()
     elif paper.kind == DOCX:
         content = _docx(paper.text)
     else:

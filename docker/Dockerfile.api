@@ -4,9 +4,11 @@ FROM python:3.12-slim
 # or run the model in the `llm` service (llama.cpp server) and set RCM_LOCAL_LLM_BASE_URL.
 ARG LLAMA_CPP_INDEX=https://abetlen.github.io/llama-cpp-python/whl/cpu
 # the API image on a server that runs the model in its own llama.cpp container needs no local-llm extra
-ARG EXTRAS=postgres,aws,local-llm,dictation
+ARG EXTRAS=postgres,aws,local-llm,dictation,ocr
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
-RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 && rm -rf /var/lib/apt/lists/*
+# tesseract with Arabic and English reads scanned papers (rcm/recovery_agent/ocr.py, the `ocr` extra)
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY pyproject.toml ./
 COPY src ./src

@@ -393,6 +393,11 @@ export interface PaperReading {
   correction: (Bilingual & { pa_ref: string }) | null;
   /** numbers or codes of the justification found in neither the claim nor the paper (empty when fine) */
   unsupported: string[];
+  /** a scanned paper read by OCR (rcm/recovery_agent/ocr.py): the quotes are what the machine read */
+  scan?: { engine: string; languages: string; confidence: number; pages_read: number; pages_total: number } | null;
+  /** a prescription read for a medicine line (C25): what it covers against the quantity claimed */
+  quantity_check?: { status: "covered" | "more_than_prescribed" | "not_readable"; quantity: number; covers: number | null;
+    quote: string | null; section: string | null } | null;
   /** false in a demonstration organization: read, not kept */
   stored: boolean;
   doc_ref?: string | null;
@@ -494,6 +499,10 @@ export interface TriageLine {
   query?: DoctorQuery | null;
   /** the escalation bar: hours to the end of the day the answer is due */
   hours_left?: number | null;
+  /** a medicine line (C25): units a day from the sheet's days' supply */
+  supply?: { quantity: number; days_supply: number; per_day: number };
+  /** a "not approved by the Saudi FDA" denial: what the SFDA source says (today: not checked) */
+  sfda?: { status: string; en: string; ar: string };
 }
 
 export interface ViewCell { items: number; at_stake: number; expected: number }

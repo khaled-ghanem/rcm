@@ -27,7 +27,7 @@ services:
       context: ../..
       dockerfile: docker/Dockerfile.api
       args:
-        EXTRAS: aws,claude
+        EXTRAS: aws,claude,ocr
     env_file: ${HOME}/teriaq-demo/.env
     environment:
       <<: *env

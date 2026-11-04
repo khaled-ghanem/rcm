@@ -26,7 +26,7 @@ services:
       context: ../..
       dockerfile: docker/Dockerfile.api
       args:
-        EXTRAS: aws,dictation
+        EXTRAS: aws,dictation,ocr
     env_file: ${HOME}/teriaq/.env
     environment:
       RCM_ENV: prod

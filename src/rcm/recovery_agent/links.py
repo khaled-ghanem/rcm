@@ -52,6 +52,10 @@ SENTENCES = {
     "admission": "The patient was admitted because {v}.",
     "change": "Since the last one: {v}.",
     "acute_day": "Hospital care that day: {v}.",
+    "tooth": "Tooth treated: {v}.",
+    "dental_finding": "Finding on the tooth: {v}.",
+    "infection": "Signs of a bacterial infection: {v}.",
+    "icu_care": "Intensive care that day: {v}.",
 }
 SENTENCES_AR = {
     "complaint": "حضر المريض بـ {v}.", "duration": "استمرت الشكوى {v}.", "red_flags": "علامة خطورة في الزيارة: {v}.",
@@ -60,6 +64,8 @@ SENTENCES_AR = {
     "indication": "طُلبت {service} بسبب {v}.", "diagnosis": "التقييم: {v}.", "history": "سوابق: {v}.",
     "plan": "الخطة: {v}.", "admission": "أُدخل المريض بسبب {v}.", "change": "منذ المرة السابقة: {v}.",
     "acute_day": "الرعاية في المستشفى ذلك اليوم: {v}.",
+    "tooth": "السن المعالَج: {v}.", "dental_finding": "الموجود في السن: {v}.",
+    "infection": "دلائل العدوى البكتيرية: {v}.", "icu_care": "الرعاية المركزة ذلك اليوم: {v}.",
 }
 
 
@@ -105,8 +111,13 @@ def questions(missing: list[dict[str, Any]], days: list[dict[str, Any]] | None =
     For the denied days of a stay (C27), one per day."""
     if days:
         return [{"key": f"acute_day:{d['day']}", "type": "acute_day", "day": d["day"], "date": d["date"],
-                 "en": f"Day {d['day']} ({d['date']}): why did the patient still need hospital care that day?",
-                 "ar": f"اليوم {d['day']} ({d['date']}): لماذا احتاج المريض للبقاء في المستشفى ذلك اليوم؟",
+                 "icu": d.get("kind") == "icu_care",
+                 "en": (f"Day {d['day']} ({d['date']}): what intensive care did the patient receive that day?"
+                        if d.get("kind") == "icu_care" else
+                        f"Day {d['day']} ({d['date']}): why did the patient still need hospital care that day?"),
+                 "ar": (f"اليوم {d['day']} ({d['date']}): ما الرعاية المركزة التي تلقاها المريض ذلك اليوم؟"
+                        if d.get("kind") == "icu_care" else
+                        f"اليوم {d['day']} ({d['date']}): لماذا احتاج المريض للبقاء في المستشفى ذلك اليوم؟"),
                  "numeric": False, "choices": list(CHOICES)} for d in days]
     out = []
     for m in missing:
@@ -149,7 +160,7 @@ def clean_answers(asked: list[dict[str, Any]], answers: list[dict[str, Any]]) ->
         if choice in ("present", "other") and not words:
             raise LinkError("invalid_answer", f"{q['en']}: please write what was found")
         out[q["key"]] = {"key": q["key"], "type": q["type"], "choice": choice, "words": words, "value": value,
-                         "day": q.get("day"), "date": q.get("date")}
+                         "day": q.get("day"), "date": q.get("date"), "icu": bool(q.get("icu"))}
     return list(out.values())
 
 
@@ -169,8 +180,10 @@ def addendum(visit: dict[str, Any], answers: list[dict[str, Any]], words: str, d
         if a["choice"] == "present":
             v = a["words"] + (f" ({a['value']})" if a.get("value") else "")
             if a["type"] == "acute_day":
-                en.append(f"Day {a['day']} ({a['date']}): hospital care that day: {v}.")
-                ar.append(f"اليوم {a['day']} ({a['date']}): الرعاية في المستشفى ذلك اليوم: {v}.")
+                care_en, care_ar = (("intensive care that day", "الرعاية المركزة ذلك اليوم") if a.get("icu")
+                                    else ("hospital care that day", "الرعاية في المستشفى ذلك اليوم"))
+                en.append(f"Day {a['day']} ({a['date']}): {care_en}: {v}.")
+                ar.append(f"اليوم {a['day']} ({a['date']}): {care_ar}: {v}.")
                 continue
             en.append(SENTENCES[a["type"]].format(v=v, service=service))
             ar.append(SENTENCES_AR[a["type"]].format(v=v, service=service))

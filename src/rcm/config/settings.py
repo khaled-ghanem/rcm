@@ -148,6 +148,7 @@ class Settings(BaseSettings):
     # where it runs (a legal opinion before clinical text leaves the Kingdom); "on" uses the writer model of a hosted
     # provider, never a small local one, and only ever in shadow (C38)
     recovery_reviewer: str = "off"  # off | on
+    ocr: str = "auto"  # auto (read scanned papers when tesseract with ara + eng is installed) | off
     advise_timeout_ms: int = 1500
     alert_webhook_url: str | None = None
 

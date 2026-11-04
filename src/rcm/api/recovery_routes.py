@@ -475,14 +475,16 @@ def register_recovery_routes(app: FastAPI) -> None:
         sections: list[tuple[str, str]] | None = None  # None with doc_ref: the paper on file is read
         title, content_type = "", "text/plain"
         original: bytes | None = None
+        scan: dict | None = None  # how a scanned paper was read (OCR), kept with the reading
         if doc_ref:
             sections = None
         elif file is not None and file.filename:
             content = await file.read(extract.MAX_BYTES + 1)
             try:
-                sections = extract.sections_of(content, file.filename)
+                paper = await run_in_threadpool(extract.read, content, file.filename)  # OCR takes seconds
             except extract.Unreadable as exc:
                 raise ApiError(422, "unreadable_document", str(exc), [{"ar": exc.ar}]) from exc
+            sections, scan = paper.sections, paper.scan
             title, content_type = file.filename[:300], extract.content_type(file.filename)
             original = content
         elif text and text.strip():
@@ -496,7 +498,8 @@ def register_recovery_routes(app: FastAPI) -> None:
         def run() -> dict:
             try:
                 return svc.evaluate(user.tenant_id, claim_ref, seq, user.user_id, sections=sections, title=title,
-                                    content_type=content_type, doc_ref=doc_ref or None, original=original)
+                                    content_type=content_type, doc_ref=doc_ref or None, original=original,
+                                    source={"scan": scan} if scan else None)
             except triage.NotDenied as exc:
                 raise ApiError(404, "not_found", "No denied line with this claim and item") from exc
             except triage.NoPaperNeeded as exc:

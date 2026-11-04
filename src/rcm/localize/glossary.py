@@ -82,6 +82,7 @@ DOCUMENT_TYPES = {  # document type -> (English, Arabic), as a letter or a check
     "ecg": ("ECG tracing and report", "تخطيط القلب وتقريره"),
     "prescription": ("prescription", "الوصفة الطبية"),
     "dispensing_record": ("pharmacy dispensing record", "سجل صرف الصيدلية"),
+    "dental_chart": ("dental chart and X-ray report of the tooth", "سجل الأسنان وتقرير أشعة السن"),
     "contract": ("payer contract (prices and exclusions)", "عقد شركة التأمين (الأسعار والاستثناءات)"),
     "daily_notes": ("progress notes, vital signs and medication record of the denied days",
                     "ملاحظات التقدم والعلامات الحيوية وسجل الأدوية للأيام المرفوضة"),

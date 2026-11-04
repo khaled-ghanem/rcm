@@ -13,6 +13,7 @@ from rcm.api.accounts import create_account
 from rcm.api.security import create_token
 from rcm.db.models import Tenant
 from rcm.db.world_models import ClinicianLink
+from rcm.recovery_agent import cards
 from rcm.recovery_agent.evaluation import bench
 from rcm.subscriptions.access import clear_cache
 
@@ -183,7 +184,7 @@ def test_stay_days_are_argued_day_by_day(client, noor):
 def test_cards_the_payers_conditions_and_the_reviewers_labels(client, noor):
     who, refs = noor
     listed = client.get("/v1/recovery/cards", headers=who("look")).json()["cards"]
-    assert len(listed) == 10 and all(c["shared"] and c["versions"][0]["status"] == "draft" for c in listed)
+    assert len(listed) == len(cards.DRAFTS) and all(c["shared"] and c["versions"][0]["status"] == "draft" for c in listed)
     shared = client.post("/v1/recovery/cards/mri-lumbar/versions/1/approve", json={"reviewer": "Dr. X"}, headers=who("doc"))
     assert shared.status_code == 403 and shared.json()["error"]["code"] == "shared_card"
     card = {"key": "knee-xray", "title_en": "Knee X-ray", "title_ar": "أشعة الركبة", "words": [["X-RAY", "XRAY"], ["KNEE"]],

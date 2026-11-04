@@ -22,14 +22,7 @@ from rcm.recovery_agent.router import iso
 
 BED_DAY = re.compile(r"\b(BED|ROOM|WARD|ICU|CCU|NICU|PICU|HDU|ACCOMMODATION|ADMISSION DAY|PER DAY|DAILY CHARGE|"
                      r"INPATIENT DAY|STAY|LODGING)\b")
-ACUTE = re.compile(
-    r"\bIV\b|intravenous|\binfusion\b|oxygen|\bO2\b|nasal cannula|high[- ]flow|non-?rebreather|ventilat|\bNIV\b|BiPAP|"
-    r"CPAP|\bfebrile\b|\bfever\b|temp(erature)?\s*(of\s*)?3[89](\.\d)?|hypotens|tachycard|tachypn|desaturat|SpO2\s*(of\s*)?[5-8]\d"
-    r"|SpO2\s*9[0-2]|unstable|deteriorat|\bdrain\b|chest tube|\bNPO\b|nil by mouth|awaiting (surgery|the procedure|"
-    r"procedure|theatre|OR|the operation|operation|biopsy|endoscopy)|scheduled for (surgery|theatre|the procedure)|"
-    r"continuous monitoring|cardiac monitor|telemetry|close monitoring|sepsis|septic|blood transfusion|transfused|"
-    r"insulin infusion|heparin infusion|electrolyte replacement|potassium replacement|vomiting|unable to tolerate oral|"
-    r"وريدي|أكسجين|حمى|حرارة مرتفعة|هبوط (في )?الضغط|نزيف|أنبوب تصريف|مراقبة مستمرة|ينتظر (العملية|الإجراء)", re.I)
+ACUTE = sufficiency.DETECT["acute_day"]  # hospital care that day (the pattern lives with the other readers)
 MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
 DAY_NUMBER = re.compile(r"(?i)^\s*(?:hospital\s+)?(?:day|d)\s*[#:.-]?\s*(\d{1,2})\b|^\s*(?:اليوم|يوم)\s*(\d{1,2})")
 DATE_MARK = (
@@ -106,13 +99,17 @@ def blocks(sections: list[tuple[str, str]], days: list[Day]) -> dict[int, list[t
     return out
 
 
-def assess(sections: list[tuple[str, str]], days: list[Day]) -> list[dict[str, Any]]:
-    """Each denied day with the sentence of that day that shows acute care (verbatim), or nothing found."""
+def assess(sections: list[tuple[str, str]], days: list[Day], kind: str = "acute_day") -> list[dict[str, Any]]:
+    """Each denied day with the sentence of that day that shows acute care (verbatim), or nothing found. `kind`
+    "icu_care": an intensive-care day, argued only by intensive care (a ward-level sentence does not answer it)."""
     found = blocks(sections, days)
+    icu = sufficiency.DETECT["icu_care"]
+    patterns = (icu,) if kind == "icu_care" else (ACUTE, icu)  # intensive care is hospital care too
     out = []
     for d in days:
-        hit = next(((ref, s) for ref, s in found.get(d.number, []) if sufficiency._affirmed(ACUTE, s)), None)
-        out.append({"day": d.number, "date": d.on.isoformat(), "status": "met" if hit else "not_found",
+        hit = next(((ref, s) for ref, s in found.get(d.number, [])
+                    if any(sufficiency._affirmed(rx, s) for rx in patterns)), None)
+        out.append({"day": d.number, "date": d.on.isoformat(), "kind": kind, "status": "met" if hit else "not_found",
                     "quote": hit[1][:sufficiency.QUOTE_CHARS] if hit else None, "section": hit[0] if hit else None,
                     "seen": bool(found.get(d.number))})
     return out
@@ -142,6 +139,8 @@ def cdi_query(i: sufficiency.Item, rows: list[dict[str, Any]], title: str) -> di
     open_days = [r for r in rows if r["status"] != "met"]
     days_en = ", ".join(f"day {r['day']} ({r['date']})" for r in open_days)
     days_ar = "، ".join(f"اليوم {r['day']} ({r['date']})" for r in open_days)
+    if rows and rows[0].get("kind") == "icu_care":
+        return _icu_query(i, rows, title, days_en, days_ar)
     en = [f"Documentation query: claim {i.claim_ref}, item {i.seq} ({i.service_name}): the payer did not pay "
           f"{len(rows)} day(s) of the stay ({i.code or '-'}).",
           f"The notes provided ({title}) do not show why the patient still needed hospital care on: {days_en}.",
@@ -153,4 +152,21 @@ def cdi_query(i: sufficiency.Item, rows: list[dict[str, Any]], title: str) -> di
           f"الملاحظات المقدَّمة ({iso(title)}) لا تبيّن سبب حاجة المريض إلى البقاء في المستشفى في: {days_ar}.",
           "إن كان المريض قد تلقى أدوية وريدية أو أكسجين أو مراقبة مستمرة أو كان ينتظر إجراءً في تلك الأيام، فأضف ملحقًا "
           "مؤرخًا لكل يوم يوضح أنه ملحق. وإن لم يكن فاذكر ذلك صراحةً: لن يُرسل شيء لشركة التأمين عن تلك الأيام."]
+    return {"en": "\n".join(en), "ar": "\n".join(ar)}
+
+
+def _icu_query(i: sufficiency.Item, rows: list[dict[str, Any]], title: str, days_en: str, days_ar: str) -> dict[str, str]:
+    en = [f"Documentation query: claim {i.claim_ref}, item {i.seq} ({i.service_name}): the payer did not pay "
+          f"{len(rows)} intensive-care day(s) as such ({i.code or '-'}).",
+          f"The notes provided ({title}) do not show intensive care on: {days_en}.",
+          "If the patient needed a drug to support the blood pressure, breathing support (a ventilator, BiPAP or "
+          "high-flow oxygen), a titrated infusion or hourly neurological checks on those days, please add a dated "
+          "addendum for each day, marked as an addendum. If not, please say so: those days will not be argued as "
+          "intensive care."]
+    ar = [f"استفسار توثيق: المطالبة {i.claim_ref}، البند {i.seq} ({iso(i.service_name)}): لم تدفع شركة التأمين "
+          f"{len(rows)} يوم عناية مركزة بصفتها هذه ({i.code or '-'}).",
+          f"الملاحظات المقدَّمة ({iso(title)}) لا تبيّن رعاية مركزة في: {days_ar}.",
+          "إن احتاج المريض في تلك الأيام دواءً لدعم ضغط الدم، أو دعمًا للتنفس (جهاز تنفس صناعي أو BiPAP أو أكسجين عالي "
+          "التدفق)، أو تسريبًا يُعاير، أو فحصًا عصبيًا كل ساعة، فأضف ملحقًا مؤرخًا لكل يوم يوضح أنه ملحق. وإن لم يكن "
+          "فاذكر ذلك صراحةً: لن تُطلب تلك الأيام بصفتها عناية مركزة."]
     return {"en": "\n".join(en), "ar": "\n".join(ar)}

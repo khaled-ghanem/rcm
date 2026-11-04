@@ -219,7 +219,7 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
                   </ul>
                 </div>
               )}
-              <Dropzone accept=".pdf,.docx,.txt" title={t("tri.paper.upload")} hint={t("tri.paper.formats")} disabled={busy != null}
+              <Dropzone accept=".pdf,.docx,.txt,.png,.jpg,.jpeg,.tif,.tiff,.webp" title={t("tri.paper.upload")} hint={t("tri.paper.formats")} disabled={busy != null}
                 onFile={(file) => file && void read("file", { file })} />
               <Disclosure title={t("tri.paper.pasteInstead")} icon="letter" testId="tri-paste">
                 <label className="field tri-paste">
@@ -263,6 +263,11 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
         <div><dt>{t("tri.facts.owner")}</dt><dd>{enumLabel(t, "tri.owner", line.owner)}</dd></div>
       </dl>
       {line.payer_note && <p className="evidence"><Icon name="payer" /> <span>{t("tri.facts.payerNote")}: «<bdi dir="auto">{line.payer_note}</bdi>»</span></p>}
+      {line.supply && (
+        <p className="muted small" data-testid="tri-supply">{t("tri.supply", { qty: fmt.num(line.supply.quantity),
+          days: fmt.num(line.supply.days_supply), per: fmt.num(line.supply.per_day) })}</p>
+      )}
+      {line.sfda && <p className="evidence small" data-testid="tri-sfda"><Icon name="info" size={14} /> {ar ? line.sfda.ar : line.sfda.en}</p>}
       <ErrorBanner message={problem} />
 
       {physician ? (
@@ -306,6 +311,7 @@ function grouped(found: FoundQuote[]): { quote: string; section: string; labels:
  * send (the justification with its NPHIES message, the correction, or the question to the doctor). */
 function Reading({ reading, line, output }: { reading: PaperReading; line: TriageLine; output: "portal" | "fhir" }) {
   const t = useT();
+  const fmt = useFmt();
   const { lang } = useLang();
   const { token } = useAuth();
   const [out, setOut] = useState<"en" | "ar">(lang);
@@ -347,6 +353,15 @@ function Reading({ reading, line, output }: { reading: PaperReading; line: Triag
         <span className="muted small" dir="auto">{t("tri.result.from", { title: reading.title })}</span>
       </div>
       <p className="muted small">{t(reading.stored ? "tri.result.kept" : "tri.result.notKept")}</p>
+      {reading.quantity_check && reading.quantity_check.status !== "not_readable" && (
+        <p className={`evidence small${reading.quantity_check.status === "covered" ? "" : " warn"}`} data-testid="tri-qty">
+          {t(reading.quantity_check.status === "covered" ? "tri.qty.covered" : "tri.qty.more", {
+            covers: fmt.num(reading.quantity_check.covers ?? 0), qty: fmt.num(reading.quantity_check.quantity) })}</p>
+      )}
+      {reading.scan && (
+        <p className="evidence small" data-testid="tri-scan"><Icon name="info" size={14} /> {t("tri.result.scan", {
+          pct: fmt.num(Math.round(reading.scan.confidence)) })}</p>
+      )}
       {reading.found.length > 0 && (
         <>
           <p className="small"><strong>{t("tri.result.found")}</strong></p>

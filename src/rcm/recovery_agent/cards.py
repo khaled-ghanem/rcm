@@ -75,6 +75,14 @@ _PLAN = _c("plan", "plan", "The treatment plan and its goals", "الخطة ال�
            "What is planned, how many sessions, and what it should achieve", "ما هو مخطط، وعدد الجلسات، وما يُراد تحقيقه",
            "treatment_plan")
 
+_TOOTH = _c("tooth", "tooth", "The tooth, by its number", "السن برقمه",
+            "The tooth number (FDI, for example 36) with the surfaces treated", "رقم السن (بنظام FDI، مثل 36) مع الأسطح "
+            "المعالَجة", "dental_chart")
+_INFECTION = _c("infection", "infection", "Proof of a bacterial infection", "دليل العدوى البكتيرية",
+                "A culture that grew an organism (with its sensitivities), or raised white cells, CRP or procalcitonin",
+                "مزرعة نمت فيها جرثومة (مع حساسيتها)، أو ارتفاع كريات الدم البيضاء أو CRP أو البروكالسيتونين", "lab_result")
+
+
 DRAFTS: tuple[dict[str, Any], ...] = (
     {"key": "mri-lumbar", "title_en": "MRI of the lumbar spine", "title_ar": "رنين مغناطيسي للفقرات القطنية",
      "match": {"kinds": ["imaging"], "all": [["MRI", "MAGNETIC"], ["LUMBAR", "LUMBOSACRAL", "L-SPINE", "L SPINE", "LS SPINE"]]},
@@ -122,6 +130,255 @@ DRAFTS: tuple[dict[str, Any], ...] = (
     {"key": "physiotherapy", "title_en": "Physiotherapy sessions", "title_ar": "جلسات العلاج الطبيعي",
      "match": {"all": [["PHYSIO", "PHYSICAL THERAPY", "REHAB", "PHYSICAL THERAP"]]},
      "criteria": [_NEED, _EXAM, _PLAN, _FAILED], "groups": [["indication"], ["exam"], ["plan"]]},
+    # ---- the second twenty (C31, 2026-11-04): families chosen from the plan's list and a Saudi payer's usual
+    # medical-necessity denials; criteria in our own words, written as a claims physician reads a denied line ----
+    {"key": "biologics", "title_en": "Biologic medicines", "title_ar": "الأدوية البيولوجية",
+     "match": {"all": [["ADALIMUMAB", "INFLIXIMAB", "ETANERCEPT", "GOLIMUMAB", "CERTOLIZUMAB", "USTEKINUMAB",
+                        "SECUKINUMAB", "IXEKIZUMAB", "TOCILIZUMAB", "RITUXIMAB", "VEDOLIZUMAB", "DUPILUMAB",
+                        "OMALIZUMAB", "MEPOLIZUMAB", "BENRALIZUMAB", "GUSELKUMAB", "RISANKIZUMAB", "HUMIRA", "REMICADE",
+                        "ENBREL", "STELARA", "COSENTYX", "DUPIXENT", "XOLAIR", "ACTEMRA"]]},
+     "criteria": [_NEED, _c("diagnosis", DIAGNOSIS, "A condition the medicine is used for, on the claim",
+                            "مرض يُستعمل له الدواء، في المطالبة",
+                            "Rheumatoid or psoriatic arthritis, ankylosing spondylitis, psoriasis, Crohn's disease or "
+                            "ulcerative colitis, severe asthma, atopic dermatitis, chronic urticaria",
+                            "التهاب المفاصل الروماتويدي أو الصدفي، التهاب الفقار اللاصق، الصدفية، داء كرون أو التهاب "
+                            "القولون التقرحي، الربو الشديد، التهاب الجلد التأتبي، الشرى المزمن", "claim",
+                            ("M05", "M06", "M07", "L40", "M45", "K50", "K51", "J45", "L20", "L50", "L73.2")),
+                  _c("failed_treatment", "failed_treatment", "The standard treatment tried first and why it was stopped",
+                     "العلاج المعتاد الذي جُرِّب أولًا وسبب إيقافه",
+                     "Which conventional medicine (for example methotrexate, or inhaled steroids at a high dose), for how "
+                     "long, and that it did not control the disease or was not tolerated (the usual length is for the "
+                     "reviewing clinician to set)", "أي دواء تقليدي (مثل الميثوتريكسات أو الستيرويد المستنشق بجرعة عالية) "
+                     "ومدته، وأنه لم يضبط المرض أو لم يُحتمل (المدة المعتادة يحددها الطبيب المراجع)"),
+                  _c("activity", "results", "How active the disease is, measured", "نشاط المرض مقيسًا",
+                     "A disease-activity score or a measured marker (a joint score, the skin area, the eosinophil count) "
+                     "described as high", "مقياس نشاط المرض أو مؤشر مقيس (عدد المفاصل، مساحة الجلد، الحمضات) موصوف "
+                     "بأنه مرتفع", "lab_result"),
+                  _HISTORY],
+     "groups": [["indication"], ["diagnosis"], ["failed_treatment"]]},
+    {"key": "iv-antibiotics", "title_en": "Intravenous antibiotics", "title_ar": "المضادات الحيوية الوريدية",
+     "match": {"all": [["CEFTRIAXONE", "CEFUROXIME", "CEFAZOLIN", "CEFOTAXIME", "CEFTAZIDIME", "CEFEPIME", "MEROPENEM",
+                        "IMIPENEM", "ERTAPENEM", "PIPERACILLIN", "TAZOCIN", "VANCOMYCIN", "TEICOPLANIN", "LINEZOLID",
+                        "DAPTOMYCIN", "AMIKACIN", "GENTAMICIN", "AMPICILLIN", "CLINDAMYCIN", "METRONIDAZOLE",
+                        "LEVOFLOXACIN", "CIPROFLOXACIN", "COLISTIN", "TIGECYCLINE", "AZTREONAM"],
+                       [" IV ", "I.V", "INTRAVENOUS", "VIAL", " INJ", "INFUSION"]]},
+     "criteria": [_NEED, _INFECTION, _c("severity", "red_flags", "Signs that the infection is serious", "علامات خطورة العدوى",
+                                        "Fever with a fast pulse or low blood pressure, vomiting so that oral medicine "
+                                        "cannot be kept down, a spreading infection, sepsis", "حمى مع تسارع النبض أو هبوط "
+                                        "الضغط، قيء يمنع بقاء الدواء الفموي، عدوى منتشرة، تعفن الدم"),
+                  _FAILED, _VITALS],
+     "groups": [["indication"], ["infection", "severity", "failed_treatment"]]},
+    {"key": "dental-root-canal", "title_en": "Root canal treatment", "title_ar": "علاج عصب السن",
+     "match": {"kinds": ["dental"], "all": [["ROOT CANAL", "RCT", "ENDODONT", "PULPECTOMY", "PULPOTOMY"]]},
+     "criteria": [_TOOTH, _c("pulp", "dental_finding", "The finding that the nerve of the tooth is affected",
+                             "الموجود الذي يبيّن إصابة عصب السن",
+                             "Irreversible pulpitis (lingering or spontaneous pain), a necrotic pulp, tenderness on "
+                             "percussion, a periapical lesion on the X-ray", "التهاب لب غير قابل للتراجع (ألم مستمر أو "
+                             "تلقائي)، لب متموت، ألم عند الطرق، آفة عند الذروة في الأشعة", "dental_chart"),
+                  _c("xray", "result_value", "The X-ray of the tooth", "أشعة السن",
+                     "The periapical X-ray report or the finding read from it", "تقرير أشعة الذروة أو الموجود المقروء منها",
+                     "radiology_report"), _NEED],
+     "groups": [["tooth"], ["pulp"]]},
+    {"key": "dental-crowns", "title_en": "Dental crowns", "title_ar": "تيجان الأسنان",
+     "match": {"kinds": ["dental"], "all": [["CROWN"]], "none": ["LENGTHENING", "REMOVAL", "RECEMENT", "RE-CEMENT"]},
+     "criteria": [_TOOTH, _c("structure", "dental_finding", "Why the tooth needs a crown rather than a filling",
+                             "سبب حاجة السن إلى تاج لا إلى حشوة",
+                             "A fractured cusp or cracked tooth, a large or failed restoration, or a tooth after root "
+                             "canal treatment; the crown is not for appearance", "شرف مكسور أو سن متصدع، حشوة كبيرة أو "
+                             "فاشلة، أو سن بعد علاج العصب؛ والتاج ليس للتجميل", "dental_chart"),
+                  _c("xray", "result_value", "The X-ray of the tooth", "أشعة السن",
+                     "The tooth's X-ray showing the root and the bone around it (and the root filling after a root "
+                     "canal)", "أشعة السن تبيّن الجذر والعظم حوله (وحشو القناة بعد علاج العصب)", "radiology_report"),
+                  _NEED],
+     "groups": [["tooth"], ["structure"]]},
+    {"key": "icu-days", "title_en": "Intensive care days", "title_ar": "أيام العناية المركزة",
+     "match": {"all": [["ICU", "CCU", "PICU", "NICU", "HDU", "INTENSIVE", "CRITICAL CARE"],
+                       ["BED", "DAY", "ROOM", "ACCOMMODATION", "STAY", "DAILY"]]},
+     "criteria": [_c("icu_care", "icu_care", "For each denied day, care only an intensive care unit gives",
+                     "لكل يوم مرفوض، رعاية لا تُقدَّم إلا في العناية المركزة",
+                     "A drug to support blood pressure, a ventilator or BiPAP or high-flow oxygen, a titrated infusion, "
+                     "hourly neurological checks, one-to-one nursing; ward-level care (an IV antibiotic alone) does "
+                     "not answer an intensive-care day", "دواء لدعم ضغط الدم، جهاز تنفس أو BiPAP أو أكسجين عالي التدفق، "
+                     "تسريب يُعاير، فحص عصبي كل ساعة، تمريض فردي؛ ورعاية الجناح (مضاد حيوي وريدي وحده) لا ترد على يوم "
+                     "عناية مركزة", "daily_notes"), _VITALS],
+     "groups": [["icu_care"]]},
+    {"key": "ward-days", "title_en": "Ward days of a stay", "title_ar": "أيام التنويم في الجناح",
+     "match": {"all": [["WARD", "BED", "ROOM", "ACCOMMODATION", "INPATIENT DAY", "DAILY CHARGE"]],
+               "none": ["ICU", "CCU", "PICU", "NICU", "HDU", "INTENSIVE"]},
+     "criteria": [_c("acute_day", "acute_day", "For each denied day, why the patient could not go home that day",
+                     "لكل يوم مرفوض، سبب عدم إمكان خروج المريض ذلك اليوم",
+                     "An intravenous medicine or oxygen still given, a fever or unstable vital signs, a drain, close "
+                     "monitoring, or waiting for a procedure that day", "دواء وريدي أو أكسجين ما زال يُعطى، حمى أو علامات "
+                     "حيوية غير مستقرة، أنبوب تصريف، مراقبة لصيقة، أو انتظار إجراء ذلك اليوم", "daily_notes"), _VITALS],
+     "groups": [["acute_day"]]},
+    {"key": "mri-brain", "title_en": "MRI of the brain", "title_ar": "رنين مغناطيسي للدماغ",
+     "match": {"kinds": ["imaging"], "all": [["MRI", "MAGNETIC"], ["BRAIN", "HEAD", "PITUITARY", "INTERNAL AUDITORY",
+                                                                  "IAM", "ORBIT"]]},
+     "criteria": [_NEED, _c("neuro_flags", "red_flags", "A neurological warning sign", "علامة خطورة عصبية",
+                            "A new weakness or numbness on one side, a first seizure, a sudden severe headache or one "
+                            "that wakes the patient, a change in vision or speech, confusion", "ضعف أو تنميل جديد في جانب "
+                            "واحد، أول نوبة تشنج، صداع شديد مفاجئ أو يوقظ المريض، تغير في الرؤية أو الكلام، تشوش"),
+                  _c("neuro_exam", "exam", "The neurological examination", "الفحص العصبي",
+                     "Power, sensation, reflexes, cranial nerves, coordination, with what was abnormal",
+                     "القوة والإحساس والمنعكسات والأعصاب القحفية والتوازن، مع ما كان غير طبيعي"),
+                  _c("known", "history", "A known condition followed by imaging", "مرض معروف يُتابع بالتصوير",
+                     "A brain tumour, multiple sclerosis or a pituitary lesion under follow-up", "ورم دماغي أو تصلب "
+                     "متعدد أو آفة نخامية تحت المتابعة")],
+     "groups": [["indication"], ["neuro_flags", "neuro_exam", "known"]]},
+    {"key": "mri-shoulder", "title_en": "MRI of the shoulder", "title_ar": "رنين مغناطيسي للكتف",
+     "match": {"kinds": ["imaging"], "all": [["MRI", "MAGNETIC"], ["SHOULDER", "ROTATOR"]]},
+     "criteria": [_NEED, _EXAM, _FAILED, _c("injury", "red_flags", "An injury or a sudden loss of movement",
+                                            "إصابة أو فقدان مفاجئ للحركة",
+                                            "A fall or a dislocation, sudden weakness lifting the arm after an injury",
+                                            "سقوط أو خلع، ضعف مفاجئ في رفع الذراع بعد إصابة")],
+     "groups": [["indication"], ["exam"], ["failed_treatment", "injury"]]},
+    {"key": "ct-chest", "title_en": "CT of the chest", "title_ar": "أشعة مقطعية للصدر",
+     "match": {"kinds": ["imaging"], "all": [["CT", "COMPUTED"], ["CHEST", "THORAX", "THORACIC", "LUNG", "PULMONARY",
+                                                                 "CTPA"]]},
+     "criteria": [_NEED, _c("chest_flags", "red_flags", "A warning sign in the chest", "علامة خطورة صدرية",
+                            "Coughing blood, sudden breathlessness or chest pain with a fast pulse (a suspected clot), "
+                            "weight loss with a cough that does not settle", "سعال دموي، ضيق تنفس أو ألم صدر مفاجئ مع "
+                            "تسارع النبض (اشتباه جلطة)، نقص وزن مع سعال لا يتحسن"),
+                  _c("xray_or_test", "results", "An abnormal chest X-ray or test", "أشعة صدر أو تحليل غير طبيعي",
+                     "A chest X-ray that shows something that needs a closer look, or a raised D-dimer",
+                     "أشعة صدر تُظهر ما يحتاج إلى نظرة أدق، أو ارتفاع D-dimer", "radiology_report"),
+                  _c("known", "history", "A nodule or a cancer under follow-up", "عقدة أو ورم تحت المتابعة",
+                     "A lung nodule due for its follow-up scan, or a cancer being staged or followed",
+                     "عقدة رئوية حان موعد متابعتها، أو ورم يُحدَّد انتشاره أو يُتابَع"), _VITALS],
+     "groups": [["indication"], ["chest_flags", "xray_or_test", "known"]]},
+    {"key": "ultrasound-abdomen", "title_en": "Ultrasound of the abdomen and pelvis", "title_ar": "موجات صوتية للبطن والحوض",
+     "match": {"kinds": ["imaging"], "all": [["ULTRASOUND", "U/S", " US ", "SONOGRA"],
+                                             ["ABDOMEN", "ABDOMINAL", "PELVI", "LIVER", "GALLBLADDER", "HEPATOBILIARY",
+                                              "KIDNEY", "RENAL", "KUB"]]},
+     "criteria": [_NEED, _c("abd_exam", "exam", "Where the abdomen is tender or swollen", "موضع الألم أو الانتفاخ في البطن",
+                            "Tenderness in a named part of the abdomen, a palpable mass, an enlarged liver",
+                            "ألم عند الضغط في جزء محدد من البطن، كتلة محسوسة، تضخم الكبد"),
+                  _c("abd_results", "results", "An abnormal result that points to an organ", "نتيجة غير طبيعية تشير إلى عضو",
+                     "Raised liver enzymes or bilirubin, raised creatinine, blood in the urine",
+                     "ارتفاع إنزيمات الكبد أو البيليروبين، ارتفاع الكرياتينين، دم في البول", "lab_result"),
+                  _c("abd_flags", "red_flags", "A warning sign", "علامة خطورة",
+                     "Yellow eyes or skin, colicky pain with vomiting, bleeding, weight loss",
+                     "اصفرار العينين أو الجلد، ألم مغصي مع قيء، نزيف، نقص الوزن")],
+     "groups": [["indication"], ["abd_exam", "abd_results", "abd_flags"]]},
+    {"key": "echocardiography", "title_en": "Echocardiography", "title_ar": "تخطيط صدى القلب",
+     "match": {"all": [["ECHOCARDIO", "ECHO ", "TTE", "TRANSTHORACIC"]]},
+     "criteria": [_NEED, _c("heart_signs", "exam", "A sign of a heart problem on examination", "علامة قلبية في الفحص",
+                            "A new murmur, swollen legs, raised neck veins, crackles in the lungs",
+                            "نفخة جديدة، تورم الساقين، ارتفاع أوردة الرقبة، خراخر في الرئتين"),
+                  _c("heart_symptoms", "red_flags", "A symptom that points to the heart", "عرض يشير إلى القلب",
+                     "Breathlessness on effort or lying flat, chest pain, fainting", "ضيق تنفس مع الجهد أو الاستلقاء، "
+                     "ألم الصدر، إغماء"),
+                  _c("ecg_or_test", "results", "An abnormal ECG or test", "تخطيط قلب أو تحليل غير طبيعي",
+                     "A new ECG change, a raised BNP or troponin", "تغير جديد في تخطيط القلب، ارتفاع BNP أو التروبونين"),
+                  _c("known", "history", "A heart condition under follow-up", "مرض قلبي تحت المتابعة",
+                     "Heart failure, a valve disease or a medicine that affects the heart, due for its review",
+                     "قصور القلب أو مرض صمام أو دواء يؤثر في القلب، حان موعد مراجعته")],
+     "groups": [["indication"], ["heart_signs", "heart_symptoms", "ecg_or_test", "known"]]},
+    {"key": "upper-endoscopy", "title_en": "Upper GI endoscopy", "title_ar": "منظار الجهاز الهضمي العلوي",
+     "match": {"all": [["GASTROSCOPY", "OGD", "EGD", "ESOPHAGOGASTRODUODENOSCOPY", "OESOPHAGOGASTRODUODENOSCOPY",
+                        "UPPER GI ENDOSCOPY", "UPPER ENDOSCOPY", "UPPER GI SCOPE"]]},
+     "criteria": [_NEED, _c("alarm", "red_flags", "An alarm feature", "علامة إنذار",
+                            "Difficulty swallowing, vomiting blood or black stools, weight loss, persistent vomiting",
+                            "صعوبة البلع، قيء دموي أو براز أسود، نقص الوزن، قيء مستمر"),
+                  _c("failed_ppi", "failed_treatment", "Symptoms that did not settle on treatment",
+                     "أعراض لم تتحسن مع العلاج", "Indigestion or reflux that continued despite an acid-reducing medicine "
+                     "taken for some weeks (the length is for the reviewing clinician to set)", "عسر هضم أو ارتجاع استمر "
+                     "رغم دواء يقلل الحموضة لأسابيع (المدة يحددها الطبيب المراجع)"),
+                  _c("anaemia", "results", "Iron-deficiency anaemia", "فقر دم بنقص الحديد",
+                     "Low haemoglobin or ferritin", "انخفاض الهيموجلوبين أو الفيريتين", "lab_result")],
+     "groups": [["indication"], ["alarm", "failed_ppi", "anaemia"]]},
+    {"key": "colonoscopy", "title_en": "Colonoscopy", "title_ar": "منظار القولون",
+     "match": {"all": [["COLONOSCOPY", "SIGMOIDOSCOPY"]]},
+     "criteria": [_NEED, _c("lower_flags", "red_flags", "A lower bowel warning sign", "علامة خطورة في الأمعاء السفلية",
+                            "Bleeding from the back passage, a change in bowel habit that lasts, weight loss",
+                            "نزيف من الشرج، تغير مستمر في عادة التبرز، نقص الوزن"),
+                  _c("lower_results", "results", "A result that calls for it", "نتيجة تستدعيه",
+                     "Iron-deficiency anaemia, a positive stool test for blood (FIT)", "فقر دم بنقص الحديد، تحليل براز "
+                     "إيجابي للدم (FIT)", "lab_result"),
+                  _c("surveillance", "history", "A known condition due for its check", "مرض معروف حان موعد فحصه",
+                     "Inflammatory bowel disease, removed polyps, or a family history that sets a surveillance interval",
+                     "داء الأمعاء الالتهابي، أو سلائل أُزيلت، أو تاريخ عائلي يحدد موعد المتابعة")],
+     "groups": [["indication"], ["lower_flags", "lower_results", "surveillance"]]},
+    {"key": "sleep-study", "title_en": "Sleep study", "title_ar": "دراسة النوم",
+     "match": {"all": [["SLEEP STUDY", "POLYSOMNOGRA", "PSG", "SLEEP APN"]]},
+     "criteria": [_NEED, _c("sleep_symptoms", "complaint", "The night and day symptoms", "أعراض الليل والنهار",
+                            "Loud snoring, pauses in breathing someone saw, choking at night, sleepiness in the day",
+                            "شخير عالٍ، توقف التنفس الذي لاحظه أحد، اختناق ليلي، نعاس في النهار"),
+                  _c("sleep_exam", "exam", "What the examination found", "ما وجده الفحص",
+                     "The weight or BMI, the neck size, the throat", "الوزن أو مؤشر كتلة الجسم، محيط الرقبة، الحلق"),
+                  _c("sleep_risk", "history", "A condition that makes it matter", "مرض يجعله مهمًا",
+                     "Hard-to-control blood pressure, heart rhythm trouble, a job that needs alertness",
+                     "ضغط يصعب ضبطه، اضطراب نظم القلب، عمل يتطلب اليقظة")],
+     "groups": [["indication"], ["sleep_symptoms"], ["sleep_exam", "sleep_risk"]]},
+    {"key": "nerve-conduction", "title_en": "Nerve conduction study / EMG", "title_ar": "دراسة توصيل الأعصاب وتخطيط العضلات",
+     "match": {"all": [["NERVE CONDUCTION", "NCS", "NCV", "EMG", "ELECTROMYOGRA"]]},
+     "criteria": [_NEED, _c("nerve_exam", "exam", "The examination of the nerves", "فحص الأعصاب",
+                            "Where sensation or power is reduced, reflexes, a positive nerve test (for example at the wrist)",
+                            "موضع نقص الإحساس أو القوة، المنعكسات، اختبار عصبي إيجابي (مثلًا عند الرسغ)"),
+                  _c("nerve_symptoms", "red_flags", "Numbness or weakness", "تنميل أو ضعف",
+                     "Numbness, tingling or weakness in a hand or a foot", "تنميل أو وخز أو ضعف في اليد أو القدم"),
+                  _FAILED],
+     "groups": [["indication"], ["nerve_exam"], ["nerve_symptoms", "failed_treatment"]]},
+    {"key": "holter", "title_en": "Holter (ambulatory ECG)", "title_ar": "هولتر (تخطيط القلب المتنقل)",
+     "match": {"all": [["HOLTER", "AMBULATORY ECG", "EVENT MONITOR", "LOOP RECORDER"]]},
+     "criteria": [_NEED, _c("rhythm_symptoms", "complaint", "Symptoms that come and go", "أعراض تأتي وتذهب",
+                            "Palpitations, dizzy spells or near-fainting that the resting ECG did not catch",
+                            "خفقان أو نوبات دوار أو شبه إغماء لم يلتقطها تخطيط القلب أثناء الراحة"),
+                  _c("faint", "red_flags", "Fainting", "إغماء", "Fainting or a fall without a clear cause",
+                     "إغماء أو سقوط دون سبب واضح"),
+                  _c("ecg", "results", "An abnormal resting ECG", "تخطيط قلب غير طبيعي أثناء الراحة",
+                     "A resting ECG with an abnormal rhythm or conduction", "تخطيط قلب أثناء الراحة فيه نظم أو توصيل "
+                     "غير طبيعي")],
+     "groups": [["indication"], ["rhythm_symptoms", "faint", "ecg"]]},
+    {"key": "iron-studies", "title_en": "Ferritin and iron studies", "title_ar": "الفيريتين ودراسة الحديد",
+     "match": {"kinds": ["lab"], "all": [["FERRITIN", "IRON", "TIBC", "TRANSFERRIN"]]},
+     "criteria": [_NEED, _c("diagnosis", DIAGNOSIS, "A condition that calls for it, on the claim", "مرض يستدعيه في المطالبة",
+                            "Anaemia, chronic kidney disease, poor absorption, heavy periods, bleeding from the gut, "
+                            "pregnancy with anaemia", "فقر الدم، مرض الكلى المزمن، سوء الامتصاص، غزارة الطمث، نزيف "
+                            "الجهاز الهضمي، فقر الدم في الحمل", "claim",
+                            ("D50", "D63", "D64", "N18", "K90", "N92", "K92.2", "O99.0")),
+                  _c("low_counts", "results", "A low blood count", "تعداد دم منخفض",
+                     "Low haemoglobin or small red cells (MCV)", "انخفاض الهيموجلوبين أو صِغر كريات الدم الحمراء", "lab_result"),
+                  _HISTORY],
+     "groups": [["indication", "diagnosis", "low_counts", "history"]]},
+    {"key": "vitamin-b12", "title_en": "Vitamin B12 level", "title_ar": "مستوى فيتامين ب12",
+     "match": {"kinds": ["lab"], "all": [["B12", "COBALAMIN"]]},
+     "criteria": [_NEED, _c("diagnosis", DIAGNOSIS, "A condition that calls for it, on the claim", "مرض يستدعيه في المطالبة",
+                            "Anaemia with large red cells, nerve damage of the hands or feet, poor absorption, a known "
+                            "deficiency being treated", "فقر دم بكريات كبيرة، اعتلال أعصاب اليدين أو القدمين، سوء الامتصاص، "
+                            "نقص معروف يُعالج", "claim", ("D51", "D52", "D53", "G62", "G63", "K90", "E53.8")),
+                  _c("big_cells", "results", "Large red cells or anaemia", "كريات دم كبيرة أو فقر دم",
+                     "A raised MCV or a low haemoglobin", "ارتفاع MCV أو انخفاض الهيموجلوبين", "lab_result"),
+                  _c("risk", "history", "A medicine or condition that lowers B12", "دواء أو حالة تُنقص ب12",
+                     "Long use of metformin or an acid-reducing medicine, stomach or bowel surgery, a strict vegan diet",
+                     "استعمال طويل للميتفورمين أو دواء يقلل الحموضة، جراحة في المعدة أو الأمعاء، نظام نباتي صارم")],
+     "groups": [["indication", "diagnosis", "big_cells", "risk"]]},
+    {"key": "psa", "title_en": "PSA (prostate-specific antigen)", "title_ar": "مستضد البروستاتا النوعي",
+     "match": {"kinds": ["lab"], "all": [["PSA", "PROSTATE SPECIFIC", "PROSTATE-SPECIFIC"]]},
+     "criteria": [_NEED, _c("diagnosis", DIAGNOSIS, "A prostate condition on the claim", "مرض بروستاتا في المطالبة",
+                            "An enlarged prostate, prostate cancer under follow-up, a raised PSA being repeated",
+                            "تضخم البروستاتا، سرطان بروستاتا تحت المتابعة، ارتفاع PSA يُعاد", "claim",
+                            ("N40", "N41", "C61", "R97.2", "Z85.4")),
+                  _c("urinary", "complaint", "Urinary symptoms", "أعراض بولية",
+                     "A weak stream, getting up at night to pass urine, blood in the urine", "ضعف تدفق البول، الاستيقاظ "
+                     "ليلًا للتبول، دم في البول"),
+                  _c("dre", "exam", "The prostate examination", "فحص البروستاتا",
+                     "A rectal examination that found the prostate hard or irregular", "فحص شرجي وجد البروستاتا صلبة أو "
+                     "غير منتظمة"), _HISTORY],
+     "groups": [["indication", "diagnosis", "urinary", "dre", "history"]]},
+    {"key": "allergy-tests", "title_en": "Allergy blood tests (specific IgE)", "title_ar": "تحاليل الحساسية (IgE النوعي)",
+     "match": {"kinds": ["lab"], "all": [["IGE", "ALLERG", "RAST", "IMMUNOCAP"]]},
+     "criteria": [_NEED, _c("diagnosis", DIAGNOSIS, "An allergic condition on the claim", "مرض تحسسي في المطالبة",
+                            "Allergic rhinitis, asthma, eczema, hives, a reaction to a food or a medicine",
+                            "التهاب الأنف التحسسي، الربو، الإكزيما، الشرى، تفاعل مع طعام أو دواء", "claim",
+                            ("J30", "J45", "L20", "L50", "T78", "Z91.0")),
+                  _c("reaction", "red_flags", "A serious reaction", "تفاعل شديد",
+                     "Swelling of the face or throat, difficulty breathing, collapse after a food, a sting or a medicine",
+                     "تورم الوجه أو الحلق، صعوبة التنفس، انهيار بعد طعام أو لسعة أو دواء"),
+                  _c("not_controlled", "failed_treatment", "Symptoms not controlled by the usual treatment",
+                     "أعراض لم يضبطها العلاج المعتاد", "Antihistamines or nasal steroids tried without control",
+                     "مضادات الهيستامين أو بخاخ الأنف الستيرويدي جُرِّبت دون ضبط")],
+     "groups": [["indication"], ["diagnosis", "reaction", "not_controlled"]]},
 )
 
 
@@ -160,28 +417,49 @@ def generic(request: DocRequest) -> Choice:
 
 
 def _matches(match: dict[str, Any], service_name: str, kind: str) -> bool:
+    """Every group of `all` has one of its words in the name; none of `none` is (a neighbour: "CROWN LENGTHENING" is
+    gum surgery, not a crown)."""
     name = f" {(service_name or '').upper()} "
     if match.get("kinds") and kind not in match["kinds"]:
+        return False
+    if any(w in name for w in match.get("none") or []):
         return False
     groups = match.get("all") or []
     return bool(groups) and all(any(w in name for w in words) for words in groups)
 
 
+def _body(d: dict[str, Any]) -> dict[str, Any]:
+    return {"criteria": d["criteria"], "groups": d["groups"], "sources": [], "note_en": DRAFT_NOTE,
+            "note_ar": DRAFT_NOTE_AR}
+
+
 def seed_library(sessions: sessionmaker[Session]) -> int:
-    """The shared drafts, once (idempotent): a card already in the library is never touched."""
+    """The shared drafts (idempotent): a new card is added; a library card whose newest version is still the library's
+    own draft gets a new draft version when the code's draft changed (so a server keeps up with revised drafts). A
+    version a clinician approved or activated, an organization's card and a payer's condition are never touched."""
     made = 0
     with sessions() as db:
-        have = set(db.scalars(select(CriteriaCard.key).where(CriteriaCard.tenant_id.is_(None))))
+        have = {c.key: c for c in db.scalars(select(CriteriaCard).where(CriteriaCard.tenant_id.is_(None)))}
         for d in DRAFTS:
-            if d["key"] in have:
+            if (card := have.get(d["key"])) is not None:
+                latest = db.scalar(select(CriteriaCardVersion).where(CriteriaCardVersion.card_id == card.id)
+                                   .order_by(CriteriaCardVersion.number.desc()).limit(1))
+                if latest is None or latest.status != "draft" or latest.author != LIBRARY:
+                    continue
+                old = latest.body or {}
+                if (old.get("criteria"), old.get("groups"), card.match, card.title_en, card.title_ar) == (
+                        d["criteria"], d["groups"], d["match"], d["title_en"], d["title_ar"]):
+                    continue
+                card.match, card.title_en, card.title_ar = d["match"], d["title_en"], d["title_ar"]
+                db.add(CriteriaCardVersion(card_id=card.id, number=latest.number + 1, status="draft", author=LIBRARY,
+                                           body=_body(d)))
+                made += 1
                 continue
             card = CriteriaCard(tenant_id=None, key=d["key"], title_en=d["title_en"], title_ar=d["title_ar"],
                                 match=d["match"], created_by=LIBRARY)
             db.add(card)
             db.flush()
-            db.add(CriteriaCardVersion(card_id=card.id, number=1, status="draft", author=LIBRARY, body={
-                "criteria": d["criteria"], "groups": d["groups"], "sources": [], "note_en": DRAFT_NOTE,
-                "note_ar": DRAFT_NOTE_AR}))
+            db.add(CriteriaCardVersion(card_id=card.id, number=1, status="draft", author=LIBRARY, body=_body(d)))
             made += 1
         db.commit()
     return made

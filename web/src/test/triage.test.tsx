@@ -194,6 +194,22 @@ describe("TriagePanel", () => {
     expect(await screen.findByTestId("package-drawer")).toBeInTheDocument();
   });
 
+  it("marks a paper read from a scan and shows what a prescription covers", async () => {
+    const scanned = { ...ENOUGH, scan: { engine: "tesseract", languages: "ara+eng", confidence: 91.4, pages_read: 1, pages_total: 1 },
+      quantity_check: { status: "more_than_prescribed", quantity: 30, covers: 14, quote: "1 tab BID x 7 days.", section: "p1" } };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/v1/recovery/triage")) return json(PAGE);
+      if (url === "/v1/recovery/claims/T-1/items/1/evaluate" && init?.method === "POST") return json(scanned);
+      return json({}, 404);
+    }));
+    mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Upload the paper: Open claim T-1 item 1" }));
+    const drawer = await screen.findByTestId("triage-drawer");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Read this paper" }));
+    expect(await within(drawer).findByTestId("tri-scan")).toHaveTextContent("Read by machine from a scan (confidence 91%)");
+    expect(within(drawer).getByTestId("tri-qty")).toHaveTextContent("The prescription covers 14 units but 30 were claimed");
+  });
+
   it("says why a scan cannot be read, in Arabic", async () => {
     window.localStorage.setItem("rcm.lang", "ar");
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {

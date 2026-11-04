@@ -301,7 +301,7 @@ def answer_link(db: Session, row: ClinicianLink, pin: str, secret: str, answers:
     words = " ".join((words or "").split())[:1500]
     try:
         cleaned = ([{"key": q["key"], "type": q["type"], "choice": "not_assessed", "words": "", "value": "",
-                     "day": q.get("day"), "date": q.get("date")} for q in asked] if none_assessed
+                     "day": q.get("day"), "date": q.get("date"), "icu": bool(q.get("icu"))} for q in asked] if none_assessed
                    else links.clean_answers(asked, answers))
     except links.LinkError as exc:
         raise DeskError(exc.code, str(exc)) from exc

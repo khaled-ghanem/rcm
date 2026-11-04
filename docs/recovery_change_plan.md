@@ -871,3 +871,47 @@ a CFO report inside the product). Status: for review. The marketing side goes to
   the split screen, the stay days, the cards, the report, the doctor's page): no sideways overflow, no console error.
   Fixed from the look: the cards showed criterion keys instead of their names, the report's figures ran together, a
   payer's condition named the payer in Latin on the Arabic screen, a long question title crossed its box's border.
+
+## Sprint 4, first part: scans, the specialty paths and thirty cards (2026-11-04)
+
+Built by Claude after the outside agent's attempt was reviewed and not applied (a one-file installer outside git: a
+claimed bug that did not exist, an OMR that took the answers as input, OCR that hid a missing engine, sources it could
+not have opened, new criterion types the readers could not read). Its family list and some card wording were kept.
+
+- **Backlog #8 done (OCR).** `rcm/recovery_agent/ocr.py`: Tesseract with Arabic and English (`ara+eng`) on an image or
+  each page of a PDF without a text layer (pypdfium2 at 300 dpi, the first 10 pages), words grouped back into the
+  engine's lines, the mean word confidence by length. Under 75 the scan is refused with a request for a clearer copy
+  (EN/AR, the confidence named); a server without the engine says so instead of calling the scan blank; `RCM_OCR=off`.
+  `extract.read` returns the sections and `scan` (engine, languages, confidence, pages); the reading keeps `scan` and the
+  drawer says the quotes were read by machine (compare with the original). The image upload is offered on the paper
+  card. Measured on synthetic pages (Chrome-printed note, rasterised): clean scan 95, mild blur 87 (one Arabic word
+  misread), stronger blur 39 (refused), a noisy phone-like photo 42 (refused), the bench's empty scan 0 (refused).
+  `ocr` extra (pytesseract, pypdfium2, Pillow); the API image installs tesseract-ocr(-ara, -eng); CI too, where the real
+  engine test runs (`tests/data/ocr/clinic_note_scan.png`, synthetic). Also from it: printed PDFs give their letters
+  back (NFKC: Arabic presentation forms and ligatures such as "ﬂ", which hid "dorsiflexion"), and an Arabic line's stop
+  that a PDF puts at the line's start goes back to its end.
+- **C26 done (dental).** Kind `dental` (SBS chapter 6, or the name / category); a dental medical-necessity denial asks
+  for the dental chart (or the tooth's X-ray report): groups the tooth by its number (FDI, "36 MOD", "LL6", Arabic) and
+  a finding on it (caries depth, pulpitis, percussion, periapical lesion, pocket depth, fracture, a tooth after root
+  canal), negation-aware. Doc type `dental_chart`; BE-1-2 on a dental line asks for it too.
+- **C25 done, SFDA as a seam.** A reserve antibiotic (carbapenems, glycopeptides, linezolid, colistin, tigecycline,
+  piperacillin-tazobactam ...) asks for proof of infection (a culture that grew, raised WBC / CRP / procalcitonin,
+  sepsis; a fever alone is not), inpatient too. `pharmacy.py`: the sig read from the prescription (dose, times a day,
+  days; English and Arabic) and what it covers; CV-4-3 asks for the prescription and the reading says covered / more
+  than prescribed (then not enough) with the sentence; a medicine line shows units a day from the sheet's days' supply;
+  CV-4-10 shows the SFDA answer, today "not checked: the list is not loaded" (`SfdaSource`, `NotConfigured`).
+- **C27 extended (ICU days).** An ICU / CCU / HDU day cut is argued only by intensive care that day (a vasopressor or
+  inotrope, ventilation, BiPAP / high-flow, a titrated infusion, hourly neuro checks ...), not by ward care; its question
+  to the doctor and its late entry say intensive care. "off inotropes" / "weaned off oxygen" now read as stopped.
+- **C31: thirty draft cards.** Twenty more, written as a claims physician reads a denied line: biologics, IV antibiotics,
+  root canal, crowns, ICU days, ward days, MRI brain and shoulder, CT chest, abdominal ultrasound, echocardiography,
+  upper endoscopy, colonoscopy, sleep study, nerve conduction, Holter, iron studies, vitamin B12, PSA, allergy tests.
+  Each criterion is of a kind the readers find (new: tooth, dental_finding, infection, icu_care; acute_day moved into
+  the readers); `match` gained `none` (a neighbour: "CROWN LENGTHENING"); judgement thresholds are written as the
+  reviewing clinician's to set. **No sources yet**: they are cited by the clinician who approves (decision 17). The
+  seeder now adds a new draft version when the library's own draft changed; an approved or active version, an
+  organization's card and a payer's condition are never touched. Drafts are still never the standard a hospital sees.
+- **Bench:** 40 cases and 32 papers (+ dental, + reserve antibiotic, each with a paper that answers and one that does not), a blurred
+  phone photo of a note (refused).
+- **Not yet in sprint 4:** the bulk drop zone (C10), the printed round sheet with QR / OMR (C42), and the deferred items
+  (settlement PDF and the finance step, the eligibility card and tables of benefits, the PDF page view, time logging).

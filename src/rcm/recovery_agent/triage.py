@@ -25,6 +25,7 @@ import io
 import re
 from collections import OrderedDict
 from collections.abc import Callable
+from contextlib import suppress
 from datetime import date, timedelta
 from pathlib import Path
 from threading import Lock
@@ -61,11 +62,11 @@ from rcm.db.world_models import (
 from rcm.explain.nphies import error_name, is_error_code, reason_name
 from rcm.localize.glossary import arabic_name
 from rcm.logging import get_logger
-from rcm.recovery_agent import cards, outcomes, phi, priority, reviewer, router, sufficiency
+from rcm.recovery_agent import cards, outcomes, pharmacy, phi, priority, reviewer, router, sufficiency
 from rcm.recovery_agent import days as stay
 from rcm.recovery_agent.intake import DeniedItem, denied_items
 from rcm.recovery_agent.playbooks import CODING, Finding, Investigator
-from rcm.recovery_agent.tools import CaseView, DocView, Toolbox
+from rcm.recovery_agent.tools import CaseView, DocView, ItemView, Toolbox
 from rcm.recovery_agent.types import (
     ACTION_APPEAL,
     ACTION_ASK_REASON,
@@ -300,10 +301,27 @@ def triage_case(tools: Toolbox, case: CaseView, windows: Callable[[str, date], i
             "state": (states or {}).get((case.claim_ref, item.seq)),
             # the treating doctor (staff, not the patient) and the latest question to them (C9, C41)
             "doctor": case.identifiers.get("doctor"), "query": (queries or {}).get((case.claim_ref, item.seq)),
+            **_pharmacy(item, d.code, list(case.diagnoses)),
         })
     claim_stake = round(sum(x["at_stake"] for x in out), 2)
     for x in out:  # the claim's own totals, for the package of the whole claim
         x["claim_lines"], x["claim_at_stake"] = len(out), claim_stake
+    return out
+
+
+def _pharmacy(item: ItemView, code: str | None, diagnoses: list[str]) -> dict[str, Any]:
+    """A medicine line's arithmetic and SFDA answer (C25): units a day from the sheet's days' supply, and for a
+    "not approved by the Saudi FDA" denial what the SFDA source says (today: not checked, and the line says so)."""
+    if router.service_kind(item) != router.MEDICATION:
+        return {}
+    out: dict[str, Any] = {}
+    days = (item.details or {}).get("days_supply")
+    with suppress(TypeError, ValueError):
+        if (supply := pharmacy.supply(float(item.quantity or 0), float(days) if days else None)) is not None:
+            out["supply"] = supply
+    if code == "CV-4-10":
+        answer = pharmacy.SFDA.check(item.sbs_code or item.service_code, item.service_name, diagnoses)
+        out["sfda"] = {"status": answer.status, "en": answer.en, "ar": answer.ar}
     return out
 
 
@@ -579,13 +597,23 @@ class TriageService:
                                  denied.info_request or denied.remark or "")
         day_rows: list[dict[str, Any]] | None = None
         if request.days:  # days of a stay cut: each denied day argued with a sentence of that day
-            day_rows = stay.assess(sections or [], [stay.Day(n, date.fromisoformat(d)) for n, d in request.days])
+            day_kind = request.groups[0][0] if request.groups else "acute_day"  # acute_day | icu_care (ICU days)
+            day_rows = stay.assess(sections or [], [stay.Day(n, date.fromisoformat(d)) for n, d in request.days], day_kind)
             enough = bool(day_rows) and all(r["status"] == "met" for r in day_rows)
-            assessment = sufficiency.Assessment(enough, [sufficiency.Quote("acute_day", r["quote"], r["section"])
-                                                         for r in day_rows if r["quote"]], [] if enough else ["acute_day"])
+            assessment = sufficiency.Assessment(enough, [sufficiency.Quote(day_kind, r["quote"], r["section"])
+                                                         for r in day_rows if r["quote"]], [] if enough else [day_kind])
         else:
             assessment = sufficiency.assess(request, sections or [], item.service_name, (item.service_code, item.sbs_code),
                                             None if synthetic else self.client, others)
+        quantity_check: dict[str, Any] | None = None
+        if request.doc_type == "prescription" and router.service_kind(item) == router.MEDICATION:  # C25
+            quantity_check = pharmacy.check(float(item.quantity or 0), sections or [])
+            if quantity_check["status"] == pharmacy.MORE:  # the prescription covers less than was claimed
+                assessment = sufficiency.Assessment(False, assessment.found,
+                                                    list(dict.fromkeys([*assessment.missing, "quantity"])),
+                                                    assessment.read_by)
+            elif quantity_check["status"] == pharmacy.COVERED and not any(q.key == "quantity" for q in assessment.found):
+                assessment.found.append(sufficiency.Quote("quantity", quantity_check["quote"], quantity_check["section"]))
         review: dict[str, Any] | None = None
         if (denied.code or "")[:2] in CLINICAL_FAMILIES and day_rows is None:
             with self.sessions() as db:
@@ -605,7 +633,8 @@ class TriageService:
             "found": [q.as_dict() for q in assessment.found],
             "missing": [{"key": k, "en": router.CRITERIA[k].en, "ar": router.CRITERIA[k].ar} for k in assessment.missing],
             "justification": None, "cdi_query": None, "communication": None, "communication_notes": [],
-            "correction": None, "unsupported": [], "days": day_rows, "review": review, **(source or {})}
+            "correction": None, "unsupported": [], "days": day_rows, "review": review,
+            "quantity_check": quantity_check, **(source or {})}
         kind = on_file.doc_type if on_file is not None else request.doc_type
         if not assessment.sufficient:
             body["cdi_query"] = (stay.cdi_query(facts, day_rows, title) if day_rows is not None

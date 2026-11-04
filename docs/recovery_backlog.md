@@ -112,7 +112,7 @@ proposed shape (section 7). Agree the shape before building items one by one.
   are fixed where they fail (the measurable loop), and "prepare again" offers the alternative the person chose (e.g.
   "it is a coding fix"). No silent self-learning: changes to playbooks stay reviewed code.
 
-### 8. Scanned papers cannot be read (raised 2026-11-03)
+### 8. Scanned papers cannot be read (raised 2026-11-03) — DONE 2026-11-04 (rcm/recovery_agent/ocr.py)
 
 - **Today:** `extract.sections_of` refuses a PDF with no text layer ("لا تُقرأ الصور الممسوحة بعد"). In real
   hospitals many attachments are scans or phone photos (handwritten notes, signed reports, ECG printouts).
