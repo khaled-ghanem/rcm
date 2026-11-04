@@ -1418,3 +1418,28 @@
 .app-shell .dropzone-compact { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); padding: var(--s-4); text-align: start; }
 .app-shell .drop-list li { padding-block: var(--s-2); border-block-end: 1px solid var(--line); overflow-wrap: anywhere; }
 .app-shell .drop-list .row-actions { display: inline-flex; flex-wrap: wrap; gap: var(--s-2); margin-inline-start: var(--s-2); }
+/* the printed round sheet (RoundSheet, C42) */
+.app-shell .round-sheet { margin-block: var(--s-4); }
+.app-shell .round-sheet h3 { display: flex; align-items: center; gap: var(--s-2); font-size: 1rem; margin: 0 0 var(--s-1); }
+.app-shell .round-doctors li { padding-block: var(--s-2); border-block-end: 1px solid var(--line); }
+.app-shell .round-link { border: 1px solid var(--line); border-radius: 12px; padding: var(--s-3); margin-block: var(--s-2); }
+.app-shell .round-words { min-inline-size: 0; flex: 1 1 14rem; }
+/* talking to the agent about a package (PackageChat, backlog 16) */
+.app-shell .pkg-chat { display: grid; gap: var(--s-2); margin-block-end: var(--s-3); }
+.app-shell .chat-list { display: grid; gap: var(--s-2); max-block-size: 22rem; overflow-y: auto; }
+.app-shell .chat-msg { padding: var(--s-2) var(--s-3); border-radius: 10px; border: 1px solid var(--line); overflow-wrap: anywhere; }
+.app-shell .chat-person { background: var(--surface-2); margin-inline-start: var(--s-6); }
+.app-shell .chat-agent { background: var(--surface); margin-inline-end: var(--s-6); }
+.app-shell .chat-msg p { margin: 0; }
+.app-shell .chat-proposal { white-space: pre-wrap; font: inherit; font-size: .85rem; max-block-size: 14rem; overflow-y: auto; background: var(--surface-2); padding: var(--s-2); border-radius: 8px; margin: var(--s-2) 0; }
+.app-shell .chat-form { display: flex; gap: var(--s-2); }
+.app-shell .chat-form input { flex: 1 1 auto; min-inline-size: 0; }
+.app-shell .settle-payer { border: 1px solid var(--line); border-radius: 12px; padding: var(--s-3); margin-block: var(--s-3); }
+.app-shell .coverage-strip { display: grid; gap: var(--s-2); justify-items: start; margin-block: var(--s-2); }
+.app-shell .coverage-strip .evidence { flex-wrap: wrap; align-items: center; }
+.app-shell .cov-class { inline-size: 12rem; max-inline-size: 100%; }
+/* the paper's own pages with the quotes marked (PdfPages, C34) */
+.app-shell .pdf-pages { overflow: auto; max-block-size: 70vh; }
+.app-shell .pdf-page { position: relative; margin-block-end: var(--s-3); box-shadow: 0 0 0 1px var(--line); max-inline-size: none; }
+.app-shell .pdf-page canvas { display: block; }
+.app-shell .pdf-mark { position: absolute; background: rgb(250 204 21 / .38); border-radius: 2px; pointer-events: none; }

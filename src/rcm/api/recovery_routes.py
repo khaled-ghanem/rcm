@@ -31,7 +31,21 @@ from rcm.db.models import AuditLog, UserAccount
 from rcm.db.world_models import ApprovalLink
 from rcm.jsonutil import json_safe
 from rcm.logging import get_logger
-from rcm.recovery_agent import backtest, bulk, desk, extract, needs, outcomes, pdfout, priority, triage
+from rcm.recovery_agent import (
+    backtest,
+    benefits,
+    bulk,
+    chat,
+    desk,
+    extract,
+    needs,
+    outcomes,
+    pdfout,
+    priority,
+    settlement,
+    style,
+    triage,
+)
 from rcm.recovery_agent.evaluation import bench
 from rcm.recovery_agent.service import FourEyes, NotFound, RecoveryError, RecoveryService, WrongDesk
 from rcm.subscriptions.access import desks_of
@@ -123,6 +137,49 @@ class AnswerIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     decided_on: date
     items: list[AnswerItemIn] = Field(min_length=1, max_length=500)
+
+
+class CommitteeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    claim_ref: str = Field(min_length=1, max_length=64)
+    item_seq: int = Field(ge=1)
+    outcome: Literal["agreed_paid", "agreed_closed", "to_chi"]
+    met_on: date
+    amount: float | None = Field(default=None, ge=0)
+
+
+class SettlementApproveIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    payer: str = Field(min_length=1, max_length=100)
+
+
+class PatternIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    payer: str = Field(min_length=1, max_length=100)
+    reason_code: str = Field(min_length=1, max_length=20)
+
+
+class WorkIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    claim_ref: str = Field(min_length=1, max_length=64)
+    item_seq: int | None = Field(default=None, ge=1)
+
+
+class ChatIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(min_length=1, max_length=1000)
+
+
+class StyleIn(BaseModel):
+    """The organization's style guide (backlog 16): fixed words, and phrases whose lines are left out."""
+
+    model_config = ConfigDict(extra="forbid")
+    salutation_en: str = Field(default="", max_length=400)
+    salutation_ar: str = Field(default="", max_length=400)
+    closing_en: str = Field(default="", max_length=400)
+    closing_ar: str = Field(default="", max_length=400)
+    drop: list[str] = Field(default_factory=list, max_length=50)
+    payers: dict[str, dict[str, list[str]]] = Field(default_factory=dict)
 
 
 def register_recovery_routes(app: FastAPI) -> None:
@@ -292,6 +349,30 @@ def register_recovery_routes(app: FastAPI) -> None:
         mine = desks_of(request.app.state.sessions, user)
         return guarded(lambda: service(request).approve_many(user.tenant_id, refs, user.user_id, four_eyes, mine))
 
+    @app.post("/v1/recovery/patterns/act")
+    def act_on_pattern(body: PatternIn, request: Request, site: int | None = None,
+                       user: User = Depends(require_role("operator"))):
+        """A pattern turned into one action (C54): the same payer and reason across claims; every ready line of it gets
+        its draft package in one go (each still approved by a person)."""
+        sites = branches.narrow(branches.scope_of(request, user, ("recovery",)), site)
+        rows = [x for x in triage_service(request).items(user.tenant_id, sites)
+                if x["payer"] == body.payer and x.get("code") == body.reason_code and triage.view_of(x) == "ready"]
+        refs = list(dict.fromkeys(x["claim_ref"] for x in rows))[:500]
+        if not refs:
+            raise ApiError(404, "not_found", "No ready line of this payer and reason")
+        made = guarded(lambda: service(request).prepare_many(user.tenant_id, refs, user.user_id))
+        return {**made, "lines": len(rows), "claims": len(refs)}
+
+    @app.get("/v1/recovery/executive")
+    def executive_page(request: Request, lang: Literal["en", "ar"] = "ar", user: User = Depends(require_role("viewer"))):
+        """One page for the finance director (C52): what was denied, what is recoverable, what came back, where
+        denials start, and the team's time, from the scorecard and the prevention report. A printable page."""
+        sites = branches.scope_of(request, user, ("recovery",))
+        rows = triage_service(request).items(user.tenant_id, sites)
+        with request.app.state.sessions() as db:
+            score = desk.scorecard(db, user.tenant_id)
+        return {"html": desk.executive(score, desk.prevention(rows, "team"), triage.summarize(rows), lang)}
+
     @app.post("/v1/recovery/claims/{claim_ref}/items/{seq}/approval")
     def confirm_approval(claim_ref: str, seq: int, body: ApprovalIn, request: Request,
                          user: User = Depends(require_role("operator"))):
@@ -391,6 +472,103 @@ def register_recovery_routes(app: FastAPI) -> None:
                             object_type="recovery", object_id=payer or "all", detail={"lines": len(rows)}))
             db.commit()
         return workbook(outcomes.settlement_book(rows, lang), "settlement_file.xlsx", "ملف_التسوية.xlsx", lang)
+
+    # ---- the settlement dossier: the joint committee and the finance approval (C24) ----------------------------------
+    def settlement_lines(db, tenant: str, payer: str | None = None) -> list[dict[str, Any]]:
+        return settlement.for_center(settlement.with_committee(outcomes.settlement_rows(db, tenant, payer),
+                                                               settlement.committee(db, tenant)))
+
+    def settlement_guard(call):
+        try:
+            return json_safe(call())
+        except settlement.SettlementError as exc:
+            raise ApiError(404 if exc.code == "not_found" else 422, exc.code, str(exc)) from exc
+
+    @app.get("/v1/recovery/settlement")
+    def settlement_view(request: Request, user: User = Depends(require_role("viewer"))):
+        """Per payer what is still denied after the appeals (what the committee did not settle), with each line's
+        committee outcome and whether the payer's dossier is approved for sending."""
+        with request.app.state.sessions() as db:
+            every = settlement.with_committee(outcomes.settlement_rows(db, user.tenant_id),
+                                              settlement.committee(db, user.tenant_id))
+            open_ = settlement.for_center(every)
+            approved = settlement.approvals(db, user.tenant_id)
+        payers = sorted({r["payer"] for r in every})
+        return json_safe({"lines": every, "payers": [
+            {"payer": p, "lines": sum(1 for r in open_ if r["payer"] == p),
+             "amount": round(sum(float(r["amount"]) for r in open_ if r["payer"] == p), 2),
+             "approved": settlement.is_approved(approved.get(p), [r for r in open_ if r["payer"] == p]),
+             "approval": approved.get(p)} for p in payers]})
+
+    @app.post("/v1/recovery/settlement/committee")
+    def settlement_committee(body: CommitteeIn, request: Request, user: User = Depends(require_role("operator"))):
+        """What the joint reconciliation committee agreed for one line."""
+        branches.guard_claim(request, user, body.claim_ref, ("recovery",))
+        with request.app.state.sessions() as db:
+            return settlement_guard(lambda: settlement.record_committee(
+                db, user.tenant_id, body.claim_ref, body.item_seq, body.outcome, body.met_on, body.amount, user.user_id))
+
+    @app.post("/v1/recovery/settlement/approve")
+    def settlement_approve(body: SettlementApproveIn, request: Request, user: User = Depends(require_role("operator"))):
+        """The organization's administrator or a recovery approver (finance) approves one payer's dossier as it is."""
+        if user.role != "admin" and "specialist" not in desks_of(request.app.state.sessions, user):
+            raise ApiError(403, "desk_role", "A settlement dossier is approved by the administrator or a recovery approver")
+        with request.app.state.sessions() as db:
+            lines = settlement_lines(db, user.tenant_id, body.payer)
+            return settlement_guard(lambda: settlement.approve(db, user.tenant_id, body.payer, lines, user.user_id))
+
+    @app.get("/v1/recovery/settlement/dossier")
+    def settlement_dossier(request: Request, payer: str | None = None, lang: Literal["en", "ar"] = "ar",
+                           user: User = Depends(require_role("viewer"))):
+        """The dossier as a printable page (the browser prints it to PDF); a payer not approved prints as a draft."""
+        with request.app.state.sessions() as db:
+            lines = settlement_lines(db, user.tenant_id, payer)
+            approved = settlement.approvals(db, user.tenant_id)
+            db.add(AuditLog(tenant_id=user.tenant_id, user_id=user.user_id, action="settlement_dossier",
+                            object_type="recovery", object_id=payer or "all", detail={"lines": len(lines)}))
+            db.commit()
+        return {"html": settlement.dossier(lines, approved, lang, payer), "lines": len(lines)}
+
+    # ---- coverage: tables of benefits and the registration card (C20, C6) --------------------------------------------
+    @app.post("/v1/recovery/work/opened", status_code=204)
+    def work_opened(body: WorkIn, request: Request, user: User = Depends(require_role("viewer"))):
+        """A person opened a line (staff time, C47): the time and the line only."""
+        branches.guard_claim(request, user, body.claim_ref, ("recovery",))
+        with request.app.state.sessions() as db:
+            desk.record_work(db, user.tenant_id, user.user_id, "opened", body.claim_ref, body.item_seq)
+        return Response(status_code=204)
+
+    @app.get("/v1/recovery/benefits")
+    def benefit_tables(request: Request, user: User = Depends(require_role("viewer"))):
+        """The tables of benefits on file, and the payers whose limit denials are worth asking for theirs."""
+        sites = branches.scope_of(request, user, ("recovery",))
+        lines = triage_service(request).items(user.tenant_id, sites)
+        with request.app.state.sessions() as db:
+            on_file = benefits.tables(db, user.tenant_id)
+        return json_safe({"tables": on_file, "needed": benefits.needed(lines, on_file)})
+
+    @app.post("/v1/recovery/benefits", status_code=201)
+    async def benefit_upload(request: Request, payer: str = Form(..., max_length=100),
+                             policy_class: str = Form(default="all", max_length=64), file: UploadFile = File(...),
+                             user: User = Depends(require_role("operator"))):
+        from rcm.claims.ingest import read_table
+
+        content = await file.read(extract.MAX_BYTES + 1)
+        try:
+            rows = benefits.parse(read_table(content, file.filename or "table.csv"))
+        except benefits.BenefitError as exc:
+            raise ApiError(422, "invalid_upload", str(exc), [{"ar": exc.ar}]) from exc
+        except Exception as exc:  # an unreadable sheet: the reader's own errors
+            raise ApiError(422, "invalid_upload", "The table could not be read", [{"ar": "تعذّرت قراءة الجدول"}]) from exc
+        with request.app.state.sessions() as db:
+            return benefits.save(db, user.tenant_id, payer, policy_class, rows, file.filename or "", user.user_id)
+
+    @app.get("/v1/recovery/eligibility-card")
+    def eligibility_card(request: Request, lang: Literal["en", "ar"] = "ar", user: User = Depends(require_role("viewer"))):
+        """The front desk's registration card: the eligibility reasons per payer and what to check (aggregates only)."""
+        sites = branches.scope_of(request, user, ("recovery",))
+        cells = benefits.eligibility(triage_service(request).items(user.tenant_id, sites))
+        return {"html": benefits.card(cells, lang), "reasons": len(cells)}
 
     @app.post("/v1/recovery/backtest")
     async def recovery_backtest(request: Request, claims: UploadFile = File(...), settlement: UploadFile = File(...),
@@ -519,6 +697,69 @@ def register_recovery_routes(app: FastAPI) -> None:
             background.add_task(svc.shadow_review, user.tenant_id, reading["id"])
         return json_safe(reading)
 
+    # ---- talking to the agent about a package; the organization's style guide (backlog 16) ---------------------------
+    def chat_client(request: Request):
+        """The model that rewords letters, built once per process (None without one: commands and questions still work)."""
+        if not hasattr(request.app.state, "chat_client"):
+            from rcm.recovery_agent.factory import model_clients
+
+            reader, writer = model_clients(request.app.state.settings)
+            request.app.state.chat_client = writer or reader
+        return request.app.state.chat_client
+
+    def chat_guard(call):
+        try:
+            return json_safe(call())
+        except chat.ChatError as exc:
+            status = {"not_found": 404, "invalid_request": 422, "unsupported": 422}.get(exc.code, 409)
+            raise ApiError(status, exc.code, str(exc)) from exc
+        except style.StyleError as exc:
+            status = {"not_found": 404, "invalid_style": 422}.get(exc.code, 409)
+            raise ApiError(status, exc.code, str(exc)) from exc
+        except MissingKey as exc:
+            raise ApiError(503, "data_key", str(exc)) from exc
+
+    @app.get("/v1/recovery/packages/{package_id}/chat")
+    def package_chat(package_id: int, request: Request, user: User = Depends(require_role("viewer"))):
+        with request.app.state.sessions() as db:
+            return chat_guard(lambda: {"messages": chat.history(db, user.tenant_id, package_id),
+                                       "model": chat_client(request) is not None})
+
+    @app.post("/v1/recovery/packages/{package_id}/chat", status_code=201)
+    def package_say(package_id: int, body: ChatIn, request: Request, background: BackgroundTasks,
+                    user: User = Depends(require_role("operator"))):
+        """A message to the agent: a command or a question is answered at once; a rewording runs in the background
+        (poll the chat). Nothing changes until a proposal is applied."""
+        client = chat_client(request)
+        answer, run = chat_guard(lambda: chat.post(request.app.state.sessions, user.tenant_id, package_id, user.user_id,
+                                                   body.text, client is not None))
+        if run and client is not None:
+            background.add_task(chat.rewrite, request.app.state.sessions, user.tenant_id, answer["id"], client)
+        return answer
+
+    @app.post("/v1/recovery/chat/{message_id}/{action}")
+    def package_chat_decide(message_id: int, action: Literal["apply", "dismiss"], request: Request,
+                            user: User = Depends(require_role("operator"))):
+        with request.app.state.sessions() as db:
+            return chat_guard(lambda: chat.decide(db, user.tenant_id, message_id, user.user_id, action))
+
+    @app.get("/v1/recovery/style")
+    def style_guide(request: Request, user: User = Depends(require_role("viewer"))):
+        """The organization's style guide (its versions) and what the edited letters suggest adding to it."""
+        with request.app.state.sessions() as db:
+            return chat_guard(lambda: {"versions": style.versions(db, user.tenant_id),
+                                       "suggestions": style.suggestions(db, user.tenant_id)})
+
+    @app.put("/v1/recovery/style")
+    def style_draft(body: StyleIn, request: Request, user: User = Depends(require_role("admin"))):
+        with request.app.state.sessions() as db:
+            return chat_guard(lambda: style.save_draft(db, user.tenant_id, body.model_dump(), user.user_id))
+
+    @app.post("/v1/recovery/style/{number}/activate")
+    def style_activate(number: int, request: Request, user: User = Depends(require_role("admin"))):
+        with request.app.state.sessions() as db:
+            return chat_guard(lambda: style.activate(db, user.tenant_id, number, user.user_id))
+
     def bulk_jobs(request: Request) -> OrderedDict[str, dict[str, Any]]:
         if not hasattr(request.app.state, "bulk_jobs"):
             request.app.state.bulk_jobs = OrderedDict()
@@ -583,6 +824,24 @@ def register_recovery_routes(app: FastAPI) -> None:
         if paper is None:
             raise ApiError(404, "not_found", "No paper was kept for this line")
         return json_safe(paper)
+
+    @app.get("/v1/recovery/claims/{claim_ref}/items/{seq}/paper/original")
+    def paper_original(claim_ref: str, seq: int, request: Request, user: User = Depends(require_role("viewer"))):
+        """The kept paper's own PDF, for the split screen's page view (C34); 404 when the paper was not a PDF or was
+        pasted (the text view stays)."""
+        branches.guard_claim(request, user, claim_ref, ("recovery",))
+        with request.app.state.sessions() as db:
+            reading = triage.stored_resolutions(db, user.tenant_id).get((claim_ref, seq))
+        if not reading or not reading.get("doc_ref"):
+            raise ApiError(404, "not_found", "No paper was kept for this line")
+        path = triage.paper_path(triage_service(request).data_dir, user.tenant_id, reading["doc_ref"])
+        try:
+            content = storage.read_file(path) if storage.fetch_file(path) else None
+        except MissingKey as exc:
+            raise ApiError(503, "data_key", str(exc)) from exc
+        if not content or not content.startswith(b"%PDF"):
+            raise ApiError(404, "not_found", "The paper was not kept as a PDF")
+        return Response(content, media_type="application/pdf", headers={"Cache-Control": "no-store"})
 
     @app.get("/v1/recovery/claims/{claim_ref}/items/{seq}/paper.pdf")
     def portal_pdf(claim_ref: str, seq: int, request: Request, user: User = Depends(require_role("viewer"))):

@@ -27,6 +27,10 @@ ACTION_CORRECT = "correct"
 ACTIONS = (ACTION_APPEAL, ACTION_NOT_RECOVERABLE, ACTION_CLINICIAN, ACTION_KNOWLEDGE, ACTION_ASK_REASON, ACTION_ACCEPT,
            ACTION_REVIEW, ACTION_CORRECT)
 SENDING_ACTIONS = (ACTION_APPEAL, ACTION_ASK_REASON, ACTION_CORRECT)  # a correction sends a corrected claim, no letter
+# a task that makes the claims physician decide a package that is otherwise administrative: an emergency visit proves
+# no approval was needed for the emergency care, but whether a usually planned service (a dental procedure) was part
+# of it is a clinical judgement
+TASK_EMERGENCY_CARE = "emergency_care"
 
 ROUTE_SETTLEMENT = "chi_settlement"  # CHI Conciliation and Settlement Center (art. 90-15), after a failed dispute
 APPEAL_ROUTES = tuple(r for r in ROUTES if r not in ("clinician_task", "not_recoverable")) + (ROUTE_SETTLEMENT,)

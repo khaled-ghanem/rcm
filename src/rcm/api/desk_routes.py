@@ -23,7 +23,7 @@ from datetime import date
 from typing import Any, Literal
 from urllib.parse import quote
 
-from fastapi import Depends, FastAPI, Request, Response
+from fastapi import Depends, FastAPI, File, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
@@ -36,12 +36,13 @@ from rcm.db.crypto import MissingKey
 from rcm.db.models import AuditLog, Tenant
 from rcm.db.world_models import Clinician, PayerCriterion
 from rcm.jsonutil import json_safe
-from rcm.recovery_agent import cards, desk, triage
+from rcm.recovery_agent import cards, desk, rounds, triage
 from rcm.subscriptions.access import desks_of
 from rcm.subscriptions.roles import PHYSICIAN_DESK
 from rcm.world import kb
 
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+MAX_PHOTO = 15 * 1024 * 1024  # a photo of a round sheet
 
 
 class ClinicianIn(BaseModel):
@@ -70,6 +71,15 @@ class AskIn(BaseModel):
 class TakeIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     emr_confirmed: bool = False
+
+
+class SheetAnswerIn(BaseModel):
+    """What the signed round sheet says for one question link, confirmed by the claims physician (C42)."""
+
+    model_config = ConfigDict(extra="forbid")
+    answers: list[dict[str, Any]] = Field(default_factory=list, max_length=20)
+    words: str = Field(default="", max_length=1500)
+    signed: bool = False
 
 
 class PinIn(BaseModel):
@@ -241,6 +251,61 @@ def register_desk_routes(app: FastAPI) -> None:
     @app.post("/v1/recovery/links/{link_id}/revoke")
     def revoke_question(link_id: int, request: Request, user: User = Depends(require_role("operator"))):
         return guard(lambda: desk.revoke(request.app.state.sessions, user.tenant_id, link_id, user.user_id))
+
+    # ---- the printed round sheet (C42) -----------------------------------------------------------------------------
+    def round_guard(call):
+        try:
+            return json_safe(call())
+        except rounds.RoundError as exc:
+            status = {"not_found": 404, "nothing_open": 409, "no_reader": 503, "unreadable": 422, "no_codes": 422,
+                      "unsigned": 422, "invalid_answer": 422, "link_state": 409}.get(exc.code, 409)
+            raise ApiError(status, exc.code, str(exc)) from exc
+        except MissingKey as exc:
+            raise ApiError(503, "data_key", str(exc)) from exc
+
+    @app.get("/v1/recovery/rounds")
+    def round_doctors(request: Request, user: User = Depends(require_role("viewer"))):
+        """The treating doctors with open questions, for a sheet each."""
+        with request.app.state.sessions() as db:
+            return round_guard(lambda: {"doctors": rounds.waiting(db, user.tenant_id)})
+
+    @app.get("/v1/recovery/rounds/{clinician_id}/sheet")
+    def round_sheet(clinician_id: int, request: Request, lang: Literal["ar", "en"] = "ar",
+                    user: User = Depends(require_role("operator"))):
+        """One doctor's sheet as a printable page (the browser prints it); every question of their open links."""
+        with request.app.state.sessions() as db:
+            data = round_guard(lambda: rounds.sheet(db, user.tenant_id, clinician_id, secret(request)))
+            db.add(AuditLog(tenant_id=user.tenant_id, user_id=user.user_id, action="round_sheet_printed",
+                            object_type="clinician", object_id=str(clinician_id), detail={"questions": len(data["rows"])}))
+            db.commit()
+        return {"html": rounds.html(data, lang), "questions": len(data["rows"])}
+
+    @app.post("/v1/recovery/rounds/read")
+    async def round_read(request: Request, photo: UploadFile = File(...), user: User = Depends(require_role("operator"))):
+        """A photo of a signed sheet read for its ticks and signature; nothing is counted (the physician confirms each
+        question) and the photo is not kept."""
+        physician_desk(request, user)
+        content = await photo.read(MAX_PHOTO + 1)
+        if len(content) > MAX_PHOTO:
+            raise ApiError(413, "payload_too_large", "The photo is larger than 15 MB")
+        reading = await run_in_threadpool(lambda: round_guard(lambda: rounds.read_photo(content, secret(request),
+                                                                                         user.tenant_id)))
+        with request.app.state.sessions() as db:
+            shown = round_guard(lambda: rounds.describe(db, user.tenant_id, reading))
+            db.add(AuditLog(tenant_id=user.tenant_id, user_id=user.user_id, action="round_sheet_read", object_type="photo",
+                            object_id=rounds.photo_digest(content), detail={"questions": len(shown["answers"]),
+                                                                            "signed": shown["signed"]}))
+            db.commit()
+        return shown
+
+    @app.post("/v1/recovery/links/{link_id}/sheet-answer")
+    def round_confirm(link_id: int, body: SheetAnswerIn, request: Request, user: User = Depends(require_role("operator"))):
+        """The claims physician confirms what the signed sheet says for one question; the late entry then waits to be
+        taken like a link's answer (copied into the medical record first)."""
+        physician_desk(request, user)
+        with request.app.state.sessions() as db:
+            return round_guard(lambda: rounds.confirm(db, user.tenant_id, link_id, user.user_id, body.answers, body.words,
+                                                      body.signed))
 
     @app.get("/v1/recovery/clinicians")
     def list_clinicians(request: Request, user: User = Depends(require_role("viewer"))):

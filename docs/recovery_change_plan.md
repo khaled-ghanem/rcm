@@ -913,5 +913,50 @@ not have opened, new criterion types the readers could not read). Its family lis
   organization's card and a payer's condition are never touched. Drafts are still never the standard a hospital sees.
 - **Bench:** 40 cases and 32 papers (+ dental, + reserve antibiotic, each with a paper that answers and one that does not), a blurred
   phone photo of a note (refused).
-- **Not yet in sprint 4:** the bulk drop zone (C10), the printed round sheet with QR / OMR (C42), and the deferred items
-  (settlement PDF and the finance step, the eligibility card and tables of benefits, the PDF page view, time logging).
+
+## Sprint 4, second part (2026-11-04)
+
+- **C10 done (the bulk drop).** `bulk.py` + `TriageService.waiting / read_drop` + `POST /v1/recovery/papers/bulk` (202, a
+  background job; `GET .../bulk/{job}`, the organization's own only). Files or zips (200 papers, 150 MB, the zip guard):
+  each paper matched by the claim number in its name or text (the paper's type picks between lines of one claim; a short
+  number counts only in the file name), else the file number with the visit date; sure -> read through stage 2; several
+  lines -> the person picks (the browser re-sends the file); none -> unmatched. No clinical text in the result, never
+  the file number. Bench folder dropped as one zip: 33 papers, 20 read on their lines, 0 ambiguous, 0 unmatched, 2
+  unreadable (the scans), 11 already answered by an earlier paper. Web `BulkDrop` on the denied lines.
+- **C42 done (the round sheet).** `rounds.py`: a sheet per treating doctor of their open link questions (printable A4,
+  AR/EN; `GET /v1/recovery/rounds`, `/rounds/{clinician}/sheet`), a QR per question holding only the link and number with
+  a keyed signature (another organization's or a made-up code is ignored), four tick boxes and a signed box. The photo
+  (`POST /v1/recovery/rounds/read`, not kept) is read with OpenCV: both QR detectors (Aruco first), then the printed
+  boxes found in the photo and snapped to where each code says they are (the code's four orientations tried; spacing
+  measured box to box; one hidden box placed from its neighbours); a tick is enough ink, clearly more than the row's
+  other boxes, else "unclear". Measured on 11 synthetic filled sheets (tilted -12 to +12 degrees, sideways, upside down,
+  shrunk, JPEG): 11/11 exact, no wrong answer. The physician confirms each question and types the doctor's words
+  (`POST /v1/recovery/links/{id}/sheet-answer`, only a signed sheet); the late entry still waits for "copied into the
+  record". `opencv-python-headless` joins the `ocr` extra. Web `RoundSheet` on the physician's lane.
+- **Backlog 16 done (talking to the agent; the style guide).** `chat.py`: commands by the rules (remove point n with its
+  evidence line and markers; remove the lines about something), questions answered from the package's evidence with
+  its number or "not found", anything else reworded by the model in the background (`factory.model_clients`, Qwen
+  today); every change is a proposal applied only by the person and checked again by `verify.supported`; only a draft
+  changes; the agent's first wording kept as `letter_*_agent`. `style.py`: the organization's guide (salutation,
+  closing, lines to leave out for all payers or one; no digits), versions draft -> active by the administrator,
+  applied to new packages; suggestions = a line removed from three letters to one payer. Routes `/packages/{id}/chat`,
+  `/chat/{id}/apply|dismiss`, `/recovery/style` (+ `/activate`). Web: `PackageChat` replaces the review note;
+  "Letter style" tab (`StylePanel`). Tables `recovery_chats` (encrypted), `style_guides`.
+- **C24 rest done.** `settlement.py`: the joint committee's outcome per line (paid / closed / to the CHI center; settled
+  lines leave the dossier), the approval per payer by the administrator or a recovery approver (holds only for the lines
+  approved), the dossier as a printable page (AR/EN, "draft" until approved). Routes `/recovery/settlement`,
+  `/committee`, `/approve`, `/dossier`. Web `SettlementPanel` under Report (the workbook download too).
+- **C20 + C6 rest done.** `benefits.py`: tables of benefits per payer and class (Excel / CSV), the rows naming the
+  service shown on CV-1-8 / CV-3-x lines; asked only from payers whose limit denials reach SAR 5,000 with no table;
+  the registration card (eligibility reasons per payer with what the front desk checks; aggregates only). Table
+  `benefit_tables`. Web `CoverageStrip` + the drawer's rows.
+- **C34 rest done.** `GET .../items/{seq}/paper/original` (the kept PDF) and web `PdfPages` (pdf.js loaded only when the
+  page view opens, the quoted text items marked on the page; the text view stays the fallback).
+- **C47 staff time done.** `work_events` (opened from the drawer, approved / sent on the server; times and ids only);
+  the scorecard's `staff`: hours from a claim's first opening to its approval (at most 2 hours a claim) and hours per
+  SAR 1,000 recovered, with the method beside it.
+- **C52 + C54 done.** `/recovery/executive` (one printable page for the finance director, measured numbers only);
+  `/recovery/patterns/act` (a payer and reason's ready lines prepared at once; each package still approved by a person).
+- **C19 partly.** Letters follow the organization's guide per payer and the guide learns from edits; choosing a payer's
+  style from the organization's won appeals is not built (needs answered appeals to learn from).
+- Alembic 0028 (the four tables), up / down / up checked.

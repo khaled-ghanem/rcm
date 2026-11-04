@@ -21,7 +21,7 @@ from rcm.explain.nphies import error_name, is_error_code
 from rcm.localize.glossary import document_name
 from rcm.recovery_agent import reader
 from rcm.recovery_agent.intake import DeniedItem
-from rcm.recovery_agent.router import iso
+from rcm.recovery_agent.router import DENTAL, iso, service_kind
 from rcm.recovery_agent.tools import CaseView, DocView, Evidence, Toolbox
 from rcm.recovery_agent.types import (
     ACTION_APPEAL,
@@ -31,6 +31,7 @@ from rcm.recovery_agent.types import (
     ACTION_KNOWLEDGE,
     ACTION_NOT_RECOVERABLE,
     ACTION_REVIEW,
+    TASK_EMERGENCY_CARE,
     Assertion,
 )
 from rcm.world.mechanisms import ROUTE_CORRECTED, ROUTE_DISPUTE, ROUTE_INFORMATION, ROUTE_JUSTIFIED
@@ -41,7 +42,11 @@ CONFIDENCE = {  # prior chance a complete appeal of this kind is paid; refined b
     "eligibility": 0.85, "coverage_contract": 0.75, "coverage_history": 0.55, "filing": 0.85, "duplicate": 0.75,
     "followup": 0.6, "documents": 0.9, "necessity": 0.6, "necessity_unseen": 0.7, "quantity": 0.8, "validity": 0.8,
     "coding": 0.8, "fix_resend": 0.9,
+    "emergency_planned": 0.6,  # a usually planned service at an emergency visit: the payer may say it could have waited
 }
+# services usually planned, whose place in an emergency visit's care a clinician judges (an impacted wisdom tooth taken
+# out at an emergency visit); the rest of an emergency visit's services are its emergency care
+PLANNED_KINDS = (DENTAL,)
 HISTORY_MIN_PAID = 1  # payments of the same service by the same payer (other claims) ...
 HISTORY_MIN_SHARE = 0.8  # ... that make up at least this share of its decisions on it (so a one-off mistake never counts)
 IMAGING = re.compile(r"\bMRI\b|\bCT\b|\bPET\b|X-?RAY|ULTRASOUND|\bUS\b|SCAN|MAMMO|DOPPLER")
@@ -223,7 +228,7 @@ class Investigator:
                                          (c.claim_ref, denied.item.seq))
 
     def _authorization(self, denied: DeniedItem) -> Finding:
-        emergency = self._emergency()
+        emergency = self._emergency(denied)
         if emergency is not None:
             return emergency
         approvals = self._approvals(denied)
@@ -293,7 +298,11 @@ class Investigator:
         return pa.data["approved_qty"] - used >= min(denied.item.quantity, pa.data["approved_qty"]) - 1e-9 and (
             used == 0 or pa.data["pa_ref"] in c.pa_refs)
 
-    def _emergency(self) -> Finding | None:
+    def _emergency(self, denied: DeniedItem) -> Finding | None:
+        """The record shows an emergency: its care needed no prior approval (CHI Executive Regulation 94 and 103, the
+        contract's emergency clause). The note names the document the emergency was read in (any document on file,
+        not only a triage note) and speaks for this item only; a usually planned service (PLANNED_KINDS) is argued
+        the same way, but the claims physician decides first whether it was part of the emergency care."""
         hits = reader.emergencies(self.case.documents)
         if not hits:
             return None
@@ -302,12 +311,29 @@ class Investigator:
         rules = [r for r in (self.tools.regulation(SOURCE_EXEC, "103"), self.tools.regulation(SOURCE_EXEC, "94")) if r]
         clause = self.tools.clauses(self.case.payer, self.case.service_date, ("emergency",))
         proof = [section.id] + [r.id for r in rules] + [c.id for c in clause[:1]]
-        seqs = [i.seq for i in self.case.items]
-        return Finding(ACTION_APPEAL, ROUTE_JUSTIFIED, [Assertion("emergency_case", None, proof)],
-                       [section, *rules, *clause[:1]], attachments=[hit.doc.doc_ref], confidence=CONFIDENCE["emergency"],
-                       label="emergency: no approval needed",
-                       note=f"The triage record shows an emergency; emergencies need no prior approval (items {seqs}).",
-                       note_ar=f"يثبت سجل الفرز أن الحالة طارئة، وحالات الطوارئ لا تحتاج موافقة مسبقة (البنود {seqs}).")
+        item = denied.item
+        paper, paper_ar = document_name(hit.doc.doc_type), document_name(hit.doc.doc_type, "ar")
+        where, where_ar = f"The {paper} ({hit.doc.doc_ref})", f"يوثق {paper_ar} ({iso(hit.doc.doc_ref)})"
+        finding = Finding(ACTION_APPEAL, ROUTE_JUSTIFIED, [Assertion("emergency_case", None, proof)],
+                          [section, *rules, *clause[:1]], attachments=[hit.doc.doc_ref],
+                          confidence=CONFIDENCE["emergency"], label="emergency: no approval needed",
+                          note=f"{where} records an emergency; emergency care needs no prior approval (item {item.seq}).",
+                          note_ar=f"{where_ar} أن الحالة طارئة، والرعاية الطارئة لا تحتاج موافقة مسبقة (البند {item.seq}).")
+        if service_kind(item) not in PLANNED_KINDS:
+            return finding
+        name = item.service_name or item.service_code
+        finding.confidence = CONFIDENCE["emergency_planned"]
+        finding.label = "emergency visit, planned-type service: the claims physician decides"
+        finding.note = (f"{where} records an emergency, but {name} is usually planned: the claims physician confirms it "
+                        f"was part of the emergency care before it is sent, or closes the line (item {item.seq}).")
+        finding.note_ar = (f"{where_ar} أن الحالة طارئة، لكن {iso(name)} خدمة تُجدول عادةً: يؤكد طبيب التأمين أنها كانت "
+                           f"جزءًا من الرعاية الطارئة قبل الإرسال، أو يغلق البند (البند {item.seq}).")
+        finding.tasks = [{"kind": TASK_EMERGENCY_CARE, "owner": "physician", "item_seq": item.seq,
+                          "text": f"Was {name} part of the emergency care at this visit, or could it have waited for an "
+                                  "approval? Send the appeal only if it was.",
+                          "text_ar": f"هل كانت {iso(name)} جزءًا من الرعاية الطارئة في هذه الزيارة، أم كان يمكن أن تنتظر "
+                                     "الموافقة؟ لا يُرسل الاعتراض إلا إن كانت كذلك."}]
+        return finding
 
     def _authorization_quantity(self, denied: DeniedItem) -> Finding:
         valid = [a for a in self._approvals(denied) if a.data["valid_on_date"]]

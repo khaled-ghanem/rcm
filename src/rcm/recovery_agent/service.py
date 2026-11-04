@@ -23,10 +23,11 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from rcm.admin import branches
 from rcm.db.models import AuditLog
-from rcm.db.world_models import Claim, ClaimDecision, ClaimItem, RecoveryLineState, RecoveryPackage
+from rcm.db.world_models import Claim, ClaimDecision, ClaimItem, RecoveryLineState, RecoveryPackage, WorkEvent
 from rcm.jsonutil import json_safe
 from rcm.localize.glossary import arabic_name
 from rcm.logging import get_logger
+from rcm.recovery_agent import style
 from rcm.recovery_agent.agent import PlaybookAgent
 from rcm.recovery_agent.tools import Toolbox
 from rcm.recovery_agent.types import (
@@ -35,6 +36,7 @@ from rcm.recovery_agent.types import (
     OUTCOME_PAID,
     OUTCOME_REASON,
     OUTCOME_UPHELD,
+    TASK_EMERGENCY_CARE,
     Assertion,
     Exchange,
     ItemAction,
@@ -75,10 +77,13 @@ CLINICAL_FAMILIES = ("MN", "SE")  # medical necessity and clinical documentation
 
 def package_desk(body: dict) -> str:
     """The desk that decides a package: the claims physician's when it argues medical necessity or clinical
-    documentation, the specialist's (the approver) otherwise."""
+    documentation, or when the agent left him a clinical judgement (TASK_EMERGENCY_CARE: was a usually planned
+    service part of the emergency care?); the specialist's (the approver) otherwise."""
     for a in (body or {}).get("actions", []):
         if a.get("action") == "appeal" and (a.get("reason_code") or "")[:2] in CLINICAL_FAMILIES:
             return roles.PHYSICIAN_DESK
+    if any(t.get("kind") == TASK_EMERGENCY_CARE for t in (body or {}).get("tasks", [])):
+        return roles.PHYSICIAN_DESK
     return roles.SPECIALIST_DESK
 
 
@@ -99,6 +104,16 @@ def stored(value):
     if isinstance(value, list | tuple):
         return [stored(v) for v in value]
     return json_safe(value)
+
+
+def styled(db: Session, tenant: str, body: dict, payer: str) -> dict:
+    """A new package's letters shaped by the organization's active style guide (backlog 16): fixed words added and whole
+    lines left out, so the letters stay within what the verifier accepted."""
+    guide = style.active(db, tenant)
+    if not guide:
+        return body
+    return {**body, "letter_en": style.apply(body.get("letter_en", ""), guide, payer or "", "en"),
+            "letter_ar": style.apply(body.get("letter_ar", ""), guide, payer or "", "ar"), "style": True}
 
 
 class RecoveryService:
@@ -124,7 +139,8 @@ class RecoveryService:
             row = RecoveryPackage(
                 tenant_id=tenant, claim_ref=claim_ref, round=round_, status=STATUS_DRAFT, agent=agent.name,
                 payer=claim.payer, at_stake=round(sum(a.at_stake for a in package.actions), 2), priority=package.priority,
-                deadline=package.deadline, sending=bool(package.sending()), body=stored(asdict(package)), created_by=user)
+                deadline=package.deadline, sending=bool(package.sending()), body=styled(db, tenant, stored(asdict(package)),
+                                                                                        claim.payer), created_by=user)
             db.add(row)
             db.add(AuditLog(tenant_id=tenant, user_id=user, action="recovery_prepared", object_type="claim", object_id=claim_ref))
             db.commit()
@@ -298,6 +314,8 @@ class RecoveryService:
                     if bad:
                         raise RecoveryError(f"the edited {name[-2:]} letter has numbers or codes its evidence does not "
                                             f"contain: {', '.join(sorted(set(bad))[:10])}")
+                    if text != body.get(name):  # the agent's own wording kept: what the style guide learns from
+                        body.setdefault(f"{name}_agent", body.get(name, ""))
                     body[name] = text
                 row.body, row.status = body, STATUS_APPROVED
             elif action == "reject":
@@ -313,6 +331,9 @@ class RecoveryService:
             row.reviewed_by, row.reviewed_at, row.review_note = user, datetime.now(UTC), note
             db.add(AuditLog(tenant_id=tenant, user_id=user, action=f"recovery_{action}", object_type="recovery_package",
                             object_id=str(package_id)))
+            if action in ("approve", "sent"):  # staff time (C47): when the work on the claim ended
+                db.add(WorkEvent(tenant_id=tenant, user_id=user[:100], kind="approved" if action == "approve" else "sent",
+                                 claim_ref=row.claim_ref))
             db.commit()
             return self._row(row)
 

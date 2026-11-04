@@ -110,6 +110,7 @@ export interface Scorecard {
   doctors: { asked: number; answered: number; within_48h: number; turnaround_hours_median: number | null };
   small_lines_recovered: number;
   reviewer: { labels: number; agreed: number; rate: number | null };
+  staff?: { claims: number; hours: number; hours_per_1000_sar: number | null; method_en: string; method_ar: string };
   pilot: { payers: string[]; starts_on: string; ends_on: string; baseline?: { denied: number; team_recovered: number; lines: number } | null } | null;
 }
 export const getScorecard = (token: string) => json<Scorecard>("/v1/recovery/scorecard", ...auth(token));
@@ -127,3 +128,27 @@ export const endPilot = (token: string, tenantId: string) =>
   request(`/v1/owner/tenants/${encodeURIComponent(tenantId)}/pilot`, { method: "DELETE" }, token);
 export const purgePilot = (token: string, tenantId: string, confirm: string) =>
   json<{ deleted: Record<string, number> }>(`/v1/owner/tenants/${encodeURIComponent(tenantId)}/pilot/purge`, ...auth(token, post({ confirm })));
+
+// ---- the printed round sheet (C42, rcm/recovery_agent/rounds.py) -----------------------------------------------------
+export interface RoundDoctor { clinician_id: number; name: string; department: string | null; questions: number }
+export interface SheetAnswer {
+  link_id: number; index: number; key: string; en: string; ar: string; claim_ref: string; item_seq: number; state: string;
+  choice: Choice | null; ink: Partial<Record<Choice, number>>;
+}
+export interface SheetReading { answers: SheetAnswer[]; signed: boolean | null; foreign_codes: number }
+export const getRoundDoctors = (token: string) => json<{ doctors: RoundDoctor[] }>("/v1/recovery/rounds", ...auth(token));
+export const getRoundSheet = (token: string, clinicianId: number, lang: "ar" | "en") =>
+  json<{ html: string; questions: number }>(`/v1/recovery/rounds/${clinicianId}/sheet?lang=${lang}`, ...auth(token));
+export function readRoundSheet(token: string, photo: File): Promise<SheetReading> {
+  const form = new FormData();
+  form.append("photo", photo);
+  return json<SheetReading>("/v1/recovery/rounds/read", { method: "POST", body: form }, token);
+}
+export const confirmSheet = (token: string, linkId: number, body: { answers: { key: string; choice: Choice; words?: string }[]; words: string; signed: boolean }) =>
+  json<{ answered: boolean; addendum: boolean }>(`/v1/recovery/links/${linkId}/sheet-answer`, ...auth(token, post(body)));
+
+/** The kept paper's own PDF, for the page view (C34); rejects when the paper was not kept as a PDF. */
+export async function getPaperOriginal(token: string, claimRef: string, seq: number): Promise<ArrayBuffer> {
+  const r = await request(`/v1/recovery/claims/${encodeURIComponent(claimRef)}/items/${seq}/paper/original`, {}, token);
+  return r.arrayBuffer();
+}

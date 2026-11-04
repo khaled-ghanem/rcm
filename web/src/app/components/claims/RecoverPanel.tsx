@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
-  PACKAGE_STATUSES, getAgentSummary, getPatterns, getQueue, type AgentSummary, type Pattern, type QueuePage, type QueueRow,
+  PACKAGE_STATUSES, actOnPattern, getAgentSummary, getPatterns, getQueue, type AgentSummary, type Pattern, type QueuePage, type QueueRow,
 } from "../../../shared/api/claims";
 import { errorMessage } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
@@ -24,6 +24,16 @@ export function RecoverPanel({ canEdit, canApprove = canEdit, reloadKey }: { can
   const [payers, setPayers] = useState<string[]>([]);
   const [summary, setSummary] = useState<AgentSummary | null>(null);
   const [patterns, setPatterns] = useState<Pattern[]>([]);
+  const [acted, setActed] = useState<Record<string, string>>({});
+  async function act(payer: string, code: string) {  // C54: the pattern's ready lines prepared at once
+    if (!token) return;
+    try {
+      const r = await actOnPattern(token, payer, code);
+      setActed((x) => ({ ...x, [`${payer}|${code}`]: t("agent.patterns.done", { claims: fmt.num(r.claims) }) }));
+    } catch (e) {
+      setActed((x) => ({ ...x, [`${payer}|${code}`]: errorMessage(e, t) }));
+    }
+  }
   const [error, setError] = useState<unknown>(null);
   const [status, setStatus] = useState("");
   const [payer, setPayer] = useState("");
@@ -77,10 +87,12 @@ export function RecoverPanel({ canEdit, canApprove = canEdit, reloadKey }: { can
               <p className="muted small">{t("agent.patterns.lede")}</p>
               <div className="table-wrap">
                 <table>
-                  <thead><tr><th>{t("agent.col.payer")}</th><th>{t("agent.patterns.reason")}</th><th className="num">{t("agent.col.stake")}</th></tr></thead>
+                  <thead><tr><th>{t("agent.col.payer")}</th><th>{t("agent.patterns.reason")}</th><th className="num">{t("agent.col.stake")}</th>{canEdit && <th>{t("tri.col.action")}</th>}</tr></thead>
                   <tbody>
                     {patterns.map((p) => (
-                      <tr key={`${p.payer}|${p.reason_code}`}><td dir="auto">{nameIn(p.payer, p.payer_ar)}</td><td><Ltr>{p.reason_code}</Ltr></td><td className="num"><Ltr>{fmt.amount(p.at_stake)}</Ltr></td></tr>
+                      <tr key={`${p.payer}|${p.reason_code}`}><td dir="auto">{nameIn(p.payer, p.payer_ar)}</td><td><Ltr>{p.reason_code}</Ltr></td><td className="num"><Ltr>{fmt.amount(p.at_stake)}</Ltr></td>
+                        {canEdit && <td>{acted[`${p.payer}|${p.reason_code}`] ?? (
+                          <button type="button" className="btn btn-sm" onClick={() => void act(p.payer, p.reason_code)}>{t("agent.patterns.act")}</button>)}</td>}</tr>
                     ))}
                   </tbody>
                 </table>

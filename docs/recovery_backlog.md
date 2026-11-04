@@ -196,7 +196,7 @@ proposed shape (section 7). Agree the shape before building items one by one.
   same order in the Excel export; the default stays "most urgent" and the header says it ("مرتّب: الأقرب مهلةً ثم
   الأكبر مبلغًا"). Same for the claims queue (`/recovery/queue`).
 
-### 16. Talk to the agent instead of a review note; the organization's own style (raised 2026-11-04)
+### 16. Talk to the agent instead of a review note; the organization's own style (raised 2026-11-04) — DONE 2026-11-04 (chat.py, style.py)
 
 - **Today:** the package drawer has one free-text "note" box; edits to the letter are typed by hand and re-verified.
 - **Wanted (the owner):** a chat with the agent on the package: "remove point 5", "shorter", "start with the contract",

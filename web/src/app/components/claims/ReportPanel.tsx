@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { downloadSheet } from "../../../shared/api/claims";
+import { downloadSheet, getExecutive } from "../../../shared/api/claims";
 import { getPrevention, getScorecard, type Category, type PreventionGroup, type Scorecard } from "../../../shared/api/desk";
 import { errorMessage, saveBlob } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
@@ -7,6 +7,7 @@ import { enumLabel, useLang, useT } from "../../../shared/i18n";
 import { useFmt } from "../../../shared/i18n/format";
 import { ErrorBanner, Ltr, Spinner } from "../../../shared/components/Common";
 import { Icon } from "../../../shared/components/Icon";
+import { SettlementPanel } from "./SettlementPanel";
 
 const CATEGORIES: Category[] = ["fast_cash", "clinical", "contract"];
 
@@ -15,7 +16,7 @@ const CATEGORIES: Category[] = ["fast_cash", "clinical", "contract"];
  * prepared and the hospital sent counts; only a payer's later answer makes money recovered. The prevention report by
  * team and department (by treating doctor for the claims physicians and the administrator).
  */
-export function ReportPanel({ doctors }: { doctors: boolean }) {
+export function ReportPanel({ doctors, canEdit = false, canApprove = false }: { doctors: boolean; canEdit?: boolean; canApprove?: boolean }) {
   const { token } = useAuth();
   const t = useT();
   const { lang } = useLang();
@@ -34,6 +35,18 @@ export function ReportPanel({ doctors }: { doctors: boolean }) {
     setGroups(null);
     getPrevention(token, by).then((r) => setGroups(r.groups)).catch(setError);
   }, [token, by]);
+
+  async function executive() {  // C52: the finance director's page, printed from the browser
+    if (!token) return;
+    try {
+      const r = await getExecutive(token, lang);
+      const url = URL.createObjectURL(new Blob([r.html], { type: "text/html" }));
+      const win = window.open(url, "_blank");
+      if (win) win.addEventListener("load", () => win.print(), { once: true });
+    } catch (e) {
+      setError(e);
+    }
+  }
 
   async function book() {
     if (!token) return;
@@ -55,6 +68,7 @@ export function ReportPanel({ doctors }: { doctors: boolean }) {
       {score && (
         <>
           <h3>{t("report.score.title")}</h3>
+          <button type="button" className="btn btn-sm" onClick={() => void executive()} data-testid="report-executive"><Icon name="download" size={14} />{t("report.executive")}</button>
           <p className="muted small">{t("report.score.lede")}</p>
           {score.pilot && (
             <p className="evidence" data-testid="report-pilot"><Icon name="calendar" /> {t("report.pilot", {
@@ -84,6 +98,11 @@ export function ReportPanel({ doctors }: { doctors: boolean }) {
             <li>{t("report.k.turnaround")}: {hours(score.doctors.turnaround_hours_median)}</li>
             <li>{t("report.k.small")}: <Ltr>{fmt.amount(score.small_lines_recovered)}</Ltr></li>
             <li>{t("report.k.reviewer", { n: fmt.num(score.reviewer.labels), rate: pct(score.reviewer.rate) })}</li>
+            {score.staff && score.staff.claims > 0 && (
+              <li data-testid="report-staff">{t("report.k.staff", { hours: fmt.num(score.staff.hours), claims: fmt.num(score.staff.claims),
+                per: score.staff.hours_per_1000_sar == null ? "-" : fmt.num(score.staff.hours_per_1000_sar) })}
+                <span className="muted"> ({lang === "ar" ? score.staff.method_ar : score.staff.method_en})</span></li>
+            )}
           </ul>
         </>
       )}
@@ -110,6 +129,7 @@ export function ReportPanel({ doctors }: { doctors: boolean }) {
           </table>
         </div>
       )}
+      <SettlementPanel canEdit={canEdit} canApprove={canApprove} />
     </section>
   );
 }

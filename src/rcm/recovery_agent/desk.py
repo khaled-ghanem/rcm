@@ -50,6 +50,7 @@ from rcm.db.world_models import (
     RecoveryResolution,
     ReviewerLabel,
     UploadProfile,
+    WorkEvent,
 )
 from rcm.recovery_agent import links, outcomes, reviewer, triage
 from rcm.recovery_agent.service import RecoveryService
@@ -505,9 +506,87 @@ def scorecard(db: Session, tenant: str, small_sar: float = triage.SMALL_SAR) -> 
                     "within_48h": sum(1 for h in turnaround if h <= links.OVERDUE_HOURS),
                     "turnaround_hours_median": _median(turnaround)},
         "small_lines_recovered": small_recovered,
+        "staff": staff_time(db, tenant, sum(cells[c]["won"]["amount"] for c in CATEGORIES)),
         "reviewer": labels_summary(db, tenant),
         "pilot": ((tenant_row.config_json or {}).get("pilot") if tenant_row is not None else None),
     }
+
+
+# ---- staff time (C12, C47) -----------------------------------------------------------------------------------------------
+SPAN_CAP_HOURS = 2.0  # a line left open overnight is not two days' work: one claim's span counts at most this
+
+
+def record_work(db: Session, tenant: str, user: str, kind: str, claim_ref: str, item_seq: int | None = None) -> None:
+    """A moment of the work (opened, approved, sent): times and ids only."""
+    db.add(WorkEvent(tenant_id=tenant, user_id=user[:100], kind=kind, claim_ref=claim_ref[:64], item_seq=item_seq))
+    db.commit()
+
+
+def staff_time(db: Session, tenant: str, recovered: float) -> dict[str, Any]:
+    """Staff hours from the first opening of a claim's line to its package's approval (each claim at most
+    SPAN_CAP_HOURS), and hours per 1,000 riyals recovered; the method is said beside the number."""
+    opened: dict[str, datetime] = {}
+    approved: dict[str, datetime] = {}
+    for e in db.scalars(select(WorkEvent).where(WorkEvent.tenant_id == tenant).order_by(WorkEvent.at)):
+        at = _aware(e.at) or datetime.now(UTC)
+        if e.kind == "opened":
+            opened.setdefault(e.claim_ref, at)
+        elif e.kind == "approved" and e.claim_ref in opened:
+            approved.setdefault(e.claim_ref, at)
+    spans = [min(SPAN_CAP_HOURS, max(0.0, (approved[c] - opened[c]).total_seconds() / 3600)) for c in approved]
+    hours = round(sum(spans), 1)
+    return {"claims": len(spans), "hours": hours,
+            "hours_per_1000_sar": round(hours / (recovered / 1000), 2) if recovered > 0 and spans else None,
+            "method_en": f"From the first opening of a claim's line to its package's approval, at most {SPAN_CAP_HOURS:g} "
+                         "hours a claim; recovered = what payers' later answers paid.",
+            "method_ar": f"من أول فتح لسطر من المطالبة حتى اعتماد حزمتها، بحد أقصى {SPAN_CAP_HOURS:g} ساعة للمطالبة؛ "
+                         "والمسترد هو ما دفعته ردود شركات التأمين اللاحقة."}
+
+
+# ---- the executive page (C52) --------------------------------------------------------------------------------------------
+def executive(score: dict[str, Any], prevention_groups: list[dict[str, Any]], summary: dict[str, Any],
+              lang: str = "ar") -> str:
+    """One printable page for the finance director: the money (denied, still recoverable, prepared, sent, paid back),
+    where the denials start, and the team's time. Only measured numbers: payment is what payers' answers paid."""
+    from html import escape
+
+    ar = lang == "ar"
+    owners = triage.WORDS["ar" if ar else "en"]["owner"]
+    cats = score["categories"]
+    paid = sum(c["won"]["amount"] for c in cats.values())
+    sent = sum(c["sent"]["amount"] for c in cats.values())
+    prepared = sum(c["prepared"]["amount"] for c in cats.values())
+    closed = summary["buckets"]["close"]["at_stake"]
+
+    def w(en: str, a: str) -> str:
+        return a if ar else en
+
+    money = [(w("Denied, in reach", "المرفوض المتاح"), summary["at_stake"]),
+             (w("Still recoverable (not closed)", "قابل للاسترداد (غير مغلق)"), max(0.0, summary["at_stake"] - closed)),
+             (w("Prepared", "جُهّز"), prepared), (w("Sent to payers", "أُرسل لشركات التأمين"), sent),
+             (w("Paid back by payers' answers", "استُرد بردود شركات التأمين"), paid)]
+    rows = "".join(f"<tr><td>{escape(k)}</td><td class='n'>{v:,.2f}</td></tr>" for k, v in money)
+    starts = "".join(f"<tr><td>{escape(owners.get(g['key'], g['key']))}</td><td class='n'>{g['lines']}</td>"
+                     f"<td class='n'>{g['at_stake']:,.2f}</td></tr>" for g in prevention_groups[:6])
+    staff = score.get("staff") or {}
+    time = (w(f"Staff time: {staff['hours']} hours on {staff['claims']} claims", f"وقت الفريق: {staff['hours']} ساعة على "
+              f"{staff['claims']} مطالبة") + (f" · {staff['hours_per_1000_sar']} " + w("hours per SAR 1,000 recovered",
+                                                                                 "ساعة لكل 1,000 ريال مسترد")
+                                             if staff.get("hours_per_1000_sar") is not None else "")
+            if staff.get("claims") else w("Staff time is not measured yet.", "لم يُقَس وقت الفريق بعد."))
+    title = w("Denial recovery: the executive page", "استرداد المرفوضات: صفحة الإدارة")
+    style = ("@page{size:A4;margin:14mm}body{font-family:'IBM Plex Sans Arabic',Arial,sans-serif;font-size:11pt}"
+             "table{border-collapse:collapse;width:100%;margin-block:3mm}td,th{border-block-end:0.3mm solid #ccc;"
+             "padding:1.5mm;text-align:start}.n{text-align:end;font-variant-numeric:tabular-nums}.small{color:#555;"
+             "font-size:9pt}")
+    return (f'<!doctype html><html lang="{"ar" if ar else "en"}" dir="{"rtl" if ar else "ltr"}"><head><meta charset="utf-8">'
+            f"<title>{escape(title)}</title><style>{style}</style></head><body><h1>{escape(title)}</h1>"
+            f"<h2>{escape(w('The money (SAR)', 'الأموال (ريال)'))}</h2><table>{rows}</table>"
+            f"<h2>{escape(w('Where denials start', 'من أين يبدأ الرفض'))}</h2><table><tr><th>"
+            f"{escape(w('Team', 'الفريق'))}</th><th class='n'>{escape(w('Lines', 'البنود'))}</th><th class='n'>"
+            f"{escape(w('Denied (SAR)', 'المرفوض (ريال)'))}</th></tr>{starts}</table><p>{escape(time)}</p>"
+            f"<p class='small'>{escape(w('Paid back counts only what payers answered and paid; nothing is estimated.', 'المسترد هو ما دفعته ردود شركات التأمين فقط؛ لا يُقدَّر شيء.'))}</p>"
+            "</body></html>")
 
 
 # ---- the prevention report (C50) ----------------------------------------------------------------------------------------

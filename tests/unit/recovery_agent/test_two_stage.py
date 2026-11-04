@@ -377,3 +377,56 @@ def test_an_approval_number_is_read_from_the_notices_own_sentence():
     q = sufficiency.Quote("approval_number", "Approval No: PA-2025-00123 for MRI LUMBAR SPINE", "p1")
     assert triage._approval_number([q]) == "PA-2025-00123"
     assert triage._approval_number([sufficiency.Quote("complaint", "x", "p1")]) is None
+
+
+# ---- the emergency playbook (BE-1-4 at an emergency visit) -------------------------------------------------------------
+class _RecordOnly:
+    """What the emergency playbook reads: the record's sections; no regulation or contract clause on file."""
+
+    def section(self, doc, ref):
+        from rcm.world import evidence as ev
+
+        sec = next(s for s in doc.sections if s["ref"] == ref)
+        return Evidence(ev.doc_id(doc.doc_ref, ref), "document", sec["text"],
+                        {"doc_ref": doc.doc_ref, "doc_type": doc.doc_type, "section": ref, "text": sec["text"]})
+
+    def regulation(self, source, article):
+        return None
+
+    def clauses(self, payer, on, kinds):
+        return []
+
+
+def test_an_emergency_is_named_after_its_document_and_speaks_for_its_item():
+    """The emergency may be read in any document on file: the note names that one (not "the triage record") and only
+    the item it answers, and an emergency visit's ordinary service stays with the specialist."""
+    seen = note("Hemodynamically unstable on arrival, IV fluids started.")  # a clinic note, not a triage note
+    c = case(item("CBC", "LAB-1", "LABORATORY", codes=("BE-1-4",)),
+             item("XRAY CHEST", "RAD-2", "RADIOLOGY", seq=2, codes=("BE-1-4",)), encounter="emergency", documents=[seen])
+    d = DeniedItem(c.items[1], "BE-1-4", "payer", 900.0, "", None)
+    f = Investigator(_RecordOnly(), c).investigate(d)
+    assert f.action == "appeal" and f.tasks == []
+    assert "clinic visit note" in f.note and "(item 2)" in f.note and "[1, 2]" not in f.note
+    assert "ملاحظات الطبيب في الزيارة" in f.note_ar and "سجل الفرز" not in f.note_ar and "(البند 2)" in f.note_ar
+    out = triage.classify(c, d, f)
+    assert out["bucket"] == "ready" and triage.queue_of(d.code, out["bucket"], f.action, f.tasks) == "specialist"
+
+
+def test_a_planned_service_at_an_emergency_visit_is_the_claims_physicians_decision():
+    """An impacted wisdom tooth taken out at an emergency visit: the visit was an emergency, but whether the
+    extraction was its emergency care is a clinical judgement, so the line and its package go to the claims physician."""
+    from rcm.recovery_agent import service
+    from rcm.subscriptions import roles
+
+    tooth = item("IMPACTED 3RD MOLAR SEVERE CASE", "FMDNTS0016", "DENTAL", codes=("BE-1-4",), amount=1768.0)
+    triage_note = note("Triage CTAS 3 (urgent). Facial swelling and trismus.", doc_type="triage_note", ref="DOC-T")
+    c = case(tooth, encounter="emergency", documents=[triage_note])
+    d = DeniedItem(c.items[0], "BE-1-4", "payer", 1768.0, "", None)
+    f = Investigator(_RecordOnly(), c).investigate(d)
+    assert f.action == "appeal" and f.confidence == 0.6 and [t["kind"] for t in f.tasks] == ["emergency_care"]
+    assert "emergency triage note" in f.note and "claims physician" in f.note and "طبيب التأمين" in f.note_ar
+    out = triage.classify(c, d, f)
+    assert out["bucket"] == "ready" and triage.queue_of(d.code, out["bucket"], f.action, f.tasks) == "physician"
+    appeal = {"action": "appeal", "reason_code": "BE-1-4"}
+    assert service.package_desk({"actions": [appeal], "tasks": f.tasks}) == roles.PHYSICIAN_DESK
+    assert service.package_desk({"actions": [appeal], "tasks": []}) == roles.SPECIALIST_DESK

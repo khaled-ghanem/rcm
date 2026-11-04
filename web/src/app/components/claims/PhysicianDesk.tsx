@@ -1,11 +1,12 @@
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { decideLines, preparePackage, reviewPackage, type DayReading, type Finding, type PaperReading, type Review, type TriageLine } from "../../../shared/api/claims";
 import {
-  addPayerCondition, askDoctor, closeQuestion, getClinicians, getLinePaper, getLinks, labelLine, linkUrl, revokeQuestion,
+  addPayerCondition, askDoctor, closeQuestion, getClinicians, getLinePaper, getLinks, getPaperOriginal, labelLine, linkUrl, revokeQuestion,
   takeAddendum, type ClinicianRow, type LinkRow, type MadeLink,
 } from "../../../shared/api/desk";
 import { errorMessage } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
+import { PdfPages } from "./PdfPages";
 import { enumLabel, useLang, useT } from "../../../shared/i18n";
 import { useFmt } from "../../../shared/i18n/format";
 import { Disclosure, ErrorBanner, Ltr, Spinner } from "../../../shared/components/Common";
@@ -113,17 +114,41 @@ export function LinePaper({ line, reading }: { line: TriageLine; reading: PaperR
   const { token } = useAuth();
   const t = useT();
   const [sections, setSections] = useState(reading.paper ?? null);
-  const quotes = (reading.found ?? []).map((q) => q.quote).concat((reading.review?.findings ?? []).map((f) => f.quote ?? "").filter(Boolean));
+  const quotes = useMemo(() => (reading.found ?? []).map((q) => q.quote)
+    .concat((reading.review?.findings ?? []).map((f) => f.quote ?? "").filter(Boolean)), [reading]);  // stable for the page view
   useEffect(() => {
     if (reading.paper) { setSections(reading.paper); return; }
     if (!token || !reading.stored) return;
     getLinePaper(token, line.claim_ref, line.item_seq).then((p) => setSections(p.sections)).catch(() => setSections([]));
   }, [token, line.claim_ref, line.item_seq, reading]);
+  const [pages, setPages] = useState<ArrayBuffer | null>(null);
+  const [view, setView] = useState<"text" | "pages">("text");
+  const [noPages, setNoPages] = useState(false);
+  const onFail = useCallback(() => { setNoPages(true); setView("text"); }, []);
+  async function showPages() {
+    if (!token) return;
+    setView("pages");
+    if (pages) return;
+    try {
+      setPages(await getPaperOriginal(token, line.claim_ref, line.item_seq));
+    } catch {
+      onFail();
+    }
+  }
   return (
     <section className="drawer-section" aria-labelledby="desk-paper-h">
       <h4 id="desk-paper-h"><Icon name="folder" />{t("desk.paper.title")}</h4>
       <p className="muted small" dir="auto">{reading.title}</p>
-      {sections === null ? <Spinner label={t("common.loading")} /> : <PaperText sections={sections} quotes={quotes} />}
+      {reading.stored && !noPages && (
+        <div className="segmented" role="group" aria-label={t("desk.paper.title")}>
+          <button type="button" className={view === "text" ? "on" : ""} aria-pressed={view === "text"} onClick={() => setView("text")}>{t("desk.paper.text")}</button>
+          <button type="button" className={view === "pages" ? "on" : ""} aria-pressed={view === "pages"} onClick={() => void showPages()} data-testid="desk-pages">{t("desk.paper.pages")}</button>
+        </div>
+      )}
+      {noPages && <p className="muted small">{t("desk.paper.noPages")}</p>}
+      {view === "pages" && pages ? <PdfPages data={pages} quotes={quotes} onFail={onFail} />
+        : view === "pages" ? <Spinner label={t("common.loading")} />
+        : sections === null ? <Spinner label={t("common.loading")} /> : <PaperText sections={sections} quotes={quotes} />}
     </section>
   );
 }

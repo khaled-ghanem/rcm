@@ -5,6 +5,7 @@ import {
 } from "../../../shared/api/claims";
 import { errorMessage } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
+import { PackageChat } from "./PackageChat";
 import { enumLabel, useLang, useNameIn, useT } from "../../../shared/i18n";
 import { useFmt } from "../../../shared/i18n/format";
 import { Disclosure, ErrorBanner, Ltr, Spinner } from "../../../shared/components/Common";
@@ -54,7 +55,7 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
   const [error, setError] = useState<unknown>(null);
   const [letterLang, setLetterLang] = useState<"en" | "ar">(lang);
   const [letters, setLetters] = useState({ en: "", ar: "" });
-  const [note, setNote] = useState("");
+  const note = "";  // the conversation with the agent replaced the review note (PackageChat)
   const [sentOn, setSentOn] = useState(today());
   const [decidedOn, setDecidedOn] = useState(today());
   const [answers, setAnswers] = useState<Record<number, AnswerDraft>>({});
@@ -80,7 +81,6 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
   }, [token, row.claim_ref]);
 
   useEffect(() => {
-    setNote("");
     void load(row.package?.id ?? null);
   }, [load, row.package?.id]);
 
@@ -274,9 +274,7 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
           <section className="drawer-section" aria-labelledby="pkg-review-h" data-testid="pkg-review">
             <h4 id="pkg-review-h"><Icon name="outcome" />{t("pkg.review")}</h4>
             {!canEdit && <p className="muted">{t("pkg.readOnly")}</p>}
-            {canEdit && (draft || pkg.status === "approved") && (
-              <label className="field"><span>{t("pkg.note")}</span><input value={note} onChange={(e) => setNote(e.target.value)} dir="auto" /></label>
-            )}
+            <PackageChat packageId={pkg.id} canEdit={canEdit} draft={draft} onApplied={() => void load(pkg.id)} />
             <div className="row-actions">
               {draft && canApprove && sending && <button type="button" className="btn btn-primary" disabled={busy != null} onClick={approve} data-testid="pkg-approve">{t(pkg.actions.some((a) => a.action === "appeal" || a.action === "request_reason") ? "pkg.approve" : "pkg.approveCorrection")}{edited ? " *" : ""}</button>}
               {(draft || pkg.status === "approved") && canApprove && <button type="button" className="btn" disabled={busy != null} onClick={reject}>{t("pkg.reject")}</button>}

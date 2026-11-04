@@ -1096,5 +1096,12 @@ mapping was already there. Recent updates and invariants for Claude to keep in m
   test_ocr.py. Bench 40 cases / 32 papers.
 - **Lesson:** writing Python source through a heredoc with `\b` in a normal (non-raw) string writes a backspace
   character; use raw strings (r'''...''') for regex edits, and grep for `\x08` after.
-- Not yet: the bulk drop zone (C10), the printed round sheet (C42), the settlement PDF / finance step, eligibility card
-  and tables of benefits, the pdf.js page view, time logging, and the later rounds (C52, C54, C19).
+- **Second part (same day):** `bulk.py` (drop many papers: claim number / file number + date / paper type; background
+  job), `rounds.py` (printed round sheet, keyed QR per question, OpenCV reading that snaps to the printed boxes; a
+  physician confirms), `chat.py` + `style.py` (talk to the agent about a package: rule commands, evidence answers, model
+  rewording in the background; every change a proposal re-verified; the organization's style guide with learned
+  suggestions), `settlement.py` (joint committee, finance approval, printable dossier), `benefits.py` (tables of benefits,
+  registration card), `PdfPages.tsx` (pdf.js page view, lazy), `work_events` staff time, `/executive`, `/patterns/act`.
+  Printable pages (sheet, dossier, card, executive) are HTML returned as JSON and printed from a blob tab (the API's
+  CSP blocks inline styles on its own answers). Alembic 0028. Tests: test_bulk.py, test_rounds.py,
+  test_sprint4_tools.py, web bulkdrop.test.tsx. C19 is partial (per-payer guide; no learning from won appeals yet).

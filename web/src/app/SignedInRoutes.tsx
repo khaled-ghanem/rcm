@@ -7,6 +7,7 @@ import { CodesPanel } from "./components/claims/CodesPanel";
 import { RecoverPanel } from "./components/claims/RecoverPanel";
 import { TriagePanel } from "./components/claims/TriagePanel";
 import { CardsPanel } from "./components/claims/CardsPanel";
+import { StylePanel } from "./components/claims/StylePanel";
 import { ReportPanel } from "./components/claims/ReportPanel";
 import { ServicePage } from "./components/ServicePage";
 import { AppFooter } from "./components/AppFooter";
@@ -82,10 +83,17 @@ function Cards() {
   return <CardsPanel decides={desksOf(me).includes("physician")} />;
 }
 
+/** The organization's style guide for letters: edited and activated by the administrator (backlog 16). */
+function Style() {
+  const { me } = useAuth();
+  return <StylePanel canEdit={me?.role === "admin"} />;
+}
+
 /** The scorecard and the prevention report; by treating doctor only for the physicians and the administrator (C50). */
 function Report() {
   const { me } = useAuth();
-  return <ReportPanel doctors={me?.role === "admin" || desksOf(me).includes("physician")} />;
+  return <ReportPanel doctors={me?.role === "admin" || desksOf(me).includes("physician")} canEdit={canChange(me, "recovery")}
+    canApprove={me?.role === "admin" || desksOf(me).includes("specialist")} />;
 }
 
 function Codes() {
@@ -167,6 +175,7 @@ export function AppRoutes() {
         <Route path="/recovery/queue" element={<Has product="recovery"><ServicePage service="recovery"><Recovery /></ServicePage></Has>} />
         <Route path="/recovery/cases" element={<Has product="recovery"><ServicePage service="recovery"><RecoveryPage embedded /></ServicePage></Has>} />
         <Route path="/recovery/cards" element={<Has product="recovery"><ServicePage service="recovery"><Cards /></ServicePage></Has>} />
+        <Route path="/recovery/style" element={<Has product="recovery"><ServicePage service="recovery"><Style /></ServicePage></Has>} />
         <Route path="/recovery/report" element={<Has product="recovery"><ServicePage service="recovery"><Report /></ServicePage></Has>} />
         <Route path="/prior-auth" element={<Has product="prior_auth"><ServicePage service="prior_auth"><TodayPage /></ServicePage></Has>} />
         <Route path="/prior-auth/worklist" element={<Has product="prior_auth"><ServicePage service="prior_auth"><WorklistPage /></ServicePage></Has>} />

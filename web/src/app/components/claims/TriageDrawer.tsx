@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  benchPaper, confirmApproval, downloadPortalPdf, readPaper, type BenchCase, type FoundQuote, type PaperReading, type TriageLine,
+  benchPaper, confirmApproval, downloadPortalPdf, readPaper, workOpened, type BenchCase, type FoundQuote, type PaperReading, type TriageLine,
 } from "../../../shared/api/claims";
 import { ApiError, errorMessage, saveBlob } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
@@ -52,6 +52,10 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
   const paperBox = useRef<HTMLElement>(null);
   const key = `${line.claim_ref}|${line.item_seq}`;
   const physician = line.queue === "physician";
+
+  useEffect(() => {  // staff time (C47): the moment this line was opened; a failure is not the person's concern
+    if (token) void workOpened(token, line.claim_ref, line.item_seq).catch(() => undefined);
+  }, [token, line.claim_ref, line.item_seq]);
 
   useEffect(() => {
     if (!focusPaper) return;
@@ -268,6 +272,12 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
           days: fmt.num(line.supply.days_supply), per: fmt.num(line.supply.per_day) })}</p>
       )}
       {line.sfda && <p className="evidence small" data-testid="tri-sfda"><Icon name="info" size={14} /> {ar ? line.sfda.ar : line.sfda.en}</p>}
+      {line.benefits && (line.benefits.length > 0 ? (
+        <div className="evidence small" data-testid="tri-benefits"><p><strong>{t("cov.rows")}</strong></p>
+          <ul className="plain">{line.benefits.map((b, i) => (
+            <li key={i} dir="auto">{b.benefit}: <Ltr>{b.limit}</Ltr> {b.unit} {b.period}{b.policy_class && b.policy_class !== "all" ? ` (${b.policy_class})` : ""}{b.note ? ` — ${b.note}` : ""}</li>
+          ))}</ul></div>
+      ) : <p className="muted small" data-testid="tri-benefits">{t("cov.noRow")}</p>)}
       <ErrorBanner message={problem} />
 
       {physician ? (

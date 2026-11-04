@@ -44,6 +44,7 @@ from rcm.db.models import AuditLog, Tenant
 from rcm.db.world_models import (
     ORIGIN_UPLOADED,
     ApprovalLink,
+    BenefitTable,
     Claim,
     ClaimDecision,
     ClaimDocument,
@@ -63,6 +64,7 @@ from rcm.explain.nphies import error_name, is_error_code, reason_name
 from rcm.localize.glossary import arabic_name
 from rcm.logging import get_logger
 from rcm.recovery_agent import (
+    benefits,
     bulk,
     cards,
     extract,
@@ -279,8 +281,9 @@ def _emergency_guard(case: CaseView, d: DeniedItem, c: dict[str, Any]) -> None:
 def triage_case(tools: Toolbox, case: CaseView, windows: Callable[[str, date], int],
                 resolutions: dict[tuple[str, int], dict], package: dict | None = None,
                 states: dict[tuple[str, int], dict] | None = None, small_sar: float = SMALL_SAR,
-                queries: dict[tuple[str, int], dict] | None = None) -> list[dict[str, Any]]:
-    """One row per denied item of the claim."""
+                queries: dict[tuple[str, int], dict] | None = None,
+                tables: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    """One row per denied item of the claim; `tables`: the organization's tables of benefits (C20)."""
     investigator = Investigator(tools, case)
     waiting = package is not None and package["status"] == "sent"
     payer_due = (date.fromisoformat(package["sent_on"]) + timedelta(days=PAYER_REVIEW_DAYS)
@@ -317,6 +320,8 @@ def triage_case(tools: Toolbox, case: CaseView, windows: Callable[[str, date], i
             # the treating doctor (staff, not the patient) and the latest question to them (C9, C41)
             "doctor": case.identifiers.get("doctor"), "query": (queries or {}).get((case.claim_ref, item.seq)),
             **_pharmacy(item, d.code, list(case.diagnoses)),
+            **({"benefits": benefits.for_line(tables, case.payer, item.service_name)}
+               if tables and d.code in benefits.LIMIT_CODES else {}),
         })
     claim_stake = round(sum(x["at_stake"] for x in out), 2)
     for x in out:  # the claim's own totals, for the package of the whole claim
@@ -425,7 +430,7 @@ def revision(db: Session, tenant: str) -> tuple:
     """What a triage depends on; when any of it changes, the triage is computed again."""
     parts: list = []
     for model in (Claim, ClaimDocument, RecoveryResolution, PriorAuthorization, Member, Contract, RecoveryLineState,
-                  ApprovalLink):
+                  ApprovalLink, BenefitTable):
         parts += list(db.execute(select(func.count(model.id), func.max(model.id)).where(model.tenant_id == tenant)).one())
     parts += list(db.execute(select(func.count(ClaimDecision.id), func.max(ClaimDecision.id))
                              .join(Claim, Claim.id == ClaimDecision.claim_id).where(Claim.tenant_id == tenant)).one())
@@ -541,12 +546,13 @@ class TriageService:
             queries = doctor_queries(db, tenant)
             small_sar = float(recovery_settings(db, tenant)["small_sar"])
             rates = outcomes.learned_rates(db, tenant)  # the organization's own answered appeals, once there are enough
+            tables = benefits.tables(db, tenant)
         windows = Toolbox(self.sessions, tenant).resubmission_windows()
         out: list[dict] = []
         for ref in refs:
             tools = Toolbox(self.sessions, tenant)
             out += triage_case(tools, tools.get_case(ref), windows, resolutions, packages.get(ref), states, small_sar,
-                               queries)
+                               queries, tables)
         priority.annotate(out, learned=lambda payer, code: rates.get((payer, code)))
         out = priority.order(out)
         with self._lock:
@@ -621,8 +627,9 @@ class TriageService:
             package = _packages(db, tenant).get(claim_ref)
             states = line_states(db, tenant)
             queries = doctor_queries(db, tenant)
+            tables = benefits.tables(db, tenant)
         row = next(r for r in triage_case(tools, case, tools.resubmission_windows(), resolutions, package, states,
-                                          queries=queries) if r["item_seq"] == seq)
+                                          queries=queries, tables=tables) if r["item_seq"] == seq)
         return tools, case, denied, row
 
     def evaluate(self, tenant: str, claim_ref: str, seq: int, user: str, *, sections: list[tuple[str, str]] | None = None,

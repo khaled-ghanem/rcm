@@ -114,6 +114,11 @@ def test_the_reader_needs_a_reason_and_a_statement_of_need():
 def test_emergency_and_new_condition_reading():
     assert reader.emergencies([_doc("Triage CTAS 2 (emergent). Presenting problem: chest pain.")])
     assert not reader.emergencies([_doc("Triage CTAS 5 (non-urgent). Presenting problem: sore throat.")])
+    # negated words are not an emergency; the same words said plainly are
+    assert not reader.emergencies([_doc("Stable on arrival, not life-threatening.")])
+    assert not reader.emergencies([_doc("No immediate assessment needed; CTAS 4.")])
+    assert reader.emergencies([_doc("Hemodynamically unstable on arrival.")])
+    assert reader.emergencies([_doc("Stable vitals. Then became unstable, but no fever.")])
     assert reader.new_conditions([_doc("New complaint of ear pain, unrelated to the previous visit.")])
     assert not reader.new_conditions([_doc("Follow-up of ear pain; symptoms unchanged since the last visit.")])
 

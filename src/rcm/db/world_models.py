@@ -440,6 +440,66 @@ class RecoveryPackage(Base):
     sent_on: Mapped[date | None] = mapped_column(Date, nullable=True)
 
 
+class RecoveryChat(Base):
+    """One message of the conversation with the agent about a package (backlog 16): the person's words and the agent's
+    answer, with the letter it proposes (`proposal`, applied only when the person accepts it, after the verifier)."""
+
+    __tablename__ = "recovery_chats"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    package_id: Mapped[int] = mapped_column(Integer, index=True)
+    role: Mapped[str] = mapped_column(String(8))  # person | agent
+    body: Mapped[dict] = mapped_column(EncryptedJSON, default=dict)  # {"text", "kind", "proposal", "evidence", ...}
+    status: Mapped[str] = mapped_column(String(16), default="done")  # done | working | proposed | applied | dismissed | failed
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class StyleGuide(Base):
+    """An organization's way of writing to payers (backlog 16, C19), versioned like a criteria card: draft (written by
+    the administrator, or proposed from the letters people edited) -> active (the administrator's decision)."""
+
+    __tablename__ = "style_guides"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    number: Mapped[int] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), default="draft")  # draft | active | retired
+    body: Mapped[dict] = mapped_column(JSON, default=dict)  # {"salutation_*", "closing_*", "drop": [...], "payers": {...}}
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    activated_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class BenefitTable(Base):
+    """A payer's table of benefits for one policy class, uploaded by the organization (C20): the limits that coverage
+    denials (CV-3-x, CV-1-8) are read against."""
+
+    __tablename__ = "benefit_tables"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    payer: Mapped[str] = mapped_column(String(100))
+    policy_class: Mapped[str] = mapped_column(String(64))
+    rows: Mapped[list] = mapped_column(JSON, default=list)  # [{"benefit", "limit", "unit", "period", "note"}]
+    source: Mapped[str] = mapped_column(String(300), default="")
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
+class WorkEvent(Base):
+    """When a person opened a line or approved its package (C12, C47): times and ids only, no patient data, to measure
+    staff hours per recovered riyal."""
+
+    __tablename__ = "work_events"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    user_id: Mapped[str] = mapped_column(String(100))
+    kind: Mapped[str] = mapped_column(String(16))  # opened | approved | sent
+    claim_ref: Mapped[str] = mapped_column(String(64), index=True)
+    item_seq: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class CodeMapping(Base):
     """A tenant's internal service code and the standard code(s) it is billed with: proposed by the matcher (and
     optionally a language model), decided by a person. A decision is never overwritten by a later suggestion."""

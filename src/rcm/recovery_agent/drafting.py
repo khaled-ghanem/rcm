@@ -200,9 +200,10 @@ def _statements(case: CaseView, denied: DeniedItem, f: Finding, marks: _Marks) -
     if "emergency_case" in keys:
         docs = _kind(f, "document")
         rules = _kind(f, "regulation") + _kind(f, "clause")
-        if docs:
-            en.append(f"The triage record states: \"{_quote(docs[0].data['text'])}\" {marks(docs[0])}.")
-            ar.append(f"يوثق سجل الفرز: «{_quote(docs[0].data['text'])}» {marks(docs[0])}.")
+        if docs:  # named after the document the emergency was read in, which is not always a triage note
+            kind = docs[0].data.get("doc_type", "")
+            en.append(f"The {document_name(kind)} states: \"{_quote(docs[0].data['text'])}\" {marks(docs[0])}.")
+            ar.append(f"يوثق {document_name(kind, 'ar')}: «{_quote(docs[0].data['text'])}» {marks(docs[0])}.")
         en.append(f"Emergency cases are treated immediately without referring to the insurer {marks(*rules)}.")
         ar.append(f"وتُقدَّم الخدمة للحالات الطارئة فوراً دون الرجوع إلى شركة التأمين {marks(*rules)}.")
     if "billed_at_contract_price" in keys:

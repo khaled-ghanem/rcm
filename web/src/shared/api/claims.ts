@@ -503,6 +503,8 @@ export interface TriageLine {
   supply?: { quantity: number; days_supply: number; per_day: number };
   /** a "not approved by the Saudi FDA" denial: what the SFDA source says (today: not checked) */
   sfda?: { status: string; en: string; ar: string };
+  /** a limit denial (C20): the rows of the payer's table of benefits that name the service */
+  benefits?: BenefitRow[];
 }
 
 export interface ViewCell { items: number; at_stake: number; expected: number }
@@ -703,3 +705,62 @@ export async function benchPaper(token: string, paper: BenchPaper): Promise<File
   const blob = await res.blob();
   return new File([blob], paper.filename, { type: blob.type });
 }
+
+// ---- talking to the agent about a package (backlog 16, rcm/recovery_agent/chat.py) ----------------------------------
+export interface ChatMessage {
+  id: number; role: "person" | "agent"; status: "done" | "working" | "proposed" | "applied" | "dismissed" | "failed";
+  created_by: string; created_at: string; text?: string; kind?: "command" | "answer" | "rewrite";
+  text_en?: string; text_ar?: string; evidence?: { id: string; n: number; summary: string }[];
+  proposal?: { letter_en?: string; letter_ar?: string };
+}
+export const getChat = (token: string, packageId: number) =>
+  json<{ messages: ChatMessage[]; model: boolean }>(`/v1/recovery/packages/${packageId}/chat`, ...auth(token));
+export const sayToAgent = (token: string, packageId: number, text: string) =>
+  json<ChatMessage>(`/v1/recovery/packages/${packageId}/chat`, ...auth(token, post({ text })));
+export const decideChat = (token: string, messageId: number, action: "apply" | "dismiss") =>
+  json<ChatMessage>(`/v1/recovery/chat/${messageId}/${action}`, ...auth(token, post({})));
+
+// ---- the organization's style guide (backlog 16, rcm/recovery_agent/style.py) ----------------------------------------
+export interface StyleBody { salutation_en: string; salutation_ar: string; closing_en: string; closing_ar: string; drop: string[]; payers: Record<string, { drop: string[] }> }
+export interface StyleVersion { number: number; status: "draft" | "active" | "retired"; body: StyleBody; created_by: string; created_at: string; activated_by: string | null }
+export const getStyle = (token: string) =>
+  json<{ versions: StyleVersion[]; suggestions: { payer: string; drop: string; letters: number }[] }>("/v1/recovery/style", ...auth(token));
+export const saveStyle = (token: string, body: StyleBody) =>
+  json<{ number: number }>("/v1/recovery/style", ...auth(token, { method: "PUT", body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }));
+export const activateStyle = (token: string, n: number) => json<{ number: number }>(`/v1/recovery/style/${n}/activate`, ...auth(token, post({})));
+
+// ---- the settlement dossier (C24, rcm/recovery_agent/settlement.py) --------------------------------------------------
+export type CommitteeOutcome = "agreed_paid" | "agreed_closed" | "to_chi";
+export interface SettlementLine { payer: string; claim: string; item: number; service: string; code: string; amount: number; rounds: number; answer: string; decided: string; committee: CommitteeOutcome | "" }
+export interface SettlementPayer { payer: string; lines: number; amount: number; approved: boolean; approval: { by: string; at: string } | null }
+export const getSettlement = (token: string) => json<{ lines: SettlementLine[]; payers: SettlementPayer[] }>(withBranch("/v1/recovery/settlement"), ...auth(token));
+export const recordCommittee = (token: string, body: { claim_ref: string; item_seq: number; outcome: CommitteeOutcome; met_on: string }) =>
+  json(withBranch("/v1/recovery/settlement/committee"), ...auth(token, post(body)));
+export const approveSettlement = (token: string, payer: string) => json(withBranch("/v1/recovery/settlement/approve"), ...auth(token, post({ payer })));
+export const getDossier = (token: string, payer: string, lang: "ar" | "en") =>
+  json<{ html: string; lines: number }>(withBranch(`/v1/recovery/settlement/dossier?payer=${encodeURIComponent(payer)}&lang=${lang}`), ...auth(token));
+
+// ---- coverage: tables of benefits and the registration card (C20, C6) ------------------------------------------------
+export interface BenefitRow { benefit: string; limit: string; unit: string; period: string; note: string; policy_class?: string }
+export const getBenefits = (token: string) =>
+  json<{ tables: { id: number; payer: string; policy_class: string; rows: BenefitRow[] }[]; needed: { payer: string; lines: number; at_stake: number }[] }>(withBranch("/v1/recovery/benefits"), ...auth(token));
+export function uploadBenefits(token: string, payer: string, policyClass: string, file: File) {
+  const form = new FormData();
+  form.append("payer", payer);
+  form.append("policy_class", policyClass || "all");
+  form.append("file", file);
+  return json<{ payer: string; rows: number }>("/v1/recovery/benefits", { method: "POST", body: form }, token);
+}
+export const getEligibilityCard = (token: string, lang: "ar" | "en") =>
+  json<{ html: string; reasons: number }>(withBranch(`/v1/recovery/eligibility-card?lang=${lang}`), ...auth(token));
+
+/** A line was opened (staff time, C47): the time and the line only. */
+export const workOpened = (token: string, claimRef: string, seq: number) =>
+  request(withBranch("/v1/recovery/work/opened"), post({ claim_ref: claimRef, item_seq: seq }), token);
+
+/** A pattern turned into one action (C54): every ready line of the payer and reason prepared at once. */
+export const actOnPattern = (token: string, payer: string, reasonCode: string) =>
+  json<{ prepared?: number; lines: number; claims: number }>(withBranch("/v1/recovery/patterns/act"), ...auth(token, post({ payer, reason_code: reasonCode })));
+/** The finance director's page (C52), printed from the browser. */
+export const getExecutive = (token: string, lang: "ar" | "en") =>
+  json<{ html: string }>(withBranch(`/v1/recovery/executive?lang=${lang}`), ...auth(token));
