@@ -1105,3 +1105,21 @@ mapping was already there. Recent updates and invariants for Claude to keep in m
   Printable pages (sheet, dossier, card, executive) are HTML returned as JSON and printed from a blob tab (the API's
   CSP blocks inline styles on its own answers). Alembic 0028. Tests: test_bulk.py, test_rounds.py,
   test_sprint4_tools.py, web bulkdrop.test.tsx. C19 is partial (per-payer guide; no learning from won appeals yet).
+
+## 35. Recovery made calm (2026-11-04; the owner: "the page is crowded, the UX is poor")
+
+- Measured before: on 1440 px the work list began at about 7,000 px (the requests strip's 88-price list alone took
+  ~5,000). Now `TriagePanel`: one figures sentence + an action bar (Requests (n) | Drop papers | New file | Excel |
+  Settings) whose panels open in a side drawer (`NeedsStrip` + `CoverageStrip` + `RoundSheet` in "Requests";
+  `BulkDrop`; the intake). The intake card shows only while no data is loaded.
+- The queue switch shows only to someone who decides both desks; a physician-only person opens on their desk.
+- Five columns (line + service, payer + reason with its meaning, amount + likely + deadline, next step, one secondary
+  button); the whole row opens the line; J / K or the arrows move, Enter opens, J / K with a line open show the next.
+  Lapsed lines sort after every line still in time (`priority.order`, `row["lapsed"]`). Phone: rows become cards (CSS).
+- Requests: prices largest money first, 8 shown then "show more", each saved when its field is left.
+- Tabs: Denied lines · Packages · Report; criteria cards and letter style behind Settings (`RecoverySettings`);
+  `/recovery/cases` redirects to `/recovery` (its data stays in Insights).
+- Words: pathways in plain language ("Ask the payer to reconsider", "Cancel and send again"), the correction says
+  "approval number X" (the NPHIES field names stay in the integration team's sheet). Physician drawer: the decision
+  buttons in a sticky bar; the reviewer trial and a payer's condition closed by default.
+- Not done: "my work today" (a daily list with progress).

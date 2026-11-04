@@ -210,10 +210,10 @@ def classify(case: CaseView, d: DeniedItem, f: Finding) -> dict[str, Any]:
         out.update(bucket=READY, pathway=ROUTE_PATHWAY.get(f.route or "", RE_ADJUDICATION))
         refs = ", ".join(f.corrections.get("pa_refs", []))
         if f.route == ROUTE_CORRECTED and refs:
-            out.update(fix_en=f"Cancel claim {case.claim_ref} (reason WI, wrong information), then send it again with "
-                              f"Claim.insurance.preAuthRef = {refs}.",
-                       fix_ar=f"ألغِ المطالبة {case.claim_ref} (السبب WI، معلومة خاطئة)، ثم أرسلها من جديد مع "
-                              f"{router.iso(f'Claim.insurance.preAuthRef = {refs}')}.")
+            out.update(fix_en=f"Cancel claim {case.claim_ref} (reason: wrong information), then send it again with "
+                              f"approval number {refs}.",
+                       fix_ar=f"ألغِ المطالبة {case.claim_ref} (سبب الإلغاء: معلومة خاطئة)، ثم أرسلها من جديد ومعها "
+                              f"رقم الموافقة {router.iso(refs)}.")
         elif refs and f.corrections.get("no_cancel"):
             out.update(fix_en=f"Do not cancel claim {case.claim_ref}: the payer paid part of it. Send a re-adjudication "
                               f"Communication for item {item.seq} stating approval {refs}, with the approval notice.",
@@ -496,9 +496,9 @@ def correction(case: CaseView, seq: int, number: str, title: str) -> dict[str, A
                       f"تذكر الموافقة {number} مع إرفاق الإشعار."}
     return {"pa_ref": number, "cancel": True,
             "en": f"The approval notice ({title}) gives approval {number} for this service. Cancel claim {case.claim_ref} "
-                  f"(reason WI, wrong information) and send it again with Claim.insurance.preAuthRef = {number}.",
+                  f"(reason: wrong information) and send it again with approval number {number}.",
             "ar": f"إشعار الموافقة ({router.iso(title)}) يذكر الموافقة {number} لهذه الخدمة. ألغِ المطالبة {case.claim_ref} "
-                  f"(السبب WI، معلومة خاطئة) وأرسلها من جديد مع {router.iso(f'Claim.insurance.preAuthRef = {number}')}."}
+                  f"(سبب الإلغاء: معلومة خاطئة) وأرسلها من جديد ومعها رقم الموافقة {router.iso(number)}."}
 
 
 def _approval_number(found: list[sufficiency.Quote]) -> str | None:

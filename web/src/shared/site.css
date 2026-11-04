@@ -1443,3 +1443,44 @@
 .app-shell .pdf-page { position: relative; margin-block-end: var(--s-3); box-shadow: 0 0 0 1px var(--line); max-inline-size: none; }
 .app-shell .pdf-page canvas { display: block; }
 .app-shell .pdf-mark { position: absolute; background: rgb(250 204 21 / .38); border-radius: 2px; pointer-events: none; }
+
+/* ---- Recovery, calmer (2026-11-04): one figures line + an action bar, five columns, side panels, cards on a phone ---- */
+.app-shell .tri-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); margin-block: var(--s-2) var(--s-1); }
+.app-shell .tri-top .tri-summary { margin: 0; flex: 1 1 28rem; min-width: 0; }
+.app-shell .tri-demo { margin-inline-start: var(--s-2); vertical-align: middle; }
+.app-shell .tri-ribbon { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
+.app-shell .tri-ribbon .wl-count { margin-inline-start: var(--s-1); }
+.app-shell .tri-money { margin-block: 0 var(--s-3); }
+.app-shell .tri-filters { align-items: center; margin-block: var(--s-3); }
+.app-shell .tri-filters .field { margin: 0; }
+.app-shell .tri-filters .tri-mine { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; }
+.app-shell .tri-count { display: flex; flex-wrap: wrap; gap: 0 var(--s-1); }
+.app-shell .tri-keys { color: var(--muted); }
+.app-shell .tri-table tbody tr { cursor: pointer; }
+.app-shell .tri-table tbody tr:hover { background: var(--surface-2); }
+.app-shell .tri-table tbody tr.is-cursor { box-shadow: inset 3px 0 0 var(--accent); background: var(--surface-2); }
+[dir="rtl"] .app-shell .tri-table tbody tr.is-cursor { box-shadow: inset -3px 0 0 var(--accent); }
+.app-shell .tri-table td { vertical-align: top; }
+.app-shell .tri-service { display: block; max-inline-size: 22rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: .88rem; }
+.app-shell .tri-code { display: block; font-size: .88rem; }
+.app-shell .tri-meaning { display: block; max-inline-size: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-shell .tri-expected, .app-shell .tri-when { display: block; }
+.app-shell .tri-panel { display: grid; gap: var(--s-4); }
+.app-shell .tri-panel .needs-cards { grid-template-columns: 1fr; }
+.app-shell .needs-service { display: block; overflow-wrap: anywhere; }
+.app-shell .needs-saved { display: inline-flex; align-items: center; gap: 4px; color: var(--green); font-size: .85rem; margin-inline-start: var(--s-2); }
+.app-shell .needs-price-table input { inline-size: 7rem; }
+.app-shell .recovery-settings { margin-block-end: var(--s-4); }
+.app-shell .recovery-settings a { text-decoration: none; }
+@media (max-width: 720px) {
+  .app-shell .tri-settings-label { display: none; }
+  .app-shell .tri-table thead { display: none; }
+  .app-shell .tri-table, .app-shell .tri-table tbody, .app-shell .tri-table tr, .app-shell .tri-table td { display: block; inline-size: 100%; }
+  .app-shell .tri-table tr { border: 1px solid var(--line); border-radius: 12px; padding: var(--s-3); margin-block-end: var(--s-3); background: var(--surface); }
+  .app-shell .tri-table td { border: 0; padding: 2px 0; text-align: start; }
+  .app-shell .tri-table td.num { text-align: start; }
+  .app-shell .tri-table td.nowrap { padding-block-start: var(--s-2); }
+  .app-shell .tri-service, .app-shell .tri-meaning { max-inline-size: 100%; white-space: normal; }
+  .app-shell .tri-keys { display: none; }
+}
+.app-shell .desk-actions-bar { position: sticky; inset-block-end: 0; background: var(--surface); border-block-start: 1px solid var(--line); padding-block: var(--s-3); margin-block-start: var(--s-3); z-index: 2; }

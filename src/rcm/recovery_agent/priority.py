@@ -81,6 +81,8 @@ def annotate(rows: list[dict[str, Any]], today: date | None = None,
         row["chance"], row["basis"] = round(p, 2), basis
         row["expected"] = round(row["at_stake"] * p, 2)
         row["score"] = round(row["expected"] * urgency(row, today), 2)
+        # a line whose answer window has gone is worked after every line still in time, whatever its amount
+        row["lapsed"] = not row.get("waiting") and row.get("deadline") is not None and row["deadline"] < today
 
 
 def order(rows: list[dict[str, Any]], sort: str = "priority", descending: bool | None = None) -> list[dict[str, Any]]:
@@ -89,7 +91,7 @@ def order(rows: list[dict[str, Any]], sort: str = "priority", descending: bool |
     if sort not in SORTS:
         raise ValueError(sort)
     keys: dict[str, Callable[[dict], Any]] = {
-        "priority": lambda r: (r["score"], r["expected"], r["at_stake"]),
+        "priority": lambda r: (not r.get("lapsed"), r["score"], r["expected"], r["at_stake"]),
         "expected": lambda r: (r["expected"], r["at_stake"]),
         "amount": lambda r: r["at_stake"],
         "deadline": lambda r: (r["deadline"] is None, r["deadline"] or date.max),

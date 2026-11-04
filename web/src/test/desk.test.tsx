@@ -81,7 +81,9 @@ describe("the physician's desk", () => {
     const urls: string[] = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string) => { urls.push(url); return url.startsWith("/v1/recovery/triage") ? json(PAGE) : json({}, 404); }));
     render(wrap(<TriagePanel canEdit canApprove={false} />));
-    await userEvent.click(await screen.findByTestId("tri-queue-physician"));
+    // a person who decides only the physician's desk opens on it, with no queue switch to choose from
+    await waitFor(() => expect(screen.getByTestId("tri-tab-escalation")).toBeInTheDocument());
+    expect(screen.queryByTestId("tri-queues")).toBeNull();
     const tabs = screen.getByTestId("tri-tabs");
     expect(within(tabs).getAllByRole("tab").map((x) => x.textContent)).toEqual(["Ready to appeal0", "Needs the treating doctor1", "Escalation1"]);
     expect(screen.getAllByTestId("tri-row")[0]).toHaveTextContent("No answer from the doctor for 50 h");

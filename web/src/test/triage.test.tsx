@@ -91,11 +91,12 @@ describe("TriagePanel", () => {
     expect(screen.getByTestId("tri-queue-physician")).toHaveTextContent("Claims physician 1");
     const tabs = screen.getByTestId("tri-tabs");
     expect(within(tabs).getAllByRole("tab").map((x) => x.textContent)).toEqual(["Ready now1", "Write-off basket3"]);  // empty views hidden
-    expect(screen.getByTestId("tri-intake")).toHaveTextContent("5 denied lines in 4 claims are loaded.");
+    expect(screen.queryByTestId("tri-intake")).toBeNull();  // with data loaded the intake is a button on the action bar
+    expect(screen.getByTestId("tri-ribbon")).toHaveTextContent("New file");
     expect(screen.queryByTestId("tri-owners")).toBeNull();  // only with the write-off basket
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes("queue=specialist") && String(u).includes("view=ready"))).toBe(true);
     const rows = screen.getAllByTestId("tri-row");
-    expect(rows[0]).toHaveTextContent("Cancel (WI) and a new claim");
+    expect(rows[0]).toHaveTextContent("Cancel and send again");
     expect(rows[0]).toHaveTextContent("partly paid");
     expect(within(rows[0]).getByTestId("tri-act")).toHaveTextContent("Review & approve");
     expect(within(rows[1]).getByTestId("tri-expected")).toHaveTextContent("585");  // an initial estimate, marked
@@ -208,6 +209,22 @@ describe("TriagePanel", () => {
     await userEvent.click(within(drawer).getByRole("button", { name: "Read this paper" }));
     expect(await within(drawer).findByTestId("tri-scan")).toHaveTextContent("Read by machine from a scan (confidence 91%)");
     expect(within(drawer).getByTestId("tri-qty")).toHaveTextContent("The prescription covers 14 units but 30 were claimed");
+  });
+
+  it("moves through the lines with the keyboard and shows the next line in the open drawer", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.startsWith("/v1/recovery/triage") ? json(PAGE) : json({}, 404))));
+    mount();
+    const rows = await screen.findAllByTestId("tri-row");
+    expect(rows[0]).toHaveClass("is-cursor");
+    await userEvent.keyboard("j");
+    expect(screen.getAllByTestId("tri-row")[1]).toHaveClass("is-cursor");
+    await userEvent.keyboard("{Enter}");
+    const drawer = await screen.findByTestId("triage-drawer");
+    const second = screen.getAllByTestId("tri-row")[1].getAttribute("data-line")!.split("|")[0];
+    expect(drawer).toHaveTextContent(second);
+    await userEvent.keyboard("k");  // with the drawer open, J / K show the next or previous line in it
+    const first = screen.getAllByTestId("tri-row")[0].getAttribute("data-line")!.split("|")[0];
+    await waitFor(() => expect(screen.getByTestId("triage-drawer")).toHaveTextContent(first));
   });
 
   it("says why a scan cannot be read, in Arabic", async () => {
@@ -333,13 +350,15 @@ describe("the demo's test cases", () => {
       return url.startsWith("/v1/recovery/triage") ? json(PAGE) : json({}, 404);
     }));
     mount();
+    await userEvent.click(await screen.findByTestId("tri-requests"));  // the requests live in a side panel
     const strip = await screen.findByTestId("needs");
     expect(within(strip).getByTestId("needs-approvals")).toHaveTextContent("Unlocks 1 lines, 1,800 SAR.");
     expect(within(strip).getByTestId("needs-approvals-sheet")).toHaveTextContent("Sheet for the approvals desk");
     const prices = within(strip).getByTestId("needs-prices");
     await userEvent.type(within(prices).getByRole("spinbutton"), "900");
-    await userEvent.click(within(prices).getByTestId("needs-prices-save"));
+    await userEvent.tab();  // a price is saved when its field is left
     await waitFor(() => expect(posts).toHaveLength(1));
+    expect(await within(prices).findByTestId("needs-price-saved")).toHaveTextContent("saved");
     expect(posts[0].body).toEqual({ payer: "MEDGULF", prices: [{ service_code: "PRC3", price: 900 }] });
   });
 });

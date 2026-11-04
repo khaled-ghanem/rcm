@@ -286,16 +286,29 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
           end={<>
             {reading?.days && <DaysTable days={reading.days} />}
             {reading?.review && <Checklist review={reading.review} />}
-            {reading?.review && <ReviewerTrial line={line} review={reading.review} decides={decides} />}
-            {canEdit && <PhysicianActions line={line} reading={reading} decides={decides} onChanged={() => onChanged?.()}
-              onAsk={() => setAsking(true)} />}
             {asking && canEdit && <AskDoctor line={line} onMade={() => { setAsked((n) => n + 1); onChanged?.(); }} />}
             <DoctorQuestions line={line} decides={decides} canEdit={canEdit} reloadKey={asked}
               onChanged={(r) => { if (r) { setReading(r); onRead(line, r); } onChanged?.(); }} />
             {reading && <Reading reading={reading} line={line} output={output} />}
-            {reading?.review && canEdit && <PayerCondition cardKey={reading.review.card.key} payer={line.payer}
-              label={nameIn(line.payer, line.payer_ar)} onSaved={() => undefined} />}
             {what}
+            {/* what is rarely needed stays closed: the reviewer's trial (a supervised pilot) and a payer's own condition */}
+            {reading?.review?.mode === "supervised" && (
+              <Disclosure title={t("desk.more.reviewer")} icon="review" testId="desk-more-reviewer">
+                <ReviewerTrial line={line} review={reading.review} decides={decides} />
+              </Disclosure>
+            )}
+            {reading?.review && canEdit && (
+              <Disclosure title={t("desk.more.payer")} icon="payer" testId="desk-more-payer">
+                <PayerCondition cardKey={reading.review.card.key} payer={line.payer}
+                  label={nameIn(line.payer, line.payer_ar)} onSaved={() => undefined} />
+              </Disclosure>
+            )}
+            {canEdit && (
+              <div className="desk-actions-bar" data-testid="desk-actions-bar">
+                <PhysicianActions line={line} reading={reading} decides={decides} onChanged={() => onChanged?.()}
+                  onAsk={() => setAsking(true)} />
+              </div>
+            )}
           </>}
         />
       ) : line.bucket === "document" ? <>{paperSection}{what}</> : <>{what}{paperSection}</>}

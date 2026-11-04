@@ -48,9 +48,6 @@ export const SERVICES: Record<Product, Service> = {
     views: [
       { to: "/recovery", label: "svc.recovery.view.triage", end: true },
       { to: "/recovery/queue", label: "svc.recovery.view.queue" },
-      { to: "/recovery/cases", label: "svc.recovery.view.cases" },
-      { to: "/recovery/cards", label: "svc.recovery.view.cards" },
-      { to: "/recovery/style", label: "svc.recovery.view.style" },
       { to: "/recovery/report", label: "svc.recovery.view.report" },
     ],
   },

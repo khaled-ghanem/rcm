@@ -12,6 +12,8 @@ import { Icon } from "../../../shared/components/Icon";
  * money first. The approvals desk gets a sheet to fill, the prices are typed for the denied services only, the medical
  * records office gets a pull list; the specialist sends them and loads the answers here.
  */
+const FIRST_PRICES = 8;  // the services with the most money waiting; the rest one click away
+
 export function NeedsStrip({ canEdit, revision, onChanged }: { canEdit: boolean; revision: unknown; onChanged: () => void }) {
   const { token } = useAuth();
   const { lang } = useLang();
@@ -22,6 +24,8 @@ export function NeedsStrip({ canEdit, revision, onChanged }: { canEdit: boolean;
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [prices, setPrices] = useState<Record<string, string>>({});
+  const [saved, setSaved] = useState<Record<string, boolean>>({});
+  const [all, setAll] = useState<Record<string, boolean>>({});  // a payer's whole price list shown, not only its first
 
   const load = useCallback(() => {
     if (token) getNeeds(token).then((r) => setPackets(r.packets)).catch(setError);
@@ -48,15 +52,15 @@ export function NeedsStrip({ canEdit, revision, onChanged }: { canEdit: boolean;
       setError(e);
     }
   }
-  async function savePrices(payer: string, codes: string[]) {
-    if (!token) return;
-    const list = codes.map((c) => ({ service_code: c, price: Number(prices[`${payer}|${c}`]) })).filter((p) => p.price > 0);
-    if (!list.length) return;
+  /** One price, saved as soon as the person leaves its field: the lines that wait for it move at once. */
+  async function savePrice(payer: string, code: string) {
+    const key = `${payer}|${code}`;
+    const price = Number(prices[key]);
+    if (!token || !(price > 0) || saved[key]) return;
     try {
-      await enterPrices(token, payer, list);
-      setNotice(t("needs.pricesDone", { n: fmt.num(list.length) }));
+      await enterPrices(token, payer, [{ service_code: code, price }]);
+      setSaved((v) => ({ ...v, [key]: true }));
       onChanged();
-      load();
     } catch (e) {
       setError(e);
     }
@@ -65,7 +69,7 @@ export function NeedsStrip({ canEdit, revision, onChanged }: { canEdit: boolean;
   if (!packets.length) return null;
   return (
     <section className="needs" aria-labelledby="needs-h" data-testid="needs">
-      <h3 id="needs-h"><Icon name="folder" />{t("needs.title")}</h3>
+      <h3 id="needs-h" className="sr-only">{t("needs.title")}</h3>
       <ErrorBanner message={error == null ? null : errorMessage(error, t)} />
       {notice && <p className="ok-note" role="status">{notice}</p>}
       <div className="needs-cards">
@@ -98,22 +102,30 @@ export function NeedsStrip({ canEdit, revision, onChanged }: { canEdit: boolean;
                 <p className="small"><bdi dir="auto">{nameIn(x.payer, x.payer_ar)}</bdi></p>
                 <table className="needs-price-table">
                   <tbody>
-                    {(x.services ?? []).map((s) => (
-                      <tr key={s.service_code}>
-                        <th scope="row"><Ltr>{s.service_code}</Ltr> <span className="muted small" dir="auto">{s.service_name}</span>
-                          <span className="muted small"> · {t("needs.claims", { n: fmt.num(s.claims) })}</span></th>
-                        <td><input type="number" min={0} step="0.01" inputMode="decimal" aria-label={t("needs.prices.price", { code: s.service_code })}
-                          value={prices[`${x.payer}|${s.service_code}`] ?? ""} disabled={!canEdit}
-                          onChange={(e) => setPrices((v) => ({ ...v, [`${x.payer}|${s.service_code}`]: e.target.value }))} /></td>
-                      </tr>
-                    ))}
+                    {(x.services ?? []).slice(0, all[x.payer] ? undefined : FIRST_PRICES).map((s) => {
+                      const key = `${x.payer}|${s.service_code}`;
+                      return (
+                        <tr key={s.service_code}>
+                          <th scope="row"><span className="needs-service" dir="auto" title={s.service_name}>{s.service_name}</span>
+                            <span className="muted small"><Ltr>{s.service_code}</Ltr> · {t("needs.unlocksShort", { amount: fmt.amount(s.at_stake) })}</span></th>
+                          <td><input type="number" min={0} step="0.01" inputMode="decimal" aria-label={t("needs.prices.price", { code: s.service_code })}
+                            value={prices[key] ?? ""} disabled={!canEdit || saved[key]}
+                            onChange={(e) => setPrices((v) => ({ ...v, [key]: e.target.value }))}
+                            onBlur={() => void savePrice(x.payer, s.service_code)}
+                            onKeyDown={(e) => { if (e.key === "Enter") void savePrice(x.payer, s.service_code); }} />
+                            {saved[key] && <span className="needs-saved" data-testid="needs-price-saved"><Icon name="check" size={14} />{t("needs.prices.saved")}</span>}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
-                {canEdit && <button type="button" className="btn btn-sm btn-primary" data-testid="needs-prices-save"
-                  onClick={() => void savePrices(x.payer, (x.services ?? []).map((s) => s.service_code))}>{t("needs.prices.save")}</button>}
+                {(x.services ?? []).length > FIRST_PRICES && !all[x.payer] && (
+                  <button type="button" className="link-btn small" onClick={() => setAll((v) => ({ ...v, [x.payer]: true }))}>
+                    {t("needs.prices.more", { n: fmt.num((x.services ?? []).length - FIRST_PRICES) })}</button>
+                )}
               </div>
             ))}
-            {p.kind === "prices" && <p className="muted small">{t("needs.prices.how")}</p>}
+            {p.kind === "prices" && <p className="muted small">{t("needs.prices.how")} {t("needs.prices.sheet")}</p>}
             {p.kind === "records" && (
               <>
                 <p className="muted small">{t("needs.records.how")}</p>
