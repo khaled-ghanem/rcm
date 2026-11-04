@@ -1,10 +1,11 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, vi } from "vitest";
 import { AuthContext } from "../app/auth";
 import { LanguageProvider } from "../shared/i18n";
 import { TriagePanel } from "../app/components/claims/TriagePanel";
+import { BenchPanel } from "../app/components/claims/BenchPanel";
 import type { PaperReading, TriageLine, TriagePage } from "../shared/api/claims";
 
 const auth = (role = "operator") => ({
@@ -84,15 +85,20 @@ describe("TriagePanel", () => {
     const fetchMock = vi.fn(async (url: string) => (url.startsWith("/v1/recovery/triage") ? json(PAGE) : json({}, 404)));
     vi.stubGlobal("fetch", fetchMock);
     mount();
-    const summary = await screen.findByTestId("tri-kpis");
-    expect(summary).toHaveTextContent("Denied: 1,550 SAR in 5 lines of 4 claims. Recoverable: 1,100 SAR");  // all but the 450 closed
-    expect(summary).toHaveTextContent("Likely back from the open lines: 745");
-    expect(screen.getByTestId("tri-queue-specialist")).toHaveTextContent("Rejections & coding specialist 4");  // open lines
-    expect(screen.getByTestId("tri-queue-physician")).toHaveTextContent("Claims physician 1");
+    expect(await screen.findByTestId("tri-tabs")).toBeInTheDocument();
+    expect(screen.queryByTestId("tri-kpis")).toBeNull();  // the figures are on the Report tab, not on the work list
+    expect(screen.getByTestId("tri-queue-specialist")).toHaveTextContent("Rejections & coding specialist");
+    expect(screen.getByTestId("tri-queue-physician")).toHaveTextContent("Claims physician");
     const tabs = screen.getByTestId("tri-tabs");
-    expect(within(tabs).getAllByRole("tab").map((x) => x.textContent)).toEqual(["Ready now1", "Write-off basket3"]);  // empty views hidden
-    expect(screen.queryByTestId("tri-intake")).toBeNull();  // with data loaded the intake is a button on the action bar
-    expect(screen.getByTestId("tri-ribbon")).toHaveTextContent("New file");
+    expect(within(tabs).getAllByRole("button").map((x) => x.textContent)).toEqual(["Ready now1", "Write-off basket3"]);  // empty views hidden
+    expect(screen.getByTestId("tri-tab-ready")).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByTestId("tri-intake")).toBeNull();  // with data loaded the intake is behind "New file"
+    expect(screen.getByTestId("tri-ribbon")).toHaveTextContent("New file");  // the page's actions (in the page header when there is one)
+    await userEvent.click(screen.getByTestId("tri-group-physician"));  // each section of the queue list opens and closes
+    expect(screen.getByTestId("tri-nav-physician-ready")).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("tri-nav-toggle"));  // and the list hides
+    expect(screen.queryByTestId("tri-queue-specialist")).toBeNull();
+    await userEvent.click(screen.getByTestId("tri-nav-toggle"));
     expect(screen.queryByTestId("tri-owners")).toBeNull();  // only with the write-off basket
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes("queue=specialist") && String(u).includes("view=ready"))).toBe(true);
     const rows = screen.getAllByTestId("tri-row");
@@ -104,9 +110,9 @@ describe("TriagePanel", () => {
     expect(within(rows[1]).getByTestId("tri-act")).toHaveTextContent("Upload the paper");
     await userEvent.click(screen.getByTestId("tri-sort-amount"));
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes("sort=amount"))).toBe(true));
-    await userEvent.click(within(tabs).getByTestId("tri-tab-writeoff"));
+    await userEvent.click(screen.getByTestId("tri-tab-writeoff"));
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes("view=writeoff"))).toBe(true));
-    expect(within(screen.getByTestId("tri-tabs")).getByTestId("tri-tab-writeoff")).toHaveAttribute("aria-selected", "true");
+    expect(within(screen.getByTestId("tri-tabs")).getByTestId("tri-tab-writeoff")).toHaveAttribute("aria-current", "page");
     expect(await screen.findByTestId("tri-owners")).toHaveTextContent("Where the closed denials started");
     expect(screen.getByTestId("tri-batch")).toHaveTextContent("3 lines (450 SAR) where the denial is right");
     expect(screen.getByTestId("tri-batch-decide")).toHaveTextContent("Approve the write-off of 3 lines");
@@ -319,13 +325,17 @@ describe("the demo's test cases", () => {
       return json({}, 404);
     });
     vi.stubGlobal("fetch", fetchMock);
-    mount();
+    // the test cases are a settings page of their own (Recovery > Settings > Test cases), not part of the work list
+    render(<MemoryRouter><AuthContext.Provider value={auth()}><LanguageProvider><BenchPanel plain onCases={() => undefined} onShow={() => undefined} /></LanguageProvider></AuthContext.Provider></MemoryRouter>);
     const bench = await screen.findByTestId("tri-bench");
-    await userEvent.click(within(bench).getByText("Test cases"));
     expect(within(bench).getByTestId("bench-row")).toHaveTextContent("MRI in the clinic not justified");
     await userEvent.click(within(bench).getByTestId("bench-run"));
     expect(await within(bench).findByTestId("bench-summary")).toHaveTextContent("1 of 1 lines sorted as expected · 1 of 1 papers read as expected");
     expect(within(bench).getByTestId("bench-row")).toHaveTextContent("As expected");
+    cleanup();
+    mount();
+    expect(await screen.findByTestId("tri-tabs")).toBeInTheDocument();
+    expect(screen.queryByTestId("tri-bench")).toBeNull();
 
     await userEvent.click(screen.getByRole("button", { name: "Upload the paper: Open claim T-1 item 1" }));
     const samples = await screen.findByTestId("tri-samples");
@@ -350,7 +360,7 @@ describe("the demo's test cases", () => {
       return url.startsWith("/v1/recovery/triage") ? json(PAGE) : json({}, 404);
     }));
     mount();
-    await userEvent.click(await screen.findByTestId("tri-requests"));  // the requests live in a side panel
+    await userEvent.click(await screen.findByTestId("tri-requests"));  // the requests are a place in the side list
     const strip = await screen.findByTestId("needs");
     expect(within(strip).getByTestId("needs-approvals")).toHaveTextContent("Unlocks 1 lines, 1,800 SAR.");
     expect(within(strip).getByTestId("needs-approvals-sheet")).toHaveTextContent("Sheet for the approvals desk");

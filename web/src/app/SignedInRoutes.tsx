@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
 import { canApprove, canChange, desksOf } from "../shared/roles";
-import { Navigate, NavLink, Route, Routes, useLocation, useParams } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { useAuth } from "./auth";
-import { useT } from "../shared/i18n";
 import { CheckPanel } from "./components/claims/CheckPanel";
 import { CodesPanel } from "./components/claims/CodesPanel";
 import { RecoverPanel } from "./components/claims/RecoverPanel";
@@ -10,6 +9,7 @@ import { TriagePanel } from "./components/claims/TriagePanel";
 import { CardsPanel } from "./components/claims/CardsPanel";
 import { StylePanel } from "./components/claims/StylePanel";
 import { ReportPanel } from "./components/claims/ReportPanel";
+import { BenchSettings, RecoverySettings } from "./components/claims/RecoverySettings";
 import { ServicePage } from "./components/ServicePage";
 import { AppFooter } from "./components/AppFooter";
 import { AppHeader } from "./components/AppHeader";
@@ -78,27 +78,16 @@ function Recovery() {
 }
 
 /** Recovery's settings, out of the daily tabs: the criteria cards and the letter style, reached from the action bar. */
-function RecoverySettings({ at }: { at: "cards" | "style" }) {
-  const t = useT();
-  return (
-    <nav className="segmented recovery-settings" aria-label={t("tri.settings")} data-testid="recovery-settings">
-      <NavLink to="/recovery/cards" className={at === "cards" ? "on" : ""}>{t("svc.recovery.view.cards")}</NavLink>
-      <NavLink to="/recovery/style" className={at === "style" ? "on" : ""}>{t("svc.recovery.view.style")}</NavLink>
-      <NavLink to="/recovery" end>{t("tri.backToLines")}</NavLink>
-    </nav>
-  );
-}
-
 /** The criteria cards: an organization's own are approved by its claims physician (C31). */
 function Cards() {
   const { me } = useAuth();
-  return <><RecoverySettings at="cards" /><CardsPanel decides={desksOf(me).includes("physician")} /></>;
+  return <RecoverySettings at="cards"><CardsPanel decides={desksOf(me).includes("physician")} /></RecoverySettings>;
 }
 
 /** The organization's style guide for letters: edited and activated by the administrator (backlog 16). */
 function Style() {
   const { me } = useAuth();
-  return <><RecoverySettings at="style" /><StylePanel canEdit={me?.role === "admin"} /></>;
+  return <RecoverySettings at="style"><StylePanel canEdit={me?.role === "admin"} /></RecoverySettings>;
 }
 
 /** The scorecard and the prevention report; by treating doctor only for the physicians and the administrator (C50). */
@@ -183,13 +172,18 @@ export function AppRoutes() {
         <Route path="/" element={<WorkspacePage />} />
         <Route path="/upload" element={<UploadMoved />} />
         <Route path="/account" element={<AccountPage />} />
-        <Route path="/recovery" element={<Has product="recovery"><ServicePage service="recovery"><Triage /></ServicePage></Has>} />
-        <Route path="/recovery/queue" element={<Has product="recovery"><ServicePage service="recovery"><Recovery /></ServicePage></Has>} />
+        <Route path="/recovery" element={<Has product="recovery"><ServicePage service="recovery" compact><Triage /></ServicePage></Has>} />
+        <Route path="/recovery/queue" element={<Has product="recovery"><ServicePage service="recovery" compact><Recovery /></ServicePage></Has>} />
         {/* the old appeal cases from answer files: their lines are in the denied lines now (the data stays in Insights) */}
         <Route path="/recovery/cases" element={<Navigate to="/recovery" replace />} />
-        <Route path="/recovery/cards" element={<Has product="recovery"><ServicePage service="recovery"><Cards /></ServicePage></Has>} />
-        <Route path="/recovery/style" element={<Has product="recovery"><ServicePage service="recovery"><Style /></ServicePage></Has>} />
-        <Route path="/recovery/report" element={<Has product="recovery"><ServicePage service="recovery"><Report /></ServicePage></Has>} />
+        <Route path="/recovery/settings" element={<Navigate to="/recovery/settings/cards" replace />} />
+        <Route path="/recovery/settings/cards" element={<Has product="recovery"><ServicePage service="recovery" compact><Cards /></ServicePage></Has>} />
+        <Route path="/recovery/settings/style" element={<Has product="recovery"><ServicePage service="recovery" compact><Style /></ServicePage></Has>} />
+        <Route path="/recovery/settings/bench" element={<Has product="recovery"><ServicePage service="recovery" compact><RecoverySettings at="bench"><BenchSettings /></RecoverySettings></ServicePage></Has>} />
+        {/* the old addresses of the two settings pages */}
+        <Route path="/recovery/cards" element={<Navigate to="/recovery/settings/cards" replace />} />
+        <Route path="/recovery/style" element={<Navigate to="/recovery/settings/style" replace />} />
+        <Route path="/recovery/report" element={<Has product="recovery"><ServicePage service="recovery" compact><Report /></ServicePage></Has>} />
         <Route path="/prior-auth" element={<Has product="prior_auth"><ServicePage service="prior_auth"><TodayPage /></ServicePage></Has>} />
         <Route path="/prior-auth/worklist" element={<Has product="prior_auth"><ServicePage service="prior_auth"><WorklistPage /></ServicePage></Has>} />
         <Route path="/prior-auth/worklist/:id" element={<Has product="prior_auth"><ServicePage service="prior_auth"><WorklistPage /></ServicePage></Has>} />

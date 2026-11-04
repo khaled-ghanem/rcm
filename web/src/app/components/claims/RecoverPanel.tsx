@@ -14,7 +14,8 @@ import { PackageDrawer } from "./PackageDrawer";
 const PATTERN_FLOOR = 1000; // SAR: smaller groups are not worth a dispute of their own
 const PAGE_SIZE = 25;
 
-/** The work queue of denied claims, most urgent first, and the agent's package for each. */
+/** The packages: each denied claim's letter or correction by where it stands (draft, approved, sent, rejected), most
+ * urgent first, the counts on the status tabs; the figures themselves are on the Report tab. */
 export function RecoverPanel({ canEdit, canApprove = canEdit, reloadKey }: { canEdit: boolean; canApprove?: boolean; reloadKey: number }) {
   const { token } = useAuth();
   const t = useT();
@@ -74,13 +75,28 @@ export function RecoverPanel({ canEdit, canApprove = canEdit, reloadKey }: { can
       )}
       {queue && (queue.total > 0 || filtered) && (
         <>
-          <ul className="kpis" data-testid="agent-kpis">
-            <li className="kpi kpi-accent"><span className="kpi-label">{t("agent.kpi.queue")}</span><span className="kpi-value"><Ltr>{fmt.num(queue.total)}</Ltr></span>
-              {summary?.packages.draft ? <span className="kpi-sub">{t("agent.kpi.toReview", { n: fmt.num(summary.packages.draft) })}</span> : null}</li>
-            <li className="kpi kpi-red"><span className="kpi-label">{t("agent.kpi.stake")}</span><span className="kpi-value"><Ltr>{fmt.amount(queue.at_stake)}</Ltr> <small>{t("kpi.sar")}</small></span></li>
-            {summary && <li className="kpi kpi-yellow"><span className="kpi-label">{t("agent.kpi.expected")}</span><span className="kpi-value"><Ltr>{fmt.amount(summary.expected_recovery)}</Ltr> <small>{t("kpi.sar")}</small></span></li>}
-            {summary && <li className="kpi kpi-green"><span className="kpi-label">{t("agent.kpi.recovered")}</span><span className="kpi-value"><Ltr>{fmt.amount(summary.recovered)}</Ltr> <small>{t("kpi.sar")}</small></span></li>}
-          </ul>
+          <div className="tri-toolbar pkg-toolbar">
+            <div className="wl-tabs pkg-tabs" role="tablist" aria-label={t("agent.filter.status")} data-testid="agent-status">
+              {(["", ...PACKAGE_STATUSES] as const).map((st) => (
+                <button key={st || "all"} type="button" role="tab" aria-selected={status === st} className="wl-tab"
+                  onClick={() => { setStatus(st); setPage(1); }} data-testid={`agent-status-${st || "all"}`}>
+                  {st ? enumLabel(t, "pkgStatus", st) : t("agent.filter.allClaims")}
+                  {st && <span className="wl-count"><Ltr>{fmt.num(summary?.packages[st] ?? 0)}</Ltr></span>}
+                </button>
+              ))}
+            </div>
+            <label className="field">
+              <span className="sr-only">{t("agent.filter.payer")}</span>
+              <select value={payer} aria-label={t("agent.filter.payer")} onChange={(e) => { setPayer(e.target.value); setPage(1); }}>
+                <option value="">{t("tri.filter.allPayers")}</option>
+                {payers.map((p) => <option key={p} value={p} dir="auto">{p}</option>)}
+              </select>
+            </label>
+          </div>
+          <p className="muted pkg-figures" data-testid="agent-kpis">
+            {t("agent.figures", { n: fmt.num(queue.total), amount: fmt.amount(queue.at_stake) })}
+            {summary?.packages.draft ? <> · <strong>{t("agent.kpi.toReview", { n: fmt.num(summary.packages.draft) })}</strong></> : null}
+          </p>
 
           {patterns.length > 0 && (
             <Disclosure title={t("agent.patterns.title")} icon="payer" testId="agent-patterns">
@@ -100,37 +116,20 @@ export function RecoverPanel({ canEdit, canApprove = canEdit, reloadKey }: { can
             </Disclosure>
           )}
 
-          <div className="filter-row" data-testid="agent-filters">
-            <label className="field">
-              <span>{t("agent.filter.status")}</span>
-              <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
-                <option value="">{t("agent.filter.all")}</option>
-                <option value="new">{t("agent.status.new")}</option>
-                {PACKAGE_STATUSES.map((s) => <option key={s} value={s}>{enumLabel(t, "pkgStatus", s)}</option>)}
-              </select>
-            </label>
-            <label className="field">
-              <span>{t("agent.filter.payer")}</span>
-              <select value={payer} onChange={(e) => { setPayer(e.target.value); setPage(1); }}>
-                <option value="">{t("agent.filter.all")}</option>
-                {payers.map((p) => <option key={p} value={p} dir="auto">{p}</option>)}
-              </select>
-            </label>
-          </div>
-          <p className="muted small" data-testid="agent-count">{t("agent.count", { n: fmt.num(queue.total) })}</p>
           {rows.length === 0 ? <p className="unavailable">{t("agent.none")}</p> : (
             <div className="table-wrap">
-              <table data-testid="agent-table">
+              <table className="wl-table pkg-table" data-testid="agent-table">
                 <thead>
                   <tr>
                     <th>{t("agent.col.claim")}</th><th>{t("agent.col.payer")}</th><th className="num">{t("agent.col.items")}</th>
                     <th className="num">{t("agent.col.stake")}</th><th className="num">{t("agent.col.expected")}</th><th>{t("agent.col.deadline")}</th>
-                    <th>{t("agent.col.package")}</th><th><span className="sr-only">{t("agent.open")}</span></th>
+                    <th>{t("agent.col.package")}</th><th className="tri-act-col"><span className="sr-only">{t("agent.open")}</span></th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((r) => (
-                    <tr key={r.claim_ref} data-claim={r.claim_ref} data-testid="agent-row">
+                    <tr key={r.claim_ref} data-claim={r.claim_ref} data-testid="agent-row" className={`is-clickable${open?.claim_ref === r.claim_ref ? " is-current" : ""}`}
+                      onClick={(e) => { if (!(e.target as HTMLElement).closest("button, a")) setOpen(r); }}>
                       <td><Ltr>{r.claim_ref}</Ltr></td>
                       <td dir="auto">{nameIn(r.payer, r.payer_ar)}</td>
                       <td className="num"><Ltr>{fmt.num(r.denied_items)}</Ltr></td>
@@ -139,7 +138,7 @@ export function RecoverPanel({ canEdit, canApprove = canEdit, reloadKey }: { can
                       <td><RowDeadline row={r} /></td>
                       <td>{r.package ? <span className={`status-chip pkg-${r.package.status}`}>{enumLabel(t, "pkgStatus", r.package.status)}</span>
                         : <span className="status-chip">{t("agent.status.new")}</span>}</td>
-                      <td><button type="button" className="btn" onClick={() => setOpen(r)} aria-label={t("agent.openClaim", { claim: r.claim_ref })}>{t("agent.open")}</button></td>
+                      <td className="tri-act-col"><button type="button" className="btn btn-sm" onClick={() => setOpen(r)} aria-label={t("agent.openClaim", { claim: r.claim_ref })}>{t("agent.open")}</button></td>
                     </tr>
                   ))}
                 </tbody>

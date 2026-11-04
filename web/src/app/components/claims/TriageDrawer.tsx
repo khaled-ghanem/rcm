@@ -152,13 +152,6 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
           {line.waiting && <span className="status-chip pkg-sent">{t("tri.waiting")}</span>}
           {line.package && <span className={`status-chip pkg-${line.package.status}`}>{enumLabel(t, "pkgStatus", line.package.status)}</span>}
         </div>
-        {ready && (
-          <div className="row-actions">
-            <button type="button" className={`btn${line.bucket === "ready" && canEdit ? " btn-primary" : ""}`} onClick={() => onOpenPackage(line)} data-testid="tri-open-package">
-              <Icon name="letter" size={16} />{t(line.bucket === "ready" && canEdit ? "tri.fix.go" : "tri.openPackage")}
-            </button>
-          </div>
-        )}
       </section>
   );
   const paperSection = (
@@ -242,8 +235,21 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
     </>
   );
 
+  // the line's one decision, in the drawer's footer: the physician's verdict, or the package (letter or correction)
+  const footer = physician ? (canEdit ? (
+    <div className="desk-actions-bar" data-testid="desk-actions-bar">
+      <PhysicianActions line={line} reading={reading} decides={decides} onChanged={() => onChanged?.()} onAsk={() => setAsking(true)} />
+    </div>
+  ) : null) : ready ? (
+    <div className="drawer-actions">
+      <button type="button" className={`btn${line.bucket === "ready" && canEdit ? " btn-primary" : ""}`} onClick={() => onOpenPackage(line)} data-testid="tri-open-package">
+        <Icon name="letter" size={16} />{t(line.bucket === "ready" && canEdit ? "tri.fix.go" : "tri.openPackage")}
+      </button>
+    </div>
+  ) : null;
   return (
     <DrawerShell
+      footer={footer}
       onClose={onClose}
       labelledBy="tri-title"
       testId="triage-drawer"
@@ -302,12 +308,6 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
                 <PayerCondition cardKey={reading.review.card.key} payer={line.payer}
                   label={nameIn(line.payer, line.payer_ar)} onSaved={() => undefined} />
               </Disclosure>
-            )}
-            {canEdit && (
-              <div className="desk-actions-bar" data-testid="desk-actions-bar">
-                <PhysicianActions line={line} reading={reading} decides={decides} onChanged={() => onChanged?.()}
-                  onAsk={() => setAsking(true)} />
-              </div>
             )}
           </>}
         />

@@ -149,8 +149,26 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
     void act("answer", () => recordAnswer(token, row.claim_ref, decidedOn, items));
   };
 
+  // the decisions live in the drawer's footer: always in view however long the letter is
+  const footer = !pkg ? (busy !== "prepare" ? (
+    <button type="button" className="btn btn-primary" disabled={!canEdit || busy != null} onClick={prepare}>{t("pkg.prepare")}</button>
+  ) : null) : (
+    <div className="drawer-actions" data-testid="pkg-decide">
+      {pkg.status === "approved" && pkg.sending && (
+        <>
+          <label className="field field-inline"><span>{t("pkg.sentOn")}</span><input type="date" value={sentOn} onChange={(e) => setSentOn(e.target.value)} /></label>
+          <button type="button" className="btn btn-primary" disabled={!canApprove || busy != null} onClick={markSent} data-testid="pkg-sent">{t("pkg.markSent")}</button>
+        </>
+      )}
+      {draft && canApprove && sending && <button type="button" className="btn btn-primary" disabled={busy != null} onClick={approve} data-testid="pkg-approve">{t(pkg.actions.some((a) => a.action === "appeal" || a.action === "request_reason") ? "pkg.approve" : "pkg.approveCorrection")}{edited ? " *" : ""}</button>}
+      {(draft || pkg.status === "approved") && canApprove && <button type="button" className="btn" disabled={busy != null} onClick={reject}>{t("pkg.reject")}</button>}
+      {draft && !canApprove && <span className="muted small">{t("pkg.awaitsApprover")}</span>}
+      {canPrepare && <button type="button" className="btn btn-quiet drawer-actions-end" disabled={busy != null} onClick={prepare}>{pkg.status === "sent" ? t("pkg.prepareNext") : t("pkg.prepareAgain")}</button>}
+    </div>
+  );
   return (
     <DrawerShell
+      footer={footer}
       onClose={onClose}
       labelledBy="pkg-title"
       testId="package-drawer"
@@ -182,7 +200,6 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
       {!pkg && busy !== "prepare" && (
         <section className="drawer-section" data-testid="pkg-none">
           <p>{t("pkg.notPrepared")}</p>
-          <button type="button" className="btn btn-primary" disabled={!canEdit || busy != null} onClick={prepare}>{t("pkg.prepare")}</button>
         </section>
       )}
 
@@ -275,18 +292,6 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
             <h4 id="pkg-review-h"><Icon name="outcome" />{t("pkg.review")}</h4>
             {!canEdit && <p className="muted">{t("pkg.readOnly")}</p>}
             <PackageChat packageId={pkg.id} canEdit={canEdit} draft={draft} onApplied={() => void load(pkg.id)} />
-            <div className="row-actions">
-              {draft && canApprove && sending && <button type="button" className="btn btn-primary" disabled={busy != null} onClick={approve} data-testid="pkg-approve">{t(pkg.actions.some((a) => a.action === "appeal" || a.action === "request_reason") ? "pkg.approve" : "pkg.approveCorrection")}{edited ? " *" : ""}</button>}
-              {(draft || pkg.status === "approved") && canApprove && <button type="button" className="btn" disabled={busy != null} onClick={reject}>{t("pkg.reject")}</button>}
-              {draft && !canApprove && <span className="muted small">{t("pkg.awaitsApprover")}</span>}
-              {canPrepare && <button type="button" className="btn btn-quiet" disabled={busy != null} onClick={prepare}>{pkg.status === "sent" ? t("pkg.prepareNext") : t("pkg.prepareAgain")}</button>}
-            </div>
-            {pkg.status === "approved" && pkg.sending && (
-              <div className="filter-row">
-                <label className="field"><span>{t("pkg.sentOn")}</span><input type="date" value={sentOn} onChange={(e) => setSentOn(e.target.value)} /></label>
-                <button type="button" className="btn btn-primary" disabled={!canApprove || busy != null} onClick={markSent} data-testid="pkg-sent">{t("pkg.markSent")}</button>
-              </div>
-            )}
           </section>
 
           {pkg.status === "sent" && (

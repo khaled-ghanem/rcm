@@ -91,22 +91,22 @@ export function StylePanel({ canEdit }: { canEdit: boolean }) {
         ))}
       </ul>
       <div className="style-form">
-        {text("salutation_en", "style.salutationEn")}
         {text("salutation_ar", "style.salutationAr")}
-        {text("closing_en", "style.closingEn")}
+        {text("salutation_en", "style.salutationEn")}
         {text("closing_ar", "style.closingAr")}
-        <label className="field"><span>{t("style.drop")}</span>
+        {text("closing_en", "style.closingEn")}
+        <label className="field style-wide"><span>{t("style.drop")}</span>
           <textarea rows={3} dir="auto" disabled={!canEdit} value={dropText} onChange={(e) => setDropText(e.target.value)} /></label>
-        <label className="field"><span>{t("style.payers")}</span>
+        <label className="field style-wide"><span>{t("style.payers")}</span>
           <textarea rows={3} dir="auto" disabled={!canEdit} value={payerText} onChange={(e) => setPayerText(e.target.value)} placeholder="BUPA: Conciliation and Settlement Center" /></label>
       </div>
       {canEdit && (
-        <div className="row-actions">
+        <div className="row-actions form-actions">
           <button type="button" className="btn" disabled={busy} onClick={() => void save()} data-testid="style-save">{t("style.save")}</button>
           {draft && <button type="button" className="btn btn-primary" onClick={() => void activate(draft.number)} data-testid="style-activate">{t("style.activate", { n: draft.number })}</button>}
         </div>
       )}
-      <h3>{t("style.suggested")}</h3>
+      <h3 className="style-sub">{t("style.suggested")}</h3>
       {suggestions.length === 0 ? <p className="muted small">{t("style.noSuggestions")}</p> : (
         <ul className="plain small" data-testid="style-suggestions">
           {suggestions.map((s) => (

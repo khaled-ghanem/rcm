@@ -1445,7 +1445,7 @@
 .app-shell .pdf-mark { position: absolute; background: rgb(250 204 21 / .38); border-radius: 2px; pointer-events: none; }
 
 /* ---- Recovery, calmer (2026-11-04): one figures line + an action bar, five columns, side panels, cards on a phone ---- */
-.app-shell .tri-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); margin-block: var(--s-2) var(--s-1); }
+.app-shell .tri-top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); margin-block: var(--s-2) var(--s-3); }
 .app-shell .tri-top .tri-summary { margin: 0; flex: 1 1 28rem; min-width: 0; }
 .app-shell .tri-demo { margin-inline-start: var(--s-2); vertical-align: middle; }
 .app-shell .tri-ribbon { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
@@ -1484,3 +1484,206 @@
   .app-shell .tri-keys { display: none; }
 }
 .app-shell .desk-actions-bar { position: sticky; inset-block-end: 0; background: var(--surface); border-block-start: 1px solid var(--line); padding-block: var(--s-3); margin-block-start: var(--s-3); z-index: 2; }
+
+/* Recovery's work page (2026-11-04, after the owner's review and a pattern study): the queues as a list beside the
+   table with their counts (Zendesk / Front), one toolbar row above the table with search, one filter, "my payers", the
+   small-lines batch and a "more" menu (Polaris / Carbon: a few actions visible, the rest in a menu under its button),
+   the figures on the Report tab (operational and analytical views kept apart). */
+.app-shell .svc-head.is-compact .svc-head-inner { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 0 var(--s-6); padding-top: var(--s-3); }
+.app-shell .svc-head.is-compact .svc-head-main { flex: 0 1 auto; padding-block-end: var(--s-3); }
+.app-shell .svc-head.is-compact .svc-head-text { flex: 0 1 auto; }
+.app-shell .svc-head.is-compact .svc-head-text h1 { font-size: 1.25rem; }
+.app-shell .svc-head.is-compact .svc-tabs { margin: 0; }
+
+.app-shell .tri-layout { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: var(--s-5); align-items: start; margin-block-start: var(--s-2); }
+.app-shell .tri-nav { position: sticky; top: var(--s-4); display: grid; gap: var(--s-4); padding: var(--s-3) var(--s-2);
+  border-radius: 12px; background: color-mix(in srgb, var(--accent) 5%, var(--surface)); border: 1px solid color-mix(in srgb, var(--accent) 14%, var(--line)); }
+.app-shell .tri-nav-group h3 { margin: 0 0 var(--s-1); padding-inline: var(--s-3); font-size: .74rem; font-weight: 600; color: var(--muted); letter-spacing: .02em; }
+.app-shell .tri-nav ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }
+.app-shell .tri-nav-item { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); inline-size: 100%;
+  padding: 7px var(--s-3); border: 0; border-radius: 8px; background: none; color: var(--ink); font: inherit; font-size: .92rem;
+  text-align: start; cursor: pointer; position: relative; }
+.app-shell .tri-nav-item:hover { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.app-shell .tri-nav-item.is-on { background: var(--surface); color: var(--accent-strong, var(--accent)); font-weight: 600;
+  box-shadow: 0 1px 2px rgba(15, 40, 44, .08), inset 0 0 0 1px color-mix(in srgb, var(--accent) 25%, transparent); }
+.app-shell .tri-nav-item.is-on::before { content: ""; position: absolute; inset-block: 8px; inset-inline-start: 0; inline-size: 3px;
+  border-radius: 3px; background: var(--accent); }
+.app-shell .tri-nav-count { color: var(--muted); font-size: .8rem; font-variant-numeric: tabular-nums; font-weight: 500; }
+.app-shell .tri-nav-count.is-due { min-inline-size: 20px; padding: 1px 6px; border-radius: 10px; background: #c2410c; color: #fff;
+  text-align: center; font-weight: 600; }
+
+.app-shell .tri-main { min-width: 0; }
+.app-shell .tri-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3); }
+.app-shell .tri-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--s-2) var(--s-3); }
+.app-shell .tri-title h3 { margin: 0; font-size: 1.15rem; }
+.app-shell .tri-title .muted { font-size: .9rem; font-variant-numeric: tabular-nums; }
+.app-shell .tri-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.app-shell .tri-tools .field { margin: 0; }
+.app-shell .tri-tools .tri-search input { inline-size: 15rem; }
+.app-shell .tri-tools select, .app-shell .tri-tools input { block-size: 34px; padding-block: 0; }
+.app-shell .tri-hint { margin: var(--s-1) 0 var(--s-3); }
+.app-shell .tri-count { margin: 0 0 var(--s-2); }
+.app-shell .tri-pane { display: grid; gap: var(--s-3); }
+.app-shell .tri-pane-head { display: grid; gap: var(--s-1); }
+.app-shell .tri-pane-head h3 { margin: 0; font-size: 1.15rem; }
+.app-shell .tri-pane-head .link-btn { justify-self: start; display: inline-flex; align-items: center; gap: var(--s-1); }
+
+.app-shell .menu { position: relative; }
+.app-shell .menu > .btn { block-size: 34px; gap: var(--s-1); }
+.app-shell .menu > .btn.btn-icon { inline-size: 34px; padding: 0; justify-content: center; }
+.app-shell .menu > .btn.is-active { border-color: var(--accent); color: var(--accent); }
+.app-shell .menu-pop { position: absolute; z-index: 40; inset-block-start: calc(100% + 4px); inset-inline-end: 0; min-inline-size: 230px;
+  max-inline-size: min(320px, 90vw); padding: 6px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: 0 10px 30px rgba(15, 40, 44, .14); }
+.app-shell .menu-item { display: flex; align-items: center; gap: var(--s-2); inline-size: 100%; padding: 8px 10px; border: 0;
+  border-radius: 6px; background: none; color: var(--ink); font: inherit; font-size: .92rem; text-align: start; text-decoration: none; cursor: pointer; }
+.app-shell .menu-item:hover:not(:disabled), .app-shell .menu-item:focus-visible { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+.app-shell .menu-item:disabled { opacity: .5; cursor: default; }
+.app-shell .menu-item .icon { color: var(--muted); }
+.app-shell .menu-pop .tri-mine { display: grid; gap: var(--s-2); padding: 6px; }
+.app-shell .menu-pop .tri-mine p { margin: 0; }
+.app-shell .tri-mine-list { display: grid; gap: 2px; max-block-size: 240px; overflow: auto; }
+
+.app-shell .report-figures { margin-block-end: var(--s-6); max-inline-size: 40rem; }
+.app-shell .tri-figures { margin: 0; display: grid; }
+.app-shell .tri-figures > div { display: flex; justify-content: space-between; align-items: baseline; gap: var(--s-3);
+  padding-block: var(--s-2); border-block-end: 1px solid var(--line); }
+.app-shell .tri-figures > div:last-child { border-block-end: 0; }
+.app-shell .tri-figures dt { color: var(--ink); display: grid; }
+.app-shell .tri-figures dd { margin: 0; font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+
+@media (max-width: 900px) {
+  .app-shell .tri-layout { grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
+  .app-shell .tri-nav { position: static; display: flex; gap: var(--s-1); overflow-x: auto; padding: var(--s-1); border-radius: 10px; }
+  .app-shell .tri-nav-group { display: contents; }
+  .app-shell .tri-nav-group h3 { display: none; }
+  .app-shell .tri-nav ul { display: flex; gap: var(--s-1); }
+  .app-shell .tri-nav-item { white-space: nowrap; }
+  .app-shell .tri-tools { inline-size: 100%; }
+  .app-shell .tri-tools .tri-search { flex: 1 1 100%; }
+  .app-shell .tri-tools .tri-search input { inline-size: 100%; }
+  .app-shell .tri-keys { display: none; }
+}
+.app-shell .tri-table .tri-next-cell { display: grid; justify-items: start; gap: var(--s-2); min-inline-size: 10rem; }
+.app-shell .tri-table .tri-next-cell .btn { white-space: nowrap; }
+[dir="rtl"] .app-shell .tri-service { text-align: right; }
+.app-shell .menu > .btn:not(.btn-icon) .icon:last-child { transform: rotate(90deg); color: var(--muted); }
+.app-shell .menu > .btn.btn-icon .icon { color: var(--ink); }
+/* with the queue list beside it the table has ~980px: names and meanings cut sooner (the full text is in the title) */
+.app-shell .tri-layout .tri-service { max-inline-size: 15rem; }
+.app-shell .tri-layout .tri-meaning { max-inline-size: 13rem; }
+.app-shell .tri-layout .tri-table th, .app-shell .tri-layout .tri-table td { padding-inline: var(--s-3); }
+
+/* Platform type (2026-11-04, compared on the real table): Noto Sans Arabic reads cleanest at 14px, the size Carbon
+   sets for data tables; Readex Pro stays for headings. */
+.app-shell { --font: "Noto Sans Arabic", "IBM Plex Sans Arabic", "Segoe UI", system-ui, sans-serif; font-family: var(--font); font-size: .875rem; }
+.app-shell input, .app-shell select, .app-shell textarea, .app-shell button { font-family: inherit; }
+.app-shell .wl-table, .app-shell .tri-table { font-size: .875rem; }
+.app-shell .tri-service { font-size: .8125rem; }
+
+/* A work page uses the whole screen */
+.app-shell .svc-head.is-compact .svc-head-inner, .app-shell .page.is-wide { max-width: none; padding-inline: clamp(1rem, 2.2vw, 2rem); }
+.app-shell .svc-head.is-compact .svc-slot { margin-inline-start: auto; align-self: center; padding-block-end: var(--s-2); }
+.app-shell .svc-slot:empty { display: none; }
+.app-shell .tri-page-actions { display: flex; align-items: center; gap: var(--s-2); }
+.app-shell .btn.btn-icon { inline-size: 34px; block-size: 34px; padding: 0; justify-content: center; }
+
+/* The queue list: shown or hidden, each section opens and closes */
+.app-shell .tri-layout.nav-hidden { grid-template-columns: minmax(0, 1fr); }
+.app-shell .tri-nav-toggle[aria-pressed="true"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.app-shell .tri-nav-group h3 { display: none; }
+.app-shell .tri-nav-head { display: flex; align-items: center; gap: var(--s-2); inline-size: 100%; padding: 6px var(--s-3); border: 0;
+  background: none; color: var(--muted); font: inherit; font-size: .78rem; font-weight: 600; text-align: start; cursor: pointer; border-radius: 6px; }
+.app-shell .tri-nav-head:hover { color: var(--ink); }
+.app-shell .tri-nav-head > span:first-of-type { flex: 1; }
+.app-shell .tri-nav-head .icon { transition: transform .15s ease; }
+[dir="rtl"] .app-shell .tri-nav-head .icon { transform: scaleX(-1); }
+.app-shell .tri-nav-group.is-open > .tri-nav-head .icon { transform: rotate(90deg); }
+.app-shell .tri-nav { gap: var(--s-2); }
+@media (prefers-reduced-motion: reduce) { .app-shell .tri-nav-head .icon { transition: none; } }
+
+/* Requests: the price list gets the full width, names in regular weight */
+.app-shell .needs-card[data-testid="needs-prices"] { grid-column: 1 / -1; }
+.app-shell .needs-price-table th { font-weight: 400; font-size: .875rem; }
+.app-shell .needs-card[data-testid="needs-prices"] .needs-price-table tbody { display: grid; grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr)); column-gap: var(--s-6); }
+.app-shell .needs-card[data-testid="needs-prices"] .needs-price-table tr { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); border-bottom: 1px solid var(--line); }
+.app-shell .needs-card[data-testid="needs-prices"] .needs-price-table th, .app-shell .needs-card[data-testid="needs-prices"] .needs-price-table td { border: 0; }
+@media (max-width: 900px) { .app-shell .svc-head.is-compact .svc-slot { margin-inline-start: 0; inline-size: 100%; } }
+/* on a full-width work page the top bar lines up with it */
+.app-shell:has(.page.is-wide) .app-bar .site-header-row { max-width: none; padding-inline: clamp(1rem, 2.2vw, 2rem); }
+.app-shell .tri-page-actions { flex-wrap: wrap; }
+@media (max-width: 600px) { .app-shell .tri-page-actions [data-testid="tri-try-sample"] { display: none; } }
+.app-shell .tri-pane .needs-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (max-width: 900px) { .app-shell .tri-pane .needs-cards { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---- Recovery, the whole service (2026-11-04, after an audit of every screen and a pattern study) ---- */
+/* Side panels: header, scrolling body, a footer that keeps the decisions in view */
+.app-shell .drawer { display: flex; flex-direction: column; }
+.app-shell .drawer > .drawer-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+.app-shell .drawer-foot { flex: none; padding: var(--s-3) var(--s-5); border-block-start: 1px solid var(--line); background: var(--surface);
+  box-shadow: 0 -6px 16px rgba(15, 40, 44, .05); }
+.app-shell .drawer-foot .desk-actions-bar { position: static; margin: 0; padding: 0; border: 0; box-shadow: none; background: none; }
+.app-shell .drawer-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.app-shell .drawer-actions-end { margin-inline-start: auto; }
+.app-shell .field-inline { display: flex; align-items: center; gap: var(--s-2); margin: 0; }
+.app-shell .field-inline > span { white-space: nowrap; }
+/* facts in two columns, the label above its value */
+.app-shell .drawer .facts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3) var(--s-5); margin-block: var(--s-3) var(--s-4); }
+.app-shell .drawer .facts-grid > div { display: grid; gap: 2px; padding: 0; border: 0; }
+.app-shell .drawer .facts-grid dt { color: var(--muted); font-size: .78rem; }
+.app-shell .drawer .facts-grid dd { margin: 0; }
+.app-shell [data-testid="triage-drawer"] .facts-grid > div:nth-child(-n+2) { grid-column: 1 / -1; }
+
+/* Work table: one line per fact, the row opens the line, a quiet action at the end */
+.app-shell .tri-table td, .app-shell .pkg-table td { vertical-align: middle; padding-block: 10px; }
+.app-shell .tri-table .tri-expected { display: block; }
+.app-shell .tri-table .tri-when-cell { white-space: nowrap; }
+.app-shell .tri-table .tri-next { display: inline-block; max-inline-size: 16rem; }
+.app-shell .tri-act-col { inline-size: 1%; white-space: nowrap; text-align: end; }
+.app-shell .tri-act-col .btn { background: none; border-color: transparent; color: var(--accent); font-weight: 600; padding-inline: var(--s-2); }
+.app-shell tr:hover .tri-act-col .btn, .app-shell .tri-act-col .btn:focus-visible { border-color: var(--line); background: var(--surface); }
+.app-shell .tri-act-col .btn .icon { display: none; }
+.app-shell .pkg-table tbody tr.is-clickable { cursor: pointer; }
+.app-shell .pkg-table tbody tr.is-clickable:hover { background: var(--surface-2); }
+
+/* Packages: status tabs and one filter on one row, one line of figures */
+.app-shell .pkg-toolbar { align-items: flex-end; border-block-end: 1px solid var(--line); margin-block: var(--s-2) var(--s-3); }
+.app-shell .pkg-toolbar .pkg-tabs { border: 0; margin: 0; }
+.app-shell .pkg-toolbar .field { margin: 0 0 var(--s-2); }
+.app-shell .pkg-toolbar select { block-size: 34px; padding-block: 0; }
+.app-shell .pkg-figures { margin: 0 0 var(--s-3); }
+
+/* Report: a figures row, then sections each with its own header and action */
+.app-shell .report-sec { margin-block-end: var(--s-7, 2.5rem); }
+.app-shell .report-figures .kpis { margin: 0; }
+.app-shell .report-figures .kpi-sub { display: block; color: var(--muted); font-size: .78rem; }
+.app-shell .rep-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s-2) var(--s-4);
+  margin-block-end: var(--s-3); }
+.app-shell .rep-head h3 { margin: 0 0 2px; font-size: 1.05rem; }
+.app-shell .rep-head p { margin: 0; }
+.app-shell .rep-head .row-actions { margin: 0; }
+.app-shell .report-kpis { grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); column-gap: var(--s-6); }
+
+/* Settings: its sections beside the page, like the queue list */
+.app-shell .settings-layout { display: grid; grid-template-columns: 232px minmax(0, 1fr); gap: var(--s-5); align-items: start; margin-block-start: var(--s-2); }
+.app-shell .settings-nav { padding: var(--s-2); }
+.app-shell .settings-nav a.tri-nav-item { text-decoration: none; }
+.app-shell .settings-title { margin: 0 0 var(--s-2); font-size: 1.15rem; }
+.app-shell .settings-main > section > p.muted:first-of-type { margin-block-start: 0; }
+.app-shell .style-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3) var(--s-5); max-inline-size: 64rem; }
+.app-shell .style-form .field { margin: 0; }
+.app-shell .style-form .style-wide { grid-column: 1 / -1; }
+.app-shell .style-form textarea { inline-size: 100%; }
+.app-shell .form-actions { margin-block: var(--s-4) var(--s-6); padding-block-start: var(--s-3); border-block-start: 1px solid var(--line); max-inline-size: 64rem; }
+.app-shell .style-sub { font-size: 1rem; margin-block: 0 var(--s-2); }
+@media (max-width: 900px) {
+  .app-shell .settings-layout { grid-template-columns: minmax(0, 1fr); }
+  .app-shell .settings-nav { display: flex; overflow-x: auto; }
+  .app-shell .settings-nav ul { display: flex; gap: var(--s-1); }
+  .app-shell .style-form { grid-template-columns: minmax(0, 1fr); }
+  .app-shell .drawer .facts-grid { grid-template-columns: minmax(0, 1fr); }
+  .app-shell .tri-act-col .btn { border-color: var(--line); }
+}
+.app-shell .report-sec.report-figures { max-inline-size: none; }
+.app-shell .report-figures .kpis .kpi { flex: 1 1 9rem; }
+.app-shell .settings-main td .link-btn { white-space: nowrap; }

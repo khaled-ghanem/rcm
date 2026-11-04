@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
-import { downloadSheet, getExecutive } from "../../../shared/api/claims";
+import { downloadSheet, getExecutive, getTriage, type TriagePage } from "../../../shared/api/claims";
 import { getPrevention, getScorecard, type Category, type PreventionGroup, type Scorecard } from "../../../shared/api/desk";
 import { errorMessage, saveBlob } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
-import { enumLabel, useLang, useT } from "../../../shared/i18n";
+import { enumLabel, useLang, useT, type MsgKey } from "../../../shared/i18n";
 import { useFmt } from "../../../shared/i18n/format";
 import { ErrorBanner, Ltr, Spinner } from "../../../shared/components/Common";
 import { Icon } from "../../../shared/components/Icon";
@@ -65,11 +65,16 @@ export function ReportPanel({ doctors, canEdit = false, canApprove = false }: { 
     <section aria-labelledby="report-h" data-testid="report">
       <h2 id="report-h" className="sr-only">{t("svc.recovery.view.report")}</h2>
       <ErrorBanner message={error == null ? null : errorMessage(error, t)} />
+      <WorkFigures />
       {score && (
-        <>
-          <h3>{t("report.score.title")}</h3>
-          <button type="button" className="btn btn-sm" onClick={() => void executive()} data-testid="report-executive"><Icon name="download" size={14} />{t("report.executive")}</button>
-          <p className="muted small">{t("report.score.lede")}</p>
+        <section className="report-sec" aria-labelledby="report-score-h">
+          <div className="rep-head">
+            <div>
+              <h3 id="report-score-h">{t("report.score.title")}</h3>
+              <p className="muted small">{t("report.score.lede")}</p>
+            </div>
+            <button type="button" className="btn btn-sm" onClick={() => void executive()} data-testid="report-executive"><Icon name="download" size={14} />{t("report.executive")}</button>
+          </div>
           {score.pilot && (
             <p className="evidence" data-testid="report-pilot"><Icon name="calendar" /> {t("report.pilot", {
               payers: score.pilot.payers.join("، "), from: fmt.date(score.pilot.starts_on), to: fmt.date(score.pilot.ends_on) })}
@@ -104,17 +109,22 @@ export function ReportPanel({ doctors, canEdit = false, canApprove = false }: { 
                 <span className="muted"> ({lang === "ar" ? score.staff.method_ar : score.staff.method_en})</span></li>
             )}
           </ul>
-        </>
+        </section>
       )}
-      <h3>{t("report.prev.title")}</h3>
-      <p className="muted small">{t("report.prev.lede")}</p>
+      <section className="report-sec" aria-labelledby="report-prev-h">
+      <div className="rep-head">
+        <div>
+          <h3 id="report-prev-h">{t("report.prev.title")}</h3>
+          <p className="muted small">{t("report.prev.lede")}</p>
+        </div>
       <div className="row-actions">
         <div className="segmented" role="group" aria-label={t("report.prev.title")}>
           {(["team", "department", ...(doctors ? ["doctor"] as const : [])] as const).map((b) => (
             <button key={b} type="button" className={by === b ? "on" : ""} aria-pressed={by === b} onClick={() => setBy(b)} data-testid={`report-by-${b}`}>{t(`report.by.${b}`)}</button>
           ))}
         </div>
-        <button type="button" className="btn" onClick={() => void book()} data-testid="report-xlsx"><Icon name="download" size={16} />{t("report.prev.xlsx")}</button>
+        <button type="button" className="btn btn-sm" onClick={() => void book()} data-testid="report-xlsx"><Icon name="download" size={14} />{t("report.prev.xlsx")}</button>
+      </div>
       </div>
       {groups === null ? <Spinner label={t("common.loading")} /> : (
         <div className="table-wrap">
@@ -129,7 +139,42 @@ export function ReportPanel({ doctors, canEdit = false, canApprove = false }: { 
           </table>
         </div>
       )}
-      <SettlementPanel canEdit={canEdit} canApprove={canApprove} />
+      </section>
+      <section className="report-sec"><SettlementPanel canEdit={canEdit} canApprove={canApprove} /></section>
+    </section>
+  );
+}
+
+/** Where the denied money stands today (moved here from the work list: figures are read here, lines are worked there). */
+function WorkFigures() {
+  const { token } = useAuth();
+  const t = useT();
+  const fmt = useFmt();
+  const [summary, setSummary] = useState<TriagePage["summary"] | null>(null);
+  useEffect(() => {
+    if (token) getTriage(token, { limit: 1 }).then((r) => setSummary(r.summary)).catch(() => setSummary(null));
+  }, [token]);
+  if (!summary || !summary.items) return null;
+  const money = summary.money;
+  return (
+    <section className="report-sec report-figures" aria-labelledby="report-fig-h">
+      <h3 id="report-fig-h" className="sr-only">{t("tri.menu.summary")}</h3>
+      <ul className="kpis" data-testid="tri-kpis">
+        <li className="kpi"><span className="kpi-label">{t("tri.menu.denied")}</span><span className="kpi-value"><Ltr>{fmt.amount(summary.at_stake)}</Ltr></span>
+          <span className="kpi-sub">{t("tri.menu.lines", { lines: fmt.num(summary.items), claims: fmt.num(summary.claims) })}</span></li>
+        <li className="kpi" title={t("tri.menu.recoverableHint")}><span className="kpi-label">{t("tri.menu.recoverable")}</span>
+          <span className="kpi-value"><Ltr>{fmt.amount(Math.max(0, summary.at_stake - summary.buckets.close.at_stake))}</Ltr></span>
+          <span className="kpi-sub">{t("tri.menu.recoverableHint")}</span></li>
+        <li className="kpi"><span className="kpi-label">{t("tri.menu.expected")}</span><span className="kpi-value"><Ltr>{fmt.amount(summary.expected ?? 0)}</Ltr></span></li>
+        {(["prepared", "submitted", "recovered", "written_off", "patient_collection", "lapsed"] as const)
+          .filter((k) => (money?.[k].lines ?? 0) > 0).map((k) => (
+            <li key={k} className="kpi" data-testid={`tri-money-${k}`}>
+              <span className="kpi-label">{t(`tri.menu.money.${k}` as MsgKey)}</span>
+              <span className="kpi-value"><Ltr>{fmt.amount(money![k].amount)}</Ltr></span>
+              <span className="kpi-sub">{t("tri.menu.n", { n: fmt.num(money![k].lines) })}</span>
+            </li>
+          ))}
+      </ul>
     </section>
   );
 }

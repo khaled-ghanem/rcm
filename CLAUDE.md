@@ -1123,3 +1123,22 @@ mapping was already there. Recent updates and invariants for Claude to keep in m
   "approval number X" (the NPHIES field names stay in the integration team's sheet). Physician drawer: the decision
   buttons in a sticky bar; the reviewer trial and a payer's condition closed by default.
 - Not done: "my work today" (a daily list with progress).
+
+## 36. Recovery redesigned as a whole (2026-11-04, after the owner's review; research in the session)
+
+- Layout (patterns: Zendesk/Front queue list, Polaris page actions, Carbon toolbars and side panels, SaaS settings with a
+  section list): `ServicePage compact` = one header row (title, tabs Denied lines · Packages · Report · Settings, the
+  page's actions through a portal into `#svc-actions`), full screen width (`.page.is-wide`, the top bar follows).
+  Work list: a collapsible queue list beside the table (sections open/close, shown/hidden, kept in localStorage
+  `rcm.triNav` / `rcm.triGroups`), one toolbar row (search, payer, "My payers" menu, small-lines menu), header actions
+  Download Excel + New file (+ the sample line in a demo); table one fact per column, the row opens the line (a
+  paper line opens on its paper), a quiet action at the end. No figures on the work list: they are on Report.
+- Side panels (`DrawerShell footer`): decisions in a fixed footer (package approve / reject / sent / prepare, the line's
+  package, the physician's verdict); facts in two columns.
+- Packages (`RecoverPanel`): status tabs with counts, one figures line, clickable rows. Report: a ruled figures row
+  (`WorkFigures`), each section with its own header (`.rep-head`; `.section-head` is the site's centred one).
+- Settings `/recovery/settings/{cards,style,bench}` (`RecoverySettings.tsx`): criteria cards, letter style (Arabic and
+  English side by side), test cases (demo only; moved off the work list). Old `/recovery/cards|style` redirect.
+- Type: the platform uses Noto Sans Arabic at 14px (compared on the real table with IBM Plex and Readex; Carbon's table
+  size), headings stay Readex Pro; `@fontsource/noto-sans-arabic@5.2.10`.
+- `web/public/dev-signin.html` is a local preview helper (a sandbox dev token): never commit it.

@@ -18,11 +18,14 @@ interface Props {
   scrollKey?: unknown;
   /** Twice as wide: the claims physician's split screen (the paper beside the checklist). */
   wide?: boolean;
+  /** The decisions (approve, send, ask...): a footer that stays in view while the body scrolls. */
+  footer?: ReactNode;
   children: ReactNode;
 }
 
-/** The side drawer every detail view uses: Esc closes it, Tab stays inside it, and focus goes back where it came from. */
-export function DrawerShell({ onClose, labelledBy, testId, head, nav, closeLabel, restoreTo, scrollKey, wide = false, children }: Props) {
+/** The side drawer every detail view uses: Esc closes it, Tab stays inside it, and focus goes back where it came from.
+ * Header (status, close), body (scrolls), footer (the decisions, always in view), as side panels are built. */
+export function DrawerShell({ onClose, labelledBy, testId, head, nav, closeLabel, restoreTo, scrollKey, wide = false, footer, children }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const closeRef = useRef(onClose);
@@ -81,6 +84,7 @@ export function DrawerShell({ onClose, labelledBy, testId, head, nav, closeLabel
           </div>
         </header>
         <div className="drawer-body">{children}</div>
+        {footer && <footer className="drawer-foot">{footer}</footer>}
       </div>
     </div>
   );

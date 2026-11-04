@@ -55,6 +55,7 @@ const PATHS = {
   calendar: "M4 7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7z M4 10h16 M8 3v4 M16 3v4 M8 14h2 M14 14h2 M8 17.5h2",
   video: "M3 7a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z M16 10.5l5-3v9l-5-3",
   plus: "M12 5v14 M5 12h14",
+  sidebar: "M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z M15 5v14",
   check: "M5 12.5l4.5 4.5L19 7.5",
 } as const;
 

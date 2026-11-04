@@ -83,16 +83,17 @@ describe("the physician's desk", () => {
     render(wrap(<TriagePanel canEdit canApprove={false} />));
     // a person who decides only the physician's desk opens on it, with no queue switch to choose from
     await waitFor(() => expect(screen.getByTestId("tri-tab-escalation")).toBeInTheDocument());
-    expect(screen.queryByTestId("tri-queues")).toBeNull();
+    expect(screen.queryByTestId("tri-queue-specialist")).toBeNull();
     const tabs = screen.getByTestId("tri-tabs");
-    expect(within(tabs).getAllByRole("tab").map((x) => x.textContent)).toEqual(["Ready to appeal0", "Needs the treating doctor1", "Escalation1"]);
+    expect(within(tabs).getAllByRole("button").map((x) => x.textContent)).toEqual(["Ready to appeal0", "Needs the treating doctor1", "Escalation1"]);
     expect(screen.getAllByTestId("tri-row")[0]).toHaveTextContent("No answer from the doctor for 50 h");
     await userEvent.click(within(tabs).getByTestId("tri-tab-escalation"));
     await waitFor(() => expect(urls.some((u) => u.includes("view=escalation"))).toBe(true));
     expect(await screen.findByTestId("tri-escalation")).toHaveTextContent("1 clinical lines need attention now; 1 doctors have not answered for 48 hours.");
     expect(screen.getByTestId("tri-director")).toHaveTextContent("The medical director's report");
     expect(screen.getAllByTestId("tri-row")[0]).toHaveTextContent("30 h left");
-    expect(screen.getByTestId("tri-mine-dept")).toHaveTextContent("Choose the departments you review");
+    await userEvent.click(screen.getByTestId("tri-mine-dept-open"));
+    expect(await screen.findByTestId("tri-mine-dept")).toHaveTextContent("Choose the departments you review");
   });
 
   it("shows the paper beside the checklist, the trial verdict, and asks the treating doctor for a link and a PIN", async () => {
