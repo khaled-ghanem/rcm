@@ -24,7 +24,7 @@ MN-1-1 ليس نهاية المطالبة.
 ## أول تعليق (اكتبه أنت فور النشر)
 
 ```
-إن أردت أن تعرف كم من رفضكم MN-1-1 وما الورقة لكل بند، أشعة الرفض مجانًا: https://teriaq-demo.tailf9229b.ts.net/book?utm_source=linkedin-p02
+إن أردت أن تعرف كم من رفضكم MN-1-1 وما الورقة لكل بند، أشعة الرفض مجانًا: https://teriaqhealth.com/book?utm_source=linkedin-p02
 ```
 
 ## English version (اختياري، لجمهور إنجليزي)

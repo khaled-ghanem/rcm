@@ -22,7 +22,7 @@
 ## أول تعليق (اكتبه أنت فور النشر)
 
 ```
-تجربة على شهر من ردود أحد عملائك: https://teriaq-demo.tailf9229b.ts.net/book?utm_source=linkedin-p09
+تجربة على شهر من ردود أحد عملائك: https://teriaqhealth.com/book?utm_source=linkedin-p09
 ```
 
 ## English version (اختياري، لجمهور إنجليزي)

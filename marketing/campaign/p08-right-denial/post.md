@@ -24,7 +24,7 @@
 ## أول تعليق (اكتبه أنت فور النشر)
 
 ```
-أشعة الرفض تبيّن مصدر كل رفض في كشفكم: https://teriaq-demo.tailf9229b.ts.net/book?utm_source=linkedin-p08
+أشعة الرفض تبيّن مصدر كل رفض في كشفكم: https://teriaqhealth.com/book?utm_source=linkedin-p08
 ```
 
 ## English version (اختياري، لجمهور إنجليزي)

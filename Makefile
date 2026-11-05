@@ -164,9 +164,9 @@ DEMO_INSTANCE ?= i-0a02a76ff52bf67fb
 DEMO_TUNNEL_PORT ?= 9091
 DEMO = INSTANCE=$(DEMO_INSTANCE) HOST_ALIAS=teriaq-demo TUNNEL_PORT=$(DEMO_TUNNEL_PORT) \
        COMPOSE_DIR=teriaq-demo/app/docker/demo ENV_PATH=teriaq-demo/.env TS_NAME=teriaq-demo NAME=demo
-# the public links (Tailscale Funnel now; with a domain, change these two and deploy again)
-SITE_LINK ?= https://teriaq-demo.tailf9229b.ts.net
-APP_LINK ?= https://teriaq.tailf9229b.ts.net/app
+# the public links; override these when building for another environment
+SITE_LINK ?= https://teriaqhealth.com
+APP_LINK ?= https://app.teriaqhealth.com/app
 SERVER_IP = $$($(AWS_EC2) describe-instances --instance-ids $(INSTANCE) --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
 SSH = ssh -i $(SSH_KEY) -o HostKeyAlias=$(HOST_ALIAS) -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10
 NEED_IP = ip=$(SERVER_IP); [ "$$ip" != "None" ] || { echo "the $(NAME) server is stopped: make $(NAME)-start"; exit 1; }

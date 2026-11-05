@@ -27,7 +27,7 @@
 ## أول تعليق (اكتبه أنت فور النشر)
 
 ```
-احجز أشعة الرفض: https://teriaq-demo.tailf9229b.ts.net/book?utm_source=linkedin-p10
+احجز أشعة الرفض: https://teriaqhealth.com/book?utm_source=linkedin-p10
 ```
 
 ## English version (اختياري، لجمهور إنجليزي)

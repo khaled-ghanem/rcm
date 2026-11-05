@@ -29,7 +29,7 @@
 ## أول تعليق (اكتبه أنت فور النشر)
 
 ```
-أشعة الرفض المجانية: https://teriaq-demo.tailf9229b.ts.net/book?utm_source=linkedin-p01
+أشعة الرفض المجانية: https://teriaqhealth.com/book?utm_source=linkedin-p01
 ```
 
 ## English version (اختياري، لجمهور إنجليزي)

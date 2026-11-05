@@ -13,7 +13,7 @@
 |---|---|
 | Name | `Teriaq \| ترياق` |
 | linkedin.com/company/ | `teriaq` (لو محجوز: `teriaq-ai`) |
-| Website | `https://teriaq-demo.tailf9229b.ts.net/?utm_source=linkedin-page` (غيّره لما الدومين يتشترى) |
+| Website | `https://teriaqhealth.com/?utm_source=linkedin-page` |
 | Industry | Software Development |
 | Organization size | العدد الحقيقي: 0-1 لو لوحدك، 2-10 لو فيه شريك أو فريق |
 | Organization type | حسب الورق: Privately held لشركة (أو لو هتسجل شركة قبل أول عقد)، Sole proprietorship لمؤسسة فردية |
@@ -25,7 +25,7 @@
 - **Cover:** `cover-ar.png` (المنشورات بالعربي)، أو `cover-en.png` لو جمهورك الأوسع بالإنجليزي.
 - **اللغة العربية:** Manage languages ← Arabic: الاسم `ترياق`، والـ tagline (108 حروف):
   ذكاء اصطناعي لدورة الإيرادات الصحية في السعودية: يكشف مخاطر الرفض قبل الرفع على NPHIES، ويسترد المرفوض بعده.
-- **الزر:** Visit website ← `https://teriaq-demo.tailf9229b.ts.net/book?utm_source=linkedin-page`
+- **الزر:** Visit website ← `https://teriaqhealth.com/book?utm_source=linkedin-page`
 - **Specialties:** Healthcare AI, Revenue cycle management, NPHIES, Denial management, Claims recovery, Prior
   authorization, Claim scrubbing, Clinical documentation, Medical coding, ICD-10-AM, SBS, Denial analytics
 - **Location:** مدينة في السعودية فقط لو فيه عنوان فعلي؛ غير كده سيبها فاضية.

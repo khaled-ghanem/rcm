@@ -13,7 +13,7 @@
 - **ما فيش رابط ولا مرفق في أول رسالة.** الرابط بس لما يرد أو يطلب.
 - **متابعتين بالكتير**: بعد 5 أيام، وبعد 7 أيام كمان. بعدها توقف.
 - **الرابط في الرسائل** يحمل `utm_source=linkedin-dm` عشان نفرقه عن المنشورات:
-  `https://teriaq-demo.tailf9229b.ts.net/book?utm_source=linkedin-dm` (غيّره لما يبقى عندنا دومين).
+  `https://teriaqhealth.com/book?utm_source=linkedin-dm`.
 - **سجّل كل محادثة** في جدول التتبّع: الاسم، المنشأة، الشريحة، المصدر `dm`، المرحلة، التاريخ.
 
 ## مين تدوّر عليهم
@@ -142,7 +142,7 @@
 >
 > أشعة الرفض مجانية: ترسل شهرًا واحدًا من ردود شركات التأمين (Excel أو CSV، دون أسماء المرضى أو أرقامهم)، ونعيد لك خلال 48 ساعة: كم رُفض ولماذا، ومن أين بدأ كل رفض، والرموز الأكثر تكرارًا عند كل شركة تأمين مع الطريق المعتاد للرد على كل رمز.
 >
-> نبدأ بجلسة 30 دقيقة نتفق فيها على الملف: https://teriaq-demo.tailf9229b.ts.net/book?utm_source=linkedin-dm
+> نبدأ بجلسة 30 دقيقة نتفق فيها على الملف: https://teriaqhealth.com/book?utm_source=linkedin-dm
 
 > Thanks for your interest, [Name]. The Denial X-ray is free: you send one month of payer responses (Excel or CSV, without patient names or numbers), and within 48 hours you get back how much was denied and why, where each denial started, and each payer's most frequent codes with the usual way back for each. We start with a 30-minute session to agree on the file: [link]
 

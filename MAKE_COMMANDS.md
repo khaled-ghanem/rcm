@@ -75,10 +75,8 @@ Every command exists for both: write `server-` for the dev server or `demo-` for
 * Keep the demo server on: it is the public face. The landing page, its booking (its own small `booking` container)
   and the demo all live there, so stopping the dev server never takes them down. Set the booking up once with
   docs/booking.md.
-* The public links (Tailscale Funnel) work only while their server runs: the landing page + demo at
-  https://teriaq-demo.tailf9229b.ts.net (after `make demo-public` once), the subscribers' platform at
-  https://teriaq.tailf9229b.ts.net/app/. Both are set in the Makefile (`SITE_LINK`, `APP_LINK`): with a domain, change
-  them and deploy again.
+* Public links: the landing page + demo at https://teriaqhealth.com, the subscribers' platform at
+  https://app.teriaqhealth.com/app. Both are set in the Makefile (`SITE_LINK`, `APP_LINK`).
 * SSH is allowed only from your current internet address (security group `teriaq-dev-ssh`). If `server-*` says SSH
   does not answer after your address changed, update that rule.
 * Model keys never go in chat, git or the command line: the `*-llm-key` commands ask for them hidden and write them into

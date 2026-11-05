@@ -9,7 +9,7 @@ regulatory deadline is 15 days (art. 90-13, unless the contract says otherwise),
 
 from __future__ import annotations
 
-SITE = "https://teriaq-demo.tailf9229b.ts.net"  # the site today; change to the domain once it exists, then render again
+SITE = "https://teriaqhealth.com"
 
 
 def link(n: int) -> str:

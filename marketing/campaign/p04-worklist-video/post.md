@@ -26,7 +26,7 @@
 ## أول تعليق (اكتبه أنت فور النشر)
 
 ```
-أشعة الرفض على كشفكم أنتم، مجانًا: https://teriaq-demo.tailf9229b.ts.net/book?utm_source=linkedin-p04
+أشعة الرفض على كشفكم أنتم، مجانًا: https://teriaqhealth.com/book?utm_source=linkedin-p04
 ```
 
 ## الفيديو

@@ -23,7 +23,7 @@
 ## أول تعليق (اكتبه أنت فور النشر)
 
 ```
-أشعة الرفض لعيادتك: https://teriaq-demo.tailf9229b.ts.net/book?utm_source=linkedin-p06
+أشعة الرفض لعيادتك: https://teriaqhealth.com/book?utm_source=linkedin-p06
 ```
 
 ## English version (اختياري، لجمهور إنجليزي)

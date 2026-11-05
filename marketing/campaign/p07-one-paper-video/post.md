@@ -25,7 +25,7 @@
 ## أول تعليق (اكتبه أنت فور النشر)
 
 ```
-جرّبه على رفضكم أنتم: https://teriaq-demo.tailf9229b.ts.net/book?utm_source=linkedin-p07
+جرّبه على رفضكم أنتم: https://teriaqhealth.com/book?utm_source=linkedin-p07
 ```
 
 ## الفيديو
