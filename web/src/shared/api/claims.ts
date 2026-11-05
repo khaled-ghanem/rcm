@@ -40,6 +40,7 @@ export interface Decision {
   remark: string | null;
   info_request: string | null;
   decided_on: string;
+  received_on?: string | null;
 }
 
 export interface ClaimItem {
@@ -148,6 +149,7 @@ export interface AgentTask {
 }
 
 export interface PackageRow {
+  version?: number;
   id: number;
   claim_ref: string;
   round: number;
@@ -160,6 +162,9 @@ export interface PackageRow {
   deadline: string | null;
   sending: boolean;
   created_at: string;
+  created_by?: string;
+  desk?: Queue;
+  reviewed_at?: string | null;
   reviewed_by: string | null;
   sent_on: string | null;
   actions: PackageAction[];
@@ -198,7 +203,13 @@ export interface PackageDetail extends PackageRow {
 }
 
 /** What the package drawer needs of a row: a claim of the queue or of the triage. */
+export interface DeadlineInfo {
+  date: string; start: string; start_event: "received" | "decision_proxy"; days: number;
+  source: string; reference: string; estimated: boolean; synthetic: boolean; overdue: boolean; age_days: number;
+}
 export interface DrawerRow {
+  deadline_info?: DeadlineInfo;
+
   claim_ref: string;
   payer: string;
   payer_ar?: string | null;
@@ -317,6 +328,21 @@ export interface QueuePage {
   at_stake: number;
   payers: string[];
 }
+export const FOLLOWUP_STAGES = ["to_approve", "to_send", "waiting", "answered", "closed"] as const;
+export type FollowupStage = typeof FOLLOWUP_STAGES[number];
+export interface FollowupRow extends DrawerRow {
+  package: PackageRow;
+  stage: FollowupStage; pending_items: number[]; answered_items: number[]; remaining_denied: number;
+  next_action: "review" | "record_sending" | "follow_up" | "view_record" | "next_round" | "reconcile" | "revise";
+  overdue: boolean; timeline: { event: "prepared" | "reviewed" | "sent" | "answered"; at: string }[];
+}
+export interface FollowupPage {
+  four_eyes?: boolean;
+  claims: FollowupRow[]; total: number; at_stake: number; payers: string[];
+  stages: Record<FollowupStage, number>; overdue: number;
+}
+export const getFollowup = (token: string, p: { stage?: FollowupStage; payer?: string; limit?: number; offset?: number } = {}) =>
+  json<FollowupPage>(withBranch(`/v1/recovery/followup${qs(p)}`), ...auth(token));
 export const getQueue = (token: string, p: { payer?: string; status?: string; limit?: number; offset?: number } = {}) =>
   json<QueuePage>(withBranch(`/v1/recovery/queue${qs(p)}`), ...auth(token));
 export const getAgentSummary = (token: string) => json<AgentSummary>(withBranch("/v1/recovery/summary"), ...auth(token));
@@ -327,11 +353,11 @@ export const preparePackage = (token: string, claimRef: string) =>
 export const getPackage = (token: string, id: number) => json<PackageDetail>(`/v1/recovery/packages/${id}`, ...auth(token));
 export const reviewPackage = (
   token: string, id: number, action: "approve" | "reject" | "sent",
-  body: { note?: string; letter_en?: string; letter_ar?: string; sent_on?: string } = {},
+  body: { version?: number; note?: string; letter_en?: string; letter_ar?: string; sent_on?: string } = {},
 ) => json<PackageRow>(`/v1/recovery/packages/${id}/${action}`, ...auth(token, post(body)));
-export const recordAnswer = (token: string, claimRef: string, decidedOn: string, items: AnswerItem[]) =>
+export const recordAnswer = (token: string, claimRef: string, decidedOn: string, items: AnswerItem[], receivedOn?: string) =>
   json<{ claim_ref: string; round: number; items: number }>(
-    `/v1/recovery/claims/${ref(claimRef)}/responses`, ...auth(token, post({ decided_on: decidedOn, items })),
+    `/v1/recovery/claims/${ref(claimRef)}/responses`, ...auth(token, post({ decided_on: decidedOn, received_on: receivedOn || null, items })),
   );
 
 // ---- the two-stage intake (docs/recovery_two_stage.md) ------------------------------------------------------------------
@@ -467,6 +493,11 @@ export interface TriageLine {
   confidence: number;
   owner: Owner;
   deadline: string | null;
+  deadline_info?: DeadlineInfo;
+  in_followup?: boolean;
+  ready_reason_en?: string;
+  ready_reason_ar?: string;
+  claim_overview?: { item_seq: number; service_name: string; bucket: Bucket; in_followup: boolean; state: unknown; queue: Queue }[];
   /** a package was sent and the payer has not answered yet */
   waiting: boolean;
   payer_due: string | null;
@@ -510,6 +541,8 @@ export interface TriageLine {
 export interface ViewCell { items: number; at_stake: number; expected: number }
 
 export interface TriageSummary {
+  followup_items?: number;
+  papers?: Record<Queue, { items: number; claims: number }>;
   buckets: Record<Bucket, { items: number; claims: number; at_stake: number }>;
   items: number;
   claims: number;
@@ -556,7 +589,7 @@ export type TriageQuery = {
   queue?: Queue; view?: View; small?: boolean; mine?: boolean; sort?: Sort; order?: "asc" | "desc";
 };
 export interface LineFilters { queue?: Queue; view?: View; payer?: string; q?: string; small?: boolean; mine?: boolean }
-type LinesBody = { lines?: { claim_ref: string; item_seq: number }[]; filters?: LineFilters };
+type LinesBody = { reason?: string; lines?: { claim_ref: string; item_seq: number }[]; filters?: LineFilters };
 
 /** The manager's decisions: the write-off basket, patient accounts, or undo (only lines in that view act). */
 export const decideLines = (token: string, action: "writeoff" | "patient" | "reopen" | "valid", body: LinesBody) =>

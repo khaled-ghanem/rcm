@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
-  batchLines, decideLines, downloadSheet, downloadTriage, getBench, getBenefits, getNeeds, getTriage, putMyPayers,
-  type BenchCase, type DrawerRow, type LineFilters, type PaperReading, type Queue, type Sort, type TriageLine,
+  decideLines, downloadSheet, downloadTriage, getBenefits, getNeeds, getTriage,
+  type DrawerRow, type LineFilters, type PaperReading, type Queue, type Sort, type TriageLine,
   type TriagePage, type View,
 } from "../../../shared/api/claims";
 import { errorMessage, saveBlob } from "../../../shared/api/client";
@@ -47,7 +47,7 @@ const sameLine = (a: TriageLine, b: TriageLine) => a.claim_ref === b.claim_ref &
 /** The claim's package as the package drawer needs it, from one of its lines. */
 const packageRow = (l: TriageLine): DrawerRow => ({
   claim_ref: l.claim_ref, payer: l.payer, payer_ar: l.payer_ar, denied_items: l.claim_lines, at_stake: l.claim_at_stake,
-  deadline: l.deadline, payer_due: l.payer_due, package: l.package ? { id: l.package.id } : null,
+  deadline: l.deadline, deadline_info: l.deadline_info, payer_due: l.payer_due, package: l.package ? { id: l.package.id } : null,
 });
 
 /**
@@ -75,10 +75,8 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<{ line: TriageLine; paper: boolean } | null>(null);
   const [pkg, setPkg] = useState<DrawerRow | null>(null);
-  const [pkgQueue, setPkgQueue] = useState<Queue>("specialist");
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [cases, setCases] = useState<BenchCase[]>([]); // the demo's test cases, for their sample papers
   const [pane, setPane] = useState<"lines" | "requests" | "drop" | "file">("lines");  // what the main area shows
   const [requests, setRequests] = useState(0);  // what other departments can unlock, and the payers' tables to ask for
   const [cursor, setCursor] = useState(0);  // the row the keyboard is on
@@ -122,10 +120,6 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
     Promise.all([getNeeds(token), getBenefits(token)])
       .then(([n, b]) => setRequests(n.packets.length + b.needed.length)).catch(() => setRequests(0));
   }, [token, data?.summary]);
-
-  useEffect(() => {  // a demonstration organization: the test cases' sample papers, offered in the line drawer
-    if (token && data?.synthetic) getBench(token).then((b) => setCases(b.written ? b.cases : [])).catch(() => setCases([]));
-  }, [token, data?.synthetic]);
 
   useEffect(() => {  // a person who decides only the physician's desk opens on it (C8); once, then their choice stands
     if (roleQueue.current || !data?.desks) return;
@@ -194,18 +188,6 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
     }
   }
 
-  async function saveMine(list: string[]) {
-    if (!token) return;
-    try {
-      const r = await putMyPayers(token, list.length ? list : null);
-      setData((d) => (d ? { ...d, my_payers: r.payers } : d));
-      setMine(Boolean(r.payers));
-      setPage(1);
-    } catch (e) {
-      setError(e);
-    }
-  }
-
   async function saveDepartments(list: string[]) {
     if (!token) return;
     try {
@@ -228,17 +210,6 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
       setError(e);
     } finally {
       setBusy(null);
-    }
-  }
-
-  /** The demo: open a line that needs a paper at once, to try stage 2 with the sample papers. */
-  async function trySample() {
-    if (!token) return;
-    try {
-      const r = await getTriage(token, { queue: "physician", view: "document", limit: 1 });
-      if (r.lines[0]) setOpen({ line: r.lines[0], paper: true });
-    } catch (e) {
-      setError(e);
     }
   }
 
@@ -284,7 +255,6 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
   );
   const loaded = { lines: fmt.num(summary?.items ?? 0), claims: fmt.num(summary?.claims ?? 0) };
   const here = cell(queue, view);
-  const small = data?.settings?.small_sar ?? 150;
   const basis = (l: TriageLine) => t(`tri.basis.${l.basis}` as MsgKey);
 
   const intake = data?.synthetic ? (
@@ -317,14 +287,12 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
       </Disclosure>
     </>
   );
-  const desks: Queue[] = (["specialist", "physician"] as Queue[]).filter((qu) => (data?.desks ?? ["specialist", "physician"]).includes(qu));
+  const desks: Queue[] = ["specialist", "physician"];
   const choose = (qu: Queue, v: View) => { setPane("lines"); setQueue(qu); pickView(v); };
   const myPayers = queue === "physician" ? (
     <MyPayers payers={data?.departments ?? []} mine={data?.my_departments ?? null} on={mine} kind="departments"
       onToggle={(v) => { setMine(v); setPage(1); }} onSave={(l) => void saveDepartments(l)} />
-  ) : (
-    <MyPayers payers={data?.payers ?? []} mine={data?.my_payers ?? null} on={mine} onToggle={(v) => { setMine(v); setPage(1); }} onSave={(l) => void saveMine(l)} />
-  );
+  ) : null;
   const paneHead = (title: string) => (
     <div className="tri-pane-head">
       <button type="button" className="link-btn" onClick={() => setPane("lines")} data-testid="tri-pane-back">
@@ -401,8 +369,6 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
           {(() => {
             const actions = (
               <div className="tri-page-actions" data-testid="tri-ribbon">
-                {data.synthetic && <button type="button" className="btn btn-sm btn-quiet" onClick={() => void trySample()} data-testid="tri-try-sample">
-                  <Icon name="play" size={15} />{t("intake.rec.trySample")}</button>}
                 <button type="button" className="btn btn-sm" disabled={busy != null || data.total === 0} onClick={() => void exportBook()}
                   title={t("tri.menu.exportHint")} data-testid="tri-export"><Icon name="download" size={15} />{t("tri.export")}</button>
                 <button type="button" className="btn btn-sm btn-primary" onClick={() => setPane("file")} data-testid="tri-file"><Icon name="upload" size={15} />{t("tri.newFile")}</button>
@@ -435,16 +401,9 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
                       </select>
                     </label>
                     {myPayers}
-                    {view === "ready" && queue === "specialist" && canEdit && here.items > 0 && (
-                      <Menu label={t("tri.batch.smallPill", { limit: fmt.num(small) })} testId="tri-batch">
-                        <button type="button" className="menu-item" disabled={busy != null} data-testid="tri-batch-prepare"
-                          onClick={() => token && void run("prepare", () => batchLines(token, "prepare", { filters: { ...filters, small: true } }))}>{t("tri.batch.prepare")}</button>
-                        {decides(queue) && <button type="button" className="menu-item" disabled={busy != null} data-testid="tri-batch-approve"
-                          onClick={() => token && void run("approve", () => batchLines(token, "approve", { filters: { ...filters, small: true } }))}>{t("tri.batch.approve")}</button>}
-                      </Menu>
-                    )}
                   </div>
                 </div>
+                {summary.papers && <div className="papers-summary" aria-label={t("papers.title")}><span>{t("papers.title")}</span>{(["specialist", "physician"] as const).map((qu) => <button key={qu} type="button" className="link-btn" onClick={() => choose(qu, "document")}>{t(qu === "physician" ? "papers.clinical" : "papers.admin", { n: summary.papers?.[qu].items ?? 0, claims: summary.papers?.[qu].claims ?? 0 })}</button>)}<Link to="/recovery/queue">{t("svc.recovery.view.queue")}</Link></div>}
                 <p className="muted small tri-hint">{t((queue === "physician" && (view === "ready" || view === "document") ? `tri.viewHint.physician.${view}` : `tri.viewHint.${view}`) as MsgKey)}</p>
 
                 {view === "escalation" && (
@@ -484,9 +443,9 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
                   {data.lines.map((l, i) => (
                     <tr key={`${l.claim_ref}|${l.item_seq}`} data-line={`${l.claim_ref}|${l.item_seq}`} data-testid="tri-row"
                       className={[open && sameLine(open.line, l) ? "is-current" : "", i === cursor ? "is-cursor" : ""].join(" ").trim() || undefined}
-                      onClick={(e) => { if (!(e.target as HTMLElement).closest("button, a, input, select")) { setCursor(i); setOpen({ line: l, paper: l.bucket === "document" }); } }}>
+                      onClick={(e) => { if (!(e.target as HTMLElement).closest("button, a, input, select, details")) { setCursor(i); if (l.bucket === "ready" && l.queue === "specialist") setPkg(packageRow(l)); else setOpen({ line: l, paper: l.bucket === "document" }); } }}>
                       <td data-label={t("tri.col.line")}>
-                        <button type="button" className="link-btn" onClick={() => { setCursor(i); setOpen({ line: l, paper: false }); }}><Ltr>{l.claim_ref} · {l.item_seq}</Ltr></button>
+                        <button type="button" className="link-btn" onClick={() => { setCursor(i); if (l.bucket === "ready" && l.queue === "specialist") setPkg(packageRow(l)); else setOpen({ line: l, paper: false }); }}><Ltr>{l.claim_ref} · {l.item_seq}</Ltr></button>
                         {l.partly_paid && <span className="badge small" title={t("tri.partlyPaidHint")}>{t("tri.partlyPaid")}</span>}
                         <span className="tri-service" dir="auto" title={l.service_name || l.service_code}>{l.service_name || l.service_code}</span>
                       </td>
@@ -508,7 +467,7 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
                       <td data-label={t("tri.col.next")}><span className={`tri-next tri-${l.bucket}${l.query?.overdue ? " is-overdue" : ""}`} dir="auto">{nextStep(l)}</span></td>
                       <td className="tri-act-col">
                         <RowAction line={l} canEdit={canEdit} canApprove={decides(l.queue)} busy={busy != null}
-                          onOpen={(paper) => { setCursor(i); setOpen({ line: l, paper }); }} onPackage={() => { setPkgQueue(l.queue); setPkg(packageRow(l)); }}
+                          onOpen={(paper) => { setCursor(i); if (l.bucket === "ready" && l.queue === "specialist") setPkg(packageRow(l)); else setOpen({ line: l, paper }); }} onPackage={() => { setPkg(packageRow(l)); }}
                           onReopen={() => token && void run("reopen", () => decideLines(token, "reopen", { lines: [{ claim_ref: l.claim_ref, item_seq: l.item_seq }] }))} />
                       </td>
                     </tr>
@@ -568,10 +527,11 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
         <TriageDrawer line={open.line} focusPaper={open.paper} canEdit={canEdit} onRead={onRead} onClose={() => setOpen(null)}
           output={data?.settings?.output ?? "portal"}
           onChanged={load} decides={decides(open.line.queue)}
-          sample={cases.find((c) => c.claim_ref === open.line.claim_ref && c.item_seq === open.line.item_seq)}
-          onOpenPackage={(l) => { setPkgQueue(l.queue); setPkg(packageRow(l)); }} />
+          onOpenPackage={(l) => { setPkg(packageRow(l)); }} />
       )}
-      {pkg && <PackageDrawer row={pkg} canEdit={canEdit} canApprove={decides(pkgQueue)} onChanged={load} onClose={() => setPkg(null)} />}
+      {pkg && <PackageDrawer row={pkg} canEdit={canEdit} canApprove={Boolean(data?.desks?.length ?? canApprove)} fourEyes={data?.settings.four_eyes} autoPrepare
+        onApproved={() => { setPkg(null); setOpen(null); setNotice(t("reply.handoff")); load(); }}
+        onChanged={load} onClose={() => { setPkg(null); setOpen(null); }} />}
     </section>
   );
 }

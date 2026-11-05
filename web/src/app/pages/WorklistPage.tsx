@@ -5,13 +5,15 @@ import {
   DISMISS_REASONS, ISSUE_KINDS, getWorklist, markIssue,
   type DismissReason, type Issue, type IssueKind, type WorkRequest, type WorklistPage as Page,
 } from "../../shared/api/worklist";
-import { canMapNames, useAuth } from "../auth";
+import { useAuth } from "../auth";
 import { ErrorBanner, Ltr, Spinner } from "../../shared/components/Common";
 import { Icon } from "../../shared/components/Icon";
 import { TrafficLight } from "../components/TrafficLight";
 import { RiskDot, RiskPill, SourcePill } from "../components/worklist/RiskPill";
 import { enumLabel, useLang, useT } from "../../shared/i18n";
 import { useFmt } from "../../shared/i18n/format";
+
+import { canChange } from "../../shared/roles";
 
 const PAGE_SIZE = 25;
 
@@ -118,7 +120,7 @@ function RequestDetail({ request, canMark, onMark, onNext }: {
   const t = useT();
   const fmt = useFmt();
   return (
-    <article className="card request-detail" aria-labelledby="req-h">
+    <article className="card request-detail" aria-labelledby="req-h" tabIndex={-1}>
       <header className="request-head">
         <div>
           <h2 id="req-h">{t("worklist.request")} <Ltr>{request.request_id}</Ltr></h2>
@@ -133,6 +135,7 @@ function RequestDetail({ request, canMark, onMark, onNext }: {
           {request.max_p_cut != null && <span className="muted small">{t("worklist.chance", { p: fmt.pct(request.max_p_cut) })}</span>}
         </div>
       </header>
+      <p className="pa-scope">{t("pa.desk.resultNote")}</p>
       <h3 className="section-label">{t("worklist.beforeSending")}</h3>
       <ul className="issue-list">
         {request.issues.map((issue) => <IssueCard key={issue.key} issue={issue} canMark={canMark} onMark={onMark} />)}
@@ -183,7 +186,7 @@ function Worklist({ batchId }: { batchId: string }) {
   const [pageNo, setPageNo] = useState(1);
   const kind = (ISSUE_KINDS as readonly string[]).includes(params.get("kind") ?? "") ? (params.get("kind") as IssueKind) : null;
   const selectedId = params.get("request");
-  const canMark = canMapNames(me?.role);
+  const canMark = canChange(me, "prior_auth");
 
   useEffect(() => {
     if (token) getBatch(token, batchId).then(setBatch).catch(setError);
@@ -206,7 +209,14 @@ function Worklist({ batchId }: { batchId: string }) {
 
   const requests = page?.requests ?? [];
   const selected = useMemo(() => requests.find((r) => r.request_id === selectedId) ?? requests[0] ?? null, [requests, selectedId]);
-  const select = (id: string) => setParams((p) => { const n = new URLSearchParams(p); n.set("request", id); return n; });
+  const select = (id: string) => {
+    setParams((p) => { const n = new URLSearchParams(p); n.set("request", id); return n; });
+    if (window.innerWidth <= 1000) window.requestAnimationFrame(() => {
+      const detail = document.querySelector<HTMLElement>(".request-detail");
+      detail?.focus({ preventScroll: true });
+      detail?.scrollIntoView({ block: "start" });
+    });
+  };
   const setKind = (k: IssueKind | null) => {
     setPageNo(1);
     setParams((p) => { const n = new URLSearchParams(p); if (k) n.set("kind", k); else n.delete("kind"); n.delete("request"); return n; });

@@ -40,6 +40,8 @@ def _sqlite_pragmas(dbapi_connection, _record) -> None:
 # Columns added after the first release: (table, column, definition). `create_all` never alters an existing table, so a
 # database made by an older version gets them here. Idempotent; the alembic revisions do the same for managed databases.
 ADDED_COLUMNS = (
+    ("claim_decisions", "received_on", "DATE"),
+    ("recovery_packages", "version", "INTEGER NOT NULL DEFAULT 1"),
     ("batches", "lang", "VARCHAR(2) NOT NULL DEFAULT 'en'"),
     ("batches", "kind", "VARCHAR(16) NOT NULL DEFAULT 'audit'"),
     ("claim_items", "sbs_code", "VARCHAR(16)"),

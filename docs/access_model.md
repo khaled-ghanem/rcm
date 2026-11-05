@@ -51,7 +51,7 @@ group, other (`tenants.kind`). It has branches (sites). The word "hospital" is k
 
 | Service | Roles (low to high) | The top role may also |
 |---|---|---|
-| Denial Recovery | viewer, preparer, approver | approve, reject and mark packages sent |
+| Denial Recovery | viewer, preparer, physician, approver | approve and reject replies within the appropriate desk |
 | Claim Check | viewer, user | |
 | Prior authorization | viewer, user | |
 | Documentation & coding | viewer, coder, clinician | approve the codes (a clinician ticks ICD-10-AM) |
@@ -64,8 +64,8 @@ has every top role of their services, a viewer views). Templates fill the map: c
 
 ## Four eyes (optional)
 
-An organization may require that the person who prepared a recovery package is not the one who approves or sends it
-(`config_json.recovery.four_eyes`, the admin's choice; off by default for one-person clinics). Enforced on the server.
+An organization may require that the person who prepared a recovery package is not the one who approves it
+(`config_json.recovery.four_eyes`, the admin's choice; off by default for one-person clinics). Enforced on the server. After approval, recovery preparers may record sending. Recording sending preserves the reviewer and approval time.
 
 ## Built (2026-10-27)
 

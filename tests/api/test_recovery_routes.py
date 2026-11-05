@@ -156,7 +156,9 @@ def test_two_stage_in_the_sandbox_reads_without_keeping(client, token, sandbox):
 def test_the_demo_test_bench_runs_and_serves_its_papers(client, token, sandbox):
     from rcm.recovery_agent.evaluation import bench
 
-    viewer = token("viewer", tenant="sandbox")
+    assert client.get("/v1/recovery/bench", headers=token("viewer", "sandbox")).status_code == 403
+    client.app.state.settings.platform_tenant = "sandbox"
+    viewer = token("admin", tenant="sandbox")
     listed = client.get("/v1/recovery/bench", headers=viewer).json()
     assert listed["written"] is False and listed["summary"] is None and len(listed["cases"]) == len(bench.CASES)
     bench.write_bench(client.app.state.sessions, "sandbox")
@@ -168,7 +170,7 @@ def test_the_demo_test_bench_runs_and_serves_its_papers(client, token, sandbox):
     assert "mn-scan-clinic-enough.pdf" in paper.headers["content-disposition"]
     assert client.get("/v1/recovery/bench/papers/nope", headers=viewer).status_code == 404
     real = client.get("/v1/recovery/bench", headers=token("viewer", "h1"))
-    assert real.status_code == 409 and real.json()["error"]["code"] == "not_synthetic"
+    assert real.status_code == 403
 
 
 def test_another_organization_reaches_none_of_the_packages_claims_or_lines(client, token, sandbox):
@@ -344,8 +346,8 @@ def test_payer_answers_come_back_in_a_sheet_and_only_they_make_money_recovered(c
     money = client.get("/v1/recovery/triage", headers=viewer).json()["summary"]["money"]
     assert money["submitted"] == {"lines": 2, "amount": 380.0} and money["recovered"]["lines"] == 0
 
-    sheet = (f"Claim No,Line No,Status,Paid Amount\n{sent[0]},1,Approved,300\n{sent[1]},1,Rejected,0\n"
-             f"{n['no-reason']},1,Approved,220\n").encode()  # nothing was sent for the last one: skipped
+    sheet = (f"Claim No,Line No,Status,Paid Amount,Decided On\n{sent[0]},1,Approved,300,2026-11-05\n{sent[1]},1,Rejected,0,2026-11-05\n"
+             f"{n['no-reason']},1,Approved,220,2026-11-05\n").encode()  # nothing was sent for the last one: skipped
     r = client.post("/v1/claims/upload", params={"kind": "responses"}, headers=operator,
                     files={"file": ("statement.csv", sheet, "text/csv")})
     assert r.status_code == 201, r.text

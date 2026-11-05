@@ -190,7 +190,7 @@ def register_claims_routes(app: FastAPI) -> None:
             """The sheet in our layout, and what the mapper did (None when it was already ours)."""
             plain = ingest.read_table(content, file.filename or "")
             required = {"claims": ingest.CLAIM_REQUIRED, "approvals": ingest.APPROVAL_REQUIRED,
-                        "coverage": ingest.COVERAGE_REQUIRED, "responses": ("claim_ref", "item_seq", "outcome")}[kind]
+                        "coverage": ingest.COVERAGE_REQUIRED, "responses": ("claim_ref", "item_seq", "outcome", "decided_on")}[kind]
             if fields is None and set(required) <= set(plain.columns):
                 return plain, None
             raw = ingest.read_table(content, file.filename or "", keep_headers=True)
@@ -249,7 +249,7 @@ def register_claims_routes(app: FastAPI) -> None:
 
         def load(frame) -> dict:
             if kind == "responses":  # the payers' answers to what was sent: each claim's next round
-                return outcomes.load_responses(request.app.state.recovery, sessions, user.tenant_id, user.user_id, frame)
+                return outcomes.load_responses(request.app.state.recovery, sessions, user.tenant_id, user.user_id, frame, scope)
             if kind == "claims":
                 return ingest.ingest_claims(sessions, user.tenant_id, user.user_id, frame, secret, replace, site, scope)
             if kind == "approvals":

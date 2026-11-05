@@ -61,9 +61,10 @@ export function LivePage() {
     [t("live.field.complaint"), first.chief_complaint ? first.chief_complaint : t("live.field.none")],
     [t("live.field.amount"), first.amount != null ? `${fmt.amount(Number(first.amount))} ${t("kpi.sar")}` : "-"],
   ] : [];
-  const curl = `curl -X POST '${ORIGIN}/v1/score?lang=${lang}' \\\n  -H 'X-API-Key: ${apiKey.trim() || "tq_live_..."}' \\\n  -H 'Content-Type: application/json' \\\n  -d @request.json`;
+  const curl = `curl -X POST '${ORIGIN}/v1/score?lang=${lang}' \\\n  -H 'X-API-Key: tq_live_...' \\\n  -H 'Content-Type: application/json' \\\n  -d @request.json`;
   return (
     <section aria-labelledby="live-h" className="live">
+      <p className="pa-scope">{t("pa.desk.scope")}</p>
       <div className="worklist-head">
         <div>
           <h2 id="live-h" className="view-title">{t("live.title")}</h2>
@@ -89,7 +90,7 @@ export function LivePage() {
                 {facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd dir="auto">{String(value ?? "-")}</dd></div>)}
               </dl>
             )}
-            <details className="disclosure" open>
+            <details className="disclosure">
               <summary><span className="disclosure-title">{t("live.console.request")}</span></summary>
               <div className="disclosure-body">
                 <textarea className="code-area" rows={12} dir="ltr" spellCheck={false} value={body} onChange={(e) => setBody(e.target.value)}
@@ -98,7 +99,7 @@ export function LivePage() {
               </div>
             </details>
             <div className="filter-row">
-              <label className="field grow"><span>{t("live.console.key")}</span><input value={apiKey} onChange={(e) => setApiKey(e.target.value)} dir="ltr" autoComplete="off" placeholder="tq_live_..." /></label>
+              <label className="field grow"><span>{t("live.console.key")}</span><input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} dir="ltr" autoComplete="off" placeholder="tq_live_..." /></label>
               <button type="button" className="btn btn-primary btn-lg" disabled={!valid || busy} onClick={() => void send()} data-testid="live-send">{t("live.console.send")}</button>
             </div>
           </section>

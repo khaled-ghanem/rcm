@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { activateStyle, getStyle, saveStyle, type StyleBody, type StyleVersion } from "../../../shared/api/claims";
 import { errorMessage } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
-import { enumLabel, useT } from "../../../shared/i18n";
+import { enumLabel, useLang, useT } from "../../../shared/i18n";
 import { ErrorBanner, Ltr, Spinner } from "../../../shared/components/Common";
 
 const EMPTY: StyleBody = { salutation_en: "", salutation_ar: "", closing_en: "", closing_ar: "", drop: [], payers: {} };
@@ -15,6 +15,7 @@ const EMPTY: StyleBody = { salutation_en: "", salutation_ar: "", closing_en: "",
 export function StylePanel({ canEdit }: { canEdit: boolean }) {
   const { token } = useAuth();
   const t = useT();
+  const { lang } = useLang();
   const [versions, setVersions] = useState<StyleVersion[] | null>(null);
   const [suggestions, setSuggestions] = useState<{ payer: string; drop: string; letters: number }[]>([]);
   const [form, setForm] = useState<StyleBody>(EMPTY);
@@ -100,6 +101,14 @@ export function StylePanel({ canEdit }: { canEdit: boolean }) {
         <label className="field style-wide"><span>{t("style.payers")}</span>
           <textarea rows={3} dir="auto" disabled={!canEdit} value={payerText} onChange={(e) => setPayerText(e.target.value)} placeholder="BUPA: Conciliation and Settlement Center" /></label>
       </div>
+      <section className="style-preview" aria-labelledby="style-preview-h">
+        <h3 id="style-preview-h">{t("style.preview")}</h3><p className="muted small">{t("style.previewNote")}</p>
+        <div className="letter-sheet" dir={lang === "ar" ? "rtl" : "ltr"}>
+          <p>{form[`salutation_${lang}`]}</p>
+          {!dropText.split("\n").filter((x) => x.trim()).some((x) => t("style.sample").toLowerCase().includes(x.trim().toLowerCase())) && <p>{t("style.sample")}</p>}
+          <p>{form[`closing_${lang}`]}</p>
+        </div>
+      </section>
       {canEdit && (
         <div className="row-actions form-actions">
           <button type="button" className="btn" disabled={busy} onClick={() => void save()} data-testid="style-save">{t("style.save")}</button>
@@ -111,7 +120,7 @@ export function StylePanel({ canEdit }: { canEdit: boolean }) {
         <ul className="plain small" data-testid="style-suggestions">
           {suggestions.map((s) => (
             <li key={`${s.payer}-${s.drop}`}><strong><bdi>{s.payer}</bdi></strong>: <span dir="auto">{s.drop}</span>
-              <span className="muted"> — {t("style.removedIn", { n: s.letters })}</span>{" "}
+              <span className="muted"> ; {t("style.removedIn", { n: s.letters })}</span>{" "}
               {canEdit && <button type="button" className="link-btn" onClick={() => setPayerText((x) => `${x}${x ? "\n" : ""}${s.payer}: ${s.drop}`)}>{t("style.add")}</button>}</li>
           ))}
         </ul>

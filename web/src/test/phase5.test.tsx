@@ -116,7 +116,7 @@ describe("WorklistPage", () => {
     await waitFor(() => expect(calls.some((c) => c.url === "/v1/batches/b1/marks")).toBe(true));
     expect(JSON.parse(String(calls.find((c) => c.url === "/v1/batches/b1/marks")!.init!.body))).toMatchObject({ status: "dismissed", reason: "intended" });
     view.unmount();
-    mount(<WorklistPage />, "/worklist/b1", "/worklist/:id", "viewer");
+    mount(<WorklistPage />, "/worklist/b1", "/worklist/:id", "operator", { service_roles: { prior_auth: "viewer", recovery: "approver" } });
     expect(await screen.findByRole("heading", { name: /Request R1/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
   });

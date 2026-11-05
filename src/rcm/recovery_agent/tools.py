@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
@@ -36,9 +35,9 @@ from rcm.db.world_models import (
     RecoveryResolution,
     RegulationSection,
 )
+from rcm.recovery_agent.deadlines import DeadlineWindows, Window
 from rcm.world import evidence as ev
 from rcm.world.kb import plain_arabic
-from rcm.world.official import RESPONSE_DAYS
 
 WORD = re.compile(r"[A-Za-z؀-ۿ0-9]{3,}")
 NEAR_DAYS = 2  # an approval issued this many days after the service may still be that visit's (a person confirms it)
@@ -146,7 +145,7 @@ class Toolbox:
                 by_item.setdefault(d.item_seq, []).append({
                     "round": d.round, "outcome": d.outcome, "approved_qty": d.approved_qty, "approved_amount": d.approved_amount,
                     "reason_codes": list(d.reason_codes or []), "remark": d.remark, "info_request": d.info_request,
-                    "decided_on": d.decided_on})
+                    "decided_on": d.decided_on, "received_on": d.received_on})
             view = CaseView(
                 claim_ref=claim.claim_ref, payer=claim.payer, member_key=claim.member_key, encounter_type=claim.encounter_type,
                 department=claim.department or "", service_date=claim.service_date, submitted_on=claim.submitted_on,
@@ -289,31 +288,32 @@ class Toolbox:
         self._log("payer_setting", [out.id] if out else [])
         return out
 
-    def resubmission_windows(self) -> Callable[[str, date], int]:
-        """Days the hospital has to answer a denial, for many claims at once: the payer setting, else the resubmission
-        clause of the contract in force on the service date, else 15 days (CHI Executive Regulation art. 90-13). The
-        agent's deadline reads the same facts one claim at a time, as evidence."""
+    def resubmission_windows(self) -> DeadlineWindows:
+        """Resolve a target and its evidence once for the whole worklist."""
         with self.sessions() as db:
-            settings = {r.payer: int(v) for r in db.scalars(select(PayerSetting).where(PayerSetting.tenant_id == self.tenant))
-                        if (v := (r.settings or {}).get("resubmission_window_days"))}
+            settings = {}
+            for row in db.scalars(select(PayerSetting).where(PayerSetting.tenant_id == self.tenant)):
+                saved = row.settings or {}
+                value = saved.get("resubmission_window_days")
+                if value and int(value) > 0:
+                    ref = str(saved.get("resubmission_window_source") or "")
+                    settings[row.payer] = Window(int(value), "payer_setting", ref or "Institution payer settings",
+                                                 bool(ref), row.origin == "synthetic")
             contracts = db.scalars(select(Contract).where(Contract.tenant_id == self.tenant)
                                    .order_by(Contract.effective_from.desc())).all()
-            by_contract: dict[int, int] = {}
-            for cid, meaning in db.execute(select(ContractClause.contract_id, ContractClause.meaning).where(
-                    ContractClause.contract_id.in_([c.id for c in contracts]), ContractClause.topic == "resubmission")
+            by_id = {c.id: c for c in contracts}
+            clauses = {}
+            for clause in db.scalars(select(ContractClause).where(
+                    ContractClause.contract_id.in_(by_id), ContractClause.topic == "resubmission")
                     .order_by(ContractClause.id)):
-                if (meaning or {}).get("resubmission_window_days") and cid not in by_contract:
-                    by_contract[cid] = int(meaning["resubmission_window_days"])
-
-        def days(payer: str, on: date) -> int:
-            if payer in settings:
-                return settings[payer]
-            contract = next((c for c in contracts if c.payer == payer and c.effective_from <= on
-                             and (c.effective_to is None or c.effective_to >= on)), None)
-            return by_contract.get(contract.id, RESPONSE_DAYS) if contract is not None else RESPONSE_DAYS
-
+                value = (clause.meaning or {}).get("resubmission_window_days")
+                if value and int(value) > 0 and clause.contract_id not in clauses:
+                    contract = by_id[clause.contract_id]
+                    clauses[contract.id] = Window(int(value), "contract", f"{contract.reference} / {clause.ref}",
+                                                  True, contract.origin == "synthetic")
+            rows = [(c.id, c.payer, c.effective_from, c.effective_to) for c in contracts]
         self._log("resubmission_windows", [])
-        return days
+        return DeadlineWindows(settings, rows, clauses)
 
     # ---- member ----------------------------------------------------------------------------------------------------
     def policy(self, member_key: str, payer: str) -> Evidence | None:

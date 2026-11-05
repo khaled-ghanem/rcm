@@ -20,6 +20,7 @@ from urllib.parse import quote
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Form, Request, Response, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
+from sqlalchemy.orm.exc import StaleDataError
 from starlette.concurrency import run_in_threadpool
 
 from rcm.admin import branches
@@ -45,6 +46,7 @@ from rcm.recovery_agent import (
     settlement,
     style,
     triage,
+    workflow,
 )
 from rcm.recovery_agent.evaluation import bench
 from rcm.recovery_agent.service import FourEyes, NotFound, RecoveryError, RecoveryService, WrongDesk
@@ -63,6 +65,7 @@ MAX_BACKTEST = 50_000_000  # a month's denial sheet
 
 class ReviewIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    version: int | None = Field(default=None, ge=1)
     note: str | None = Field(default=None, max_length=1000)
     letter_en: str | None = Field(default=None, max_length=50_000)
     letter_ar: str | None = Field(default=None, max_length=50_000)
@@ -70,7 +73,7 @@ class ReviewIn(BaseModel):
 
 
 class AnswerItemIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     item_seq: int = Field(ge=1)
     outcome: Literal["approved", "partial", "denied"]
     approved_amount: float = Field(default=0.0, ge=0)
@@ -102,6 +105,7 @@ class LinesIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     lines: list[LineRef] | None = Field(default=None, max_length=5000)
     filters: LineFilters = Field(default_factory=LineFilters)
+    reason: str | None = Field(default=None, min_length=5, max_length=2000)
 
 
 class ApprovalIn(BaseModel):
@@ -136,6 +140,7 @@ class DepartmentsIn(BaseModel):
 class AnswerIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     decided_on: date
+    received_on: date | None = None
     items: list[AnswerItemIn] = Field(min_length=1, max_length=500)
 
 
@@ -197,6 +202,10 @@ def register_recovery_routes(app: FastAPI) -> None:
             raise ApiError(403, "desk_role", str(exc)) from exc
         except RecoveryError as exc:
             raise ApiError(409, "recovery_state", str(exc)) from exc
+        except StaleDataError as exc:
+            raise ApiError(409, "recovery_state", "This reply changed during your review. Reload and review it again.") from exc
+        except MissingKey as exc:
+            raise ApiError(503, "data_key", str(exc)) from exc
 
     # ---- the two-stage intake -----------------------------------------------------------------------------------
     def triage_service(request: Request) -> triage.TriageService:
@@ -234,7 +243,7 @@ def register_recovery_routes(app: FastAPI) -> None:
         needle = (q or "").strip().upper()
         if view == "escalation":  # the clinical lines due soonest or waiting on a doctor (C41), in that order
             lines, view, queue = desk.escalation(lines), None, queue or triage.PHYSICIAN
-        return [x for x in lines if (bucket is None or x["bucket"] == bucket) and (payer is None or x["payer"] == payer)
+        return [x for x in lines if not x.get("in_followup") and (bucket is None or x["bucket"] == bucket) and (payer is None or x["payer"] == payer)
                 and (owner is None or x["owner"] == owner) and (queue is None or x["queue"] == queue)
                 and (view is None or triage.view_of(x) == view) and (small is None or x["small"] == small)
                 and (payers is None or x["payer"] in payers)
@@ -279,8 +288,14 @@ def register_recovery_routes(app: FastAPI) -> None:
             synthetic = kb.is_sandbox(db, user.tenant_id)
             settings = triage.recovery_settings(db, user.tenant_id)
             money = outcomes.money(db, user.tenant_id, lines)
-        summary = triage.summarize(lines)
-        due = desk.escalation(lines)
+        active_lines = [x for x in lines if not x.get("in_followup")]
+        summary = triage.summarize(active_lines)
+        summary["followup_items"] = len(lines) - len(active_lines)
+        summary["papers"] = {q: {"items": sum(x["bucket"] == "document" and x["queue"] == q and not x.get("state") for x in active_lines),
+                                 "claims": len({x["claim_ref"] for x in active_lines
+                                                if x["bucket"] == "document" and x["queue"] == q and not x.get("state")})}
+                             for q in ("specialist", "physician")}
+        due = desk.escalation(active_lines)
         summary["escalation"] = {  # beside the views (a line in it is also in "ready" or "document")
             "items": len(due), "at_stake": round(sum(x["at_stake"] for x in due), 2),
             "expected": round(sum(x.get("expected", 0.0) for x in due), 2),
@@ -327,8 +342,13 @@ def register_recovery_routes(app: FastAPI) -> None:
                    for x in fit]
         else:
             want = {"writeoff": "writeoff", "patient": "patient", "reopen": "done"}[action]
-            fit = [x for x in rows if triage.view_of(x) == want]
+            review_rows = [x for x in rows if triage.view_of(x) == "review"] if action in ("writeoff", "patient") else []
+            if review_rows and (not body.reason or len(body.reason.strip()) < 5):
+                raise ApiError(422, "validation_error", "A documented reason is required for a manual review decision")
+            fit = [x for x in rows if triage.view_of(x) == want] + review_rows
         fit = decided_by(request, user, fit)
+        if body.reason:
+            fit = [{**x, "summary_en": body.reason.strip()} for x in fit]
         state = {"writeoff": triage.WRITTEN_OFF, "patient": triage.PATIENT_COLLECTION, "reopen": None,
                  "valid": triage.WRITTEN_OFF}[action]
         out = guarded(lambda: service(request).decide_lines(user.tenant_id, fit, state, user.user_id))
@@ -878,6 +898,9 @@ def register_recovery_routes(app: FastAPI) -> None:
 
     # ---- the test bench (a demonstration organization only) -------------------------------------------------------
     def synthetic_only(request: Request, user: User) -> bool:
+        settings = request.app.state.settings
+        if not settings.platform_tenant or user.tenant_id != settings.platform_tenant or user.role != "admin":
+            raise ApiError(403, "forbidden", "Test cases are restricted to the internal platform administrator")
         with request.app.state.sessions() as db:
             if not kb.is_sandbox(db, user.tenant_id):
                 raise ApiError(409, "not_synthetic", "The test cases live only in a demonstration organization")
@@ -901,6 +924,24 @@ def register_recovery_routes(app: FastAPI) -> None:
             raise ApiError(404, "not_found", "No such sample paper")
         content, name, media = bench.paper_file(found[1])
         return Response(content, media_type=media, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @app.get("/v1/recovery/followup")
+    def recovery_followup(request: Request, stage: Literal["to_approve", "to_send", "waiting", "answered", "closed"] | None = None,
+                          payer: str | None = None, limit: int = 25, offset: int = 0, site: int | None = None,
+                          user: User = Depends(require_role("viewer"))):
+        sites = branches.narrow(branches.scope_of(request, user, ("recovery",)), site)
+        rows = guarded(lambda: workflow.followup(request.app.state.sessions, user.tenant_id, sites))
+        with request.app.state.sessions() as db:
+            four_eyes = four_eyes_on(db, user.tenant_id)
+        payers = sorted({r["payer"] for r in rows})
+        rows = [r for r in rows if payer is None or r["payer"] == payer]
+        counts = {s: sum(r["stage"] == s for r in rows) for s in workflow.STAGES}
+        late = sum(r["overdue"] for r in rows)
+        rows = [r for r in rows if stage is None or r["stage"] == stage]
+        start = max(0, offset)
+        return json_safe({"claims": rows[start:start + max(1, min(limit, 200))], "total": len(rows),
+                          "at_stake": round(sum(r["at_stake"] for r in rows), 2), "payers": payers,
+                          "stages": counts, "overdue": late, "four_eyes": four_eyes})
 
     @app.get("/v1/recovery/queue")
     def recovery_queue(request: Request, payer: str | None = None, status: str | None = None, limit: int = 200,
@@ -953,11 +994,12 @@ def register_recovery_routes(app: FastAPI) -> None:
         mine = desks_of(request.app.state.sessions, user)
         return guarded(lambda: service(request).review(user.tenant_id, package_id, action, user.user_id, b.note,
                                                         b.letter_en, b.letter_ar, b.sent_on, four_eyes=four_eyes,
-                                                        desks=mine))
+                                                        desks=mine, expected_version=b.version))
 
     @app.post("/v1/recovery/claims/{claim_ref}/responses", status_code=201)
     def record_response(claim_ref: str, body: AnswerIn, request: Request, user: User = Depends(require_role("operator"))):
         """The payer's answer to the last package sent for this claim."""
         items = [i.model_dump() for i in body.items]
         branches.guard_claim(request, user, claim_ref)
-        return guarded(lambda: service(request).record_response(user.tenant_id, claim_ref, body.decided_on, items, user.user_id))
+        return guarded(lambda: service(request).record_response(user.tenant_id, claim_ref, body.decided_on, items, user.user_id,
+                                                                  received_on=body.received_on))

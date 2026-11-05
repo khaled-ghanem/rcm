@@ -53,8 +53,9 @@ TOPICS = ("general", "pricing", "authorization", "emergency", "submission", "res
 SETTING_TYPES: dict[str, Callable] = {
     "pa_threshold_sar": float, "filing_window_days": int, "resubmission_window_days": int, "dispute_window_days": int,
     "pa_validity_days": int, "followup_days": int, "emergency_notice_hours": int, "notes": str,
+    "resubmission_window_source": str,
 }
-SETTING_LIMITS = {"pa_threshold_sar": (0, 1_000_000), "notes": (0, 2000)}
+SETTING_LIMITS = {"pa_threshold_sar": (0, 1_000_000), "notes": (0, 2000), "resubmission_window_source": (0, 2000)}
 DAY_LIMITS = (0, 3650)
 TERM_KEYS = set(SETTING_TYPES) - {"notes"} | {"exclusions", "required_documents", "pa_categories", "amendment"}
 TENANT_TABLES = (PayerSetting, Contract, Member, PriorAuthorization, Claim, ClaimDocument)

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  benchPaper, confirmApproval, downloadPortalPdf, readPaper, workOpened, type BenchCase, type FoundQuote, type PaperReading, type TriageLine,
+  benchPaper, confirmApproval, decideLines, downloadPortalPdf, readPaper, workOpened, type BenchCase, type FoundQuote, type PaperReading, type TriageLine,
 } from "../../../shared/api/claims";
 import { ApiError, errorMessage, saveBlob } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
@@ -49,6 +49,7 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
   const [text, setText] = useState("");
   const [asking, setAsking] = useState(false);
   const [asked, setAsked] = useState(0);
+  const [decisionReason, setDecisionReason] = useState("");
   const paperBox = useRef<HTMLElement>(null);
   const key = `${line.claim_ref}|${line.item_seq}`;
   const physician = line.queue === "physician";
@@ -68,6 +69,7 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
     setError(null);
     setText("");
     setAsking(false);
+    setDecisionReason("");
   }, [key]); // another line, not a fresh copy of the same one
 
   const ar = lang === "ar";
@@ -127,6 +129,15 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
     } finally {
       setConfirming(false);
     }
+  }
+
+  async function resolveReview(action: "writeoff" | "patient") {
+    if (!token || !decides || decisionReason.trim().length < 5) return;
+    setBusy(action); setError(null);
+    try {
+      await decideLines(token, action, { lines: [{ claim_ref: line.claim_ref, item_seq: line.item_seq }], reason: decisionReason.trim() });
+      onChanged?.(); onClose();
+    } catch (e) { setError(e); } finally { setBusy(null); }
   }
 
   const ready = line.bucket === "ready" || Boolean(line.package);
@@ -272,6 +283,8 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
         <div><dt>{t("tri.facts.pathway")}</dt><dd>{enumLabel(t, "tri.pathway", line.pathway)}</dd></div>
         <div><dt>{t("tri.facts.owner")}</dt><dd>{enumLabel(t, "tri.owner", line.owner)}</dd></div>
       </dl>
+      {line.bucket === "ready" && (line.ready_reason_en || line.ready_reason_ar) && <section className="reply-readiness"><strong>{t("reply.readyReason")}</strong><p dir="auto">{ar ? line.ready_reason_ar : line.ready_reason_en}</p></section>}
+      {(line.claim_overview?.length ?? 0) > 1 && <details className="disclosure"><summary>{t("reply.overview")}</summary><ul className="plain claim-overview">{line.claim_overview?.map((x) => <li key={x.item_seq}><Ltr>{x.item_seq}</Ltr> <bdi>{x.service_name}</bdi><span className="status-chip">{x.in_followup ? t("svc.recovery.view.queue") : enumLabel(t, "tri.bucket", x.bucket)}</span></li>)}</ul></details>}
       {line.payer_note && <p className="evidence"><Icon name="payer" /> <span>{t("tri.facts.payerNote")}: «<bdi dir="auto">{line.payer_note}</bdi>»</span></p>}
       {line.supply && (
         <p className="muted small" data-testid="tri-supply">{t("tri.supply", { qty: fmt.num(line.supply.quantity),
@@ -281,10 +294,14 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
       {line.benefits && (line.benefits.length > 0 ? (
         <div className="evidence small" data-testid="tri-benefits"><p><strong>{t("cov.rows")}</strong></p>
           <ul className="plain">{line.benefits.map((b, i) => (
-            <li key={i} dir="auto">{b.benefit}: <Ltr>{b.limit}</Ltr> {b.unit} {b.period}{b.policy_class && b.policy_class !== "all" ? ` (${b.policy_class})` : ""}{b.note ? ` — ${b.note}` : ""}</li>
+            <li key={i} dir="auto">{b.benefit}: <Ltr>{b.limit}</Ltr> {b.unit} {b.period}{b.policy_class && b.policy_class !== "all" ? ` (${b.policy_class})` : ""}{b.note ? ` ; ${b.note}` : ""}</li>
           ))}</ul></div>
       ) : <p className="muted small" data-testid="tri-benefits">{t("cov.noRow")}</p>)}
       <ErrorBanner message={problem} />
+      {line.bucket === "review" && !line.state && canEdit && decides && <section className="drawer-section">
+        <label className="field"><span>{t("review.reason")}</span><textarea rows={3} value={decisionReason} onChange={(e) => setDecisionReason(e.target.value)} maxLength={2000} /><small>{t("review.reasonHint")}</small></label>
+        <div className="row-actions"><button type="button" className="btn" disabled={busy != null || decisionReason.trim().length < 5} onClick={() => void resolveReview("writeoff")}>{t("review.writeoff")}</button><button type="button" className="btn" disabled={busy != null || decisionReason.trim().length < 5} onClick={() => void resolveReview("patient")}>{t("review.patient")}</button></div>
+      </section>}
 
       {physician ? (
         <Split

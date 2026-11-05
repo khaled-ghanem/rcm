@@ -14,6 +14,8 @@ import { enumLabel, useLang, useT } from "../../shared/i18n";
 import { useFmt } from "../../shared/i18n/format";
 import { productsOf } from "../../shared/products";
 
+import { canChange } from "../../shared/roles";
+
 const TOP = 5;
 const TREND_MONTHS = 3;
 
@@ -50,14 +52,8 @@ export function TodayPage() {
   const open = work ? work.summary.requests - work.summary.corrected : 0;
   return (
     <section aria-labelledby="today-h" className="today">
-      <h2 id="today-h" className="sr-only">{t("svc.prior_auth.view.overview")}</h2>
-      {batches && (
-        <IntakeCard step="1" title={t("intake.pa.title")} lede={t("intake.pa.lede")} hasData={latest != null} template="requests"
-          summary={latest ? t("intake.pa.loaded", { file: latest.filename }) : undefined}>
-          {me?.role === "viewer" ? <p className="muted">{t("up.viewer")}</p> : <><BranchNote /><UploadPage embedded /></>}
-          <RecentFiles />
-        </IntakeCard>
-      )}
+      <header className="pa-desk-head"><h2 id="today-h" className="view-title">{t("pa.desk.title")}</h2><p className="lede">{t("pa.desk.lede")}</p></header>
+      <p className="pa-scope">{t("pa.desk.scope")}</p>
       <div className="today-head">
         <div className="today-intro">
           {work && open > 0 && (
@@ -77,6 +73,13 @@ export function TodayPage() {
           )}
         </div>
       </div>
+      {batches && (
+        <IntakeCard step="1" title={t("intake.pa.title")} lede={t("intake.pa.lede")} hasData={latest != null} template="requests"
+          summary={latest ? t("intake.pa.loaded", { file: latest.filename }) : undefined}>
+          {!canChange(me, "prior_auth") ? <p className="muted">{t("up.viewer")}</p> : <><BranchNote /><UploadPage embedded /></>}
+          <RecentFiles />
+        </IntakeCard>
+      )}
       <ErrorBanner message={error ? errorMessage(error, t) : null} />
       {!batches && !error && <Spinner label={t("common.loading")} />}
 

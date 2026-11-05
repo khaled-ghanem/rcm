@@ -1,28 +1,35 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   OUTCOMES, getClaim, getPackage, preparePackage, recordAnswer, reviewPackage,
-  type AnswerItem, type ClaimDetail, type DrawerRow, type Outcome, type PackageDetail,
+  type AnswerItem, type ClaimDetail, type DrawerRow, type Outcome, type PackageDetail, type FollowupRow,
 } from "../../../shared/api/claims";
 import { errorMessage } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
+import { desksOf } from "../../../shared/roles";
+import { Link } from "react-router-dom";
 import { PackageChat } from "./PackageChat";
 import { enumLabel, useLang, useNameIn, useT } from "../../../shared/i18n";
 import { useFmt } from "../../../shared/i18n/format";
 import { Disclosure, ErrorBanner, Ltr, Spinner } from "../../../shared/components/Common";
 import { DrawerShell } from "../DrawerShell";
 import { Icon } from "../../../shared/components/Icon";
-import { RowDeadline } from "./Deadline";
+import { RowDeadline, saudiToday } from "./Deadline";
 
 interface Props {
   row: DrawerRow;
   canEdit: boolean;
-  /** Approve, reject and mark sent: the recovery approver's (docs/access_model.md). */
+  /** Clinical or administrative review authority. Recording sending requires preparation access. */
   canApprove?: boolean;
   onChanged: () => void;
   onClose: () => void;
+  onApproved?: () => void;
+  autoPrepare?: boolean;
+  fourEyes?: boolean;
+  timeline?: FollowupRow["timeline"];
 }
 
 interface AnswerDraft {
+  selected: boolean;
   outcome: Outcome;
   paid: string;
   codes: string;
@@ -30,7 +37,7 @@ interface AnswerDraft {
 }
 
 const SENDING = new Set(["appeal", "request_reason", "correct"]);
-const today = () => new Date().toISOString().slice(0, 10);
+const today = saudiToday;
 
 /** The one sentence a person reads first: who does what now with this package (#5 of the recovery backlog). */
 function nextKey(actions: string[], status: string) {
@@ -43,8 +50,8 @@ function nextKey(actions: string[], status: string) {
 }
 
 /** One denied claim: the agent's package (actions, tasks, letters, evidence), the review, and the payer's answer. */
-export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, onClose }: Props) {
-  const { token } = useAuth();
+export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, onClose, onApproved, autoPrepare = false, fourEyes = false, timeline }: Props) {
+  const { token, me } = useAuth();
   const { lang } = useLang();
   const t = useT();
   const nameIn = useNameIn();
@@ -58,6 +65,8 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
   const note = "";  // the conversation with the agent replaced the review note (PackageChat)
   const [sentOn, setSentOn] = useState(today());
   const [decidedOn, setDecidedOn] = useState(today());
+  const [receivedOn, setReceivedOn] = useState("");
+  const initialPrepare = useRef(false);
   const [answers, setAnswers] = useState<Record<number, AnswerDraft>>({});
   // the rules' package is shown at once; a language model may refine it in the background (docs/recovery_agent.md)
   const [refining, setRefining] = useState(false);
@@ -73,16 +82,21 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
       setClaim(c);
       setPkg(p);
       setLetters({ en: p?.body.letter_en ?? "", ar: p?.body.letter_ar ?? "" });
-      setAnswers(Object.fromEntries((p?.actions ?? []).filter((a) => SENDING.has(a.action)).map((a) => [
-        a.item_seq, { outcome: "approved" as Outcome, paid: String(a.at_stake), codes: "", remark: "" }])));
+      setAnswers(Object.fromEntries((p?.actions ?? []).filter((a) => SENDING.has(a.action) && !c.items.find((i) => i.seq === a.item_seq)?.decisions.some((d) => d.round > (p?.round ?? 0))).map((a) => [
+        a.item_seq, { selected: false, outcome: "approved" as Outcome, paid: "", codes: "", remark: "" }])));
     } catch (e) {
       setError(e);
     }
   }, [token, row.claim_ref]);
 
   useEffect(() => {
-    void load(row.package?.id ?? null);
-  }, [load, row.package?.id]);
+    if (autoPrepare && canEdit && token && !row.package && !initialPrepare.current) {
+      initialPrepare.current = true;
+      setBusy("prepare");
+      preparePackage(token, row.claim_ref).then((made) => { setRefining(Boolean(made.refining)); return load(made.id); })
+        .catch(setError).finally(() => setBusy(null));
+    } else if (!initialPrepare.current || row.package) void load(row.package?.id ?? null);
+  }, [load, row.package, row.claim_ref, token, autoPrepare, canEdit]);
 
   async function act(name: string, call: () => Promise<unknown>, nextPackage?: (r: unknown) => number | null) {
     setBusy(name);
@@ -91,6 +105,7 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
       const r = await call();
       await load(nextPackage ? nextPackage(r) : pkg?.id ?? null);
       onChanged();
+      if (name === "approve") onApproved?.();
     } catch (e) {
       setError(e);
     } finally {
@@ -99,7 +114,9 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
   }
 
   const item = (seq: number) => claim?.items.find((i) => i.seq === seq);
-  const answeredRound = pkg && claim?.items.some((i) => i.decisions.some((d) => d.round === pkg.round + 1));
+  const answeredRound = Boolean(pkg && claim && pkg.actions.filter((a) => SENDING.has(a.action)).every((a) =>
+    claim.items.find((i) => i.seq === a.item_seq)?.decisions.some((d) => d.round > pkg.round)));
+  const approvalAllowed = canApprove && (!pkg?.desk || desksOf(me).includes(pkg.desk)) && !(fourEyes && pkg?.created_by === me?.user);
   const sending = pkg ? pkg.actions.some((a) => SENDING.has(a.action)) : false;
   const draft = pkg?.status === "draft";
   const edited = pkg != null && (letters.en !== pkg.body.letter_en || letters.ar !== pkg.body.letter_ar);
@@ -134,19 +151,20 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
     return () => window.clearInterval(timer);
   }, [refining, pkg, token, edited, load]);
   const approve = () => token && pkg && void act("approve", () => reviewPackage(token, pkg.id, "approve", {
+    version: pkg.version,
     note: note.trim() || undefined,
     ...(letters.en !== pkg.body.letter_en ? { letter_en: letters.en } : {}),
     ...(letters.ar !== pkg.body.letter_ar ? { letter_ar: letters.ar } : {}),
   }));
-  const reject = () => token && pkg && void act("reject", () => reviewPackage(token, pkg.id, "reject", { note: note.trim() || undefined }));
-  const markSent = () => token && pkg && void act("sent", () => reviewPackage(token, pkg.id, "sent", { sent_on: sentOn }));
+  const reject = () => token && pkg && void act("reject", () => reviewPackage(token, pkg.id, "reject", { version: pkg.version, note: note.trim() || undefined }));
+  const markSent = () => token && pkg && void act("sent", () => reviewPackage(token, pkg.id, "sent", { version: pkg.version, sent_on: sentOn }));
   const saveAnswer = () => {
     if (!token || !pkg) return;
-    const items: AnswerItem[] = Object.entries(answers).map(([seq, a]) => ({
-      item_seq: Number(seq), outcome: a.outcome, approved_amount: a.outcome === "denied" ? 0 : Number(a.paid) || 0,
+    const items: AnswerItem[] = Object.entries(answers).filter(([, a]) => a.selected).map(([seq, a]) => ({
+      item_seq: Number(seq), outcome: a.outcome, approved_amount: Number(a.paid),
       reason_codes: a.codes.split(/[,،\s]+/).map((c) => c.trim()).filter(Boolean), remark: a.remark.trim() || undefined,
     }));
-    void act("answer", () => recordAnswer(token, row.claim_ref, decidedOn, items));
+    void act("answer", () => recordAnswer(token, row.claim_ref, decidedOn, items, receivedOn));
   };
 
   // the decisions live in the drawer's footer: always in view however long the letter is
@@ -157,12 +175,12 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
       {pkg.status === "approved" && pkg.sending && (
         <>
           <label className="field field-inline"><span>{t("pkg.sentOn")}</span><input type="date" value={sentOn} onChange={(e) => setSentOn(e.target.value)} /></label>
-          <button type="button" className="btn btn-primary" disabled={!canApprove || busy != null} onClick={markSent} data-testid="pkg-sent">{t("pkg.markSent")}</button>
+          <button type="button" className="btn btn-primary" disabled={!canEdit || busy != null || !sentOn} onClick={markSent} data-testid="pkg-sent">{t("pkg.markSent")}</button>
         </>
       )}
-      {draft && canApprove && sending && <button type="button" className="btn btn-primary" disabled={busy != null} onClick={approve} data-testid="pkg-approve">{t(pkg.actions.some((a) => a.action === "appeal" || a.action === "request_reason") ? "pkg.approve" : "pkg.approveCorrection")}{edited ? " *" : ""}</button>}
-      {(draft || pkg.status === "approved") && canApprove && <button type="button" className="btn" disabled={busy != null} onClick={reject}>{t("pkg.reject")}</button>}
-      {draft && !canApprove && <span className="muted small">{t("pkg.awaitsApprover")}</span>}
+      {draft && approvalAllowed && sending && <button type="button" className="btn btn-primary" disabled={busy != null} onClick={approve} data-testid="pkg-approve">{t(pkg.actions.some((a) => a.action === "appeal" || a.action === "request_reason") ? "pkg.approve" : "pkg.approveCorrection")}{edited ? " *" : ""}</button>}
+      {(draft || pkg.status === "approved") && approvalAllowed && <button type="button" className="btn" disabled={busy != null} onClick={reject}>{t("pkg.reject")}</button>}
+      {draft && !approvalAllowed && <span className="muted small">{t("pkg.awaitsApprover")}</span>}
       {canPrepare && <button type="button" className="btn btn-quiet drawer-actions-end" disabled={busy != null} onClick={prepare}>{pkg.status === "sent" ? t("pkg.prepareNext") : t("pkg.prepareAgain")}</button>}
     </div>
   );
@@ -188,6 +206,19 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
         {pkg && <div><dt>{t("agent.col.expected")}</dt><dd><Ltr>{fmt.amount(pkg.priority)}</Ltr></dd></div>}
         {(row.deadline || row.payer_due) && <div><dt>{t("agent.col.deadline")}</dt><dd><RowDeadline row={row} /></dd></div>}
       </dl>
+      {timeline && <ol className="reply-timeline" aria-label={t("followup.timeline")}>{timeline.map((step) => <li key={step.event}><strong>{t(`followup.event.${step.event}`)}</strong><span>{fmt.date(step.at)}</span></li>)}</ol>}
+      {pkg && <p className="reply-coverage">{t("reply.coverage", { items: pkg.actions.filter((a) => SENDING.has(a.action)).map((a) => a.item_seq).join("، ") || t("reply.none") })}</p>}
+      {claim && <details className="disclosure" data-testid="reply-claim-overview"><summary>{t("reply.claimOverview")}</summary>
+        <ul className="plain claim-overview">{claim.items.map((line) => {
+          const decision = [...line.decisions].sort((a, b) => b.round - a.round)[0];
+          const included = pkg?.actions.some((a) => a.item_seq === line.seq && SENDING.has(a.action));
+          return <li key={line.seq}><Ltr>{line.seq}</Ltr><bdi>{line.service_name || line.service_code}</bdi>
+            {decision && <span className="status-chip">{enumLabel(t, "outcome", decision.outcome)} · {t("pkg.paid")}: {fmt.amount(decision.approved_amount)}</span>}
+            {included && <small>{t("reply.included")}</small>}</li>;
+        })}</ul>
+      </details>}
+      {pkg?.tasks.length ? <p className="notice">{t("reply.remaining", { n: pkg.tasks.length })}</p> : null}
+      {pkg?.status === "sent" && answeredRound && <p className="notice">{t("followup.moneyNote")} <Link to={`/recovery?q=${encodeURIComponent(row.claim_ref)}`}>{t("reply.return")}</Link></p>}
       <ErrorBanner message={error == null ? null : errorMessage(error, t)} />
       {refining && <p className="muted small" role="status"><Icon name="clock" size={14} /> {t("pkg.refining")}</p>}
       {refinedReady && pkg && (
@@ -300,18 +331,17 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
               {answeredRound ? <p className="ok-note">{t("pkg.answered", { round: pkg.round })}</p> : (
                 <>
                   <p className="muted small">{t("pkg.answerLede")}</p>
-                  <label className="field"><span>{t("pkg.decidedOn")}</span><input type="date" value={decidedOn} onChange={(e) => setDecidedOn(e.target.value)} /></label>
+                  <div className="form-grid"><label className="field"><span>{t("pkg.decidedOn")}</span><input type="date" value={decidedOn} onChange={(e) => setDecidedOn(e.target.value)} /></label>
+                  <label className="field"><span>{t("reply.receivedOn")}</span><input type="date" value={receivedOn} min={decidedOn} onChange={(e) => setReceivedOn(e.target.value)} /><small>{t("reply.receiptHint")}</small></label></div>
                   {Object.entries(answers).map(([seq, a]) => (
                     <fieldset key={seq} className="answer-row">
-                      <legend>{t("pkg.item", { seq })}</legend>
+                      <legend><label className="check"><input type="checkbox" checked={a.selected} onChange={(e) => setAnswers((x) => ({ ...x, [seq]: { ...a, selected: e.target.checked } }))} />{t("pkg.item", { seq })}</label></legend>
                       <label className="field"><span>{t("pkg.outcome")}</span>
                         <select value={a.outcome} onChange={(e) => setAnswers((x) => ({ ...x, [seq]: { ...a, outcome: e.target.value as Outcome } }))}>
                           {OUTCOMES.map((o) => <option key={o} value={o}>{enumLabel(t, "outcome", o)}</option>)}
                         </select>
                       </label>
-                      {a.outcome !== "denied" && (
-                        <label className="field narrow"><span>{t("pkg.paid")}</span><input type="number" min="0" step="any" value={a.paid} onChange={(e) => setAnswers((x) => ({ ...x, [seq]: { ...a, paid: e.target.value } }))} /></label>
-                      )}
+                      <label className="field narrow"><span>{t("pkg.paid")}</span><input type="number" min="0" step="any" value={a.paid} onChange={(e) => setAnswers((x) => ({ ...x, [seq]: { ...a, paid: e.target.value } }))} /></label>
                       {a.outcome !== "approved" && (
                         <>
                           <label className="field"><span>{t("pkg.codes")}</span><input value={a.codes} dir="ltr" onChange={(e) => setAnswers((x) => ({ ...x, [seq]: { ...a, codes: e.target.value } }))} /></label>
@@ -320,7 +350,7 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
                       )}
                     </fieldset>
                   ))}
-                  <button type="button" className="btn btn-primary" disabled={!canEdit || busy != null} onClick={saveAnswer} data-testid="pkg-save-answer">{t("pkg.saveAnswer")}</button>
+                  <button type="button" className="btn btn-primary" disabled={!canEdit || busy != null || !Object.values(answers).some((a) => a.selected) || Object.values(answers).some((a) => a.selected && (!a.paid.trim() || !Number.isFinite(Number(a.paid)) || Number(a.paid) < 0)) || !decidedOn || (Boolean(receivedOn) && receivedOn < decidedOn)} onClick={saveAnswer} data-testid="pkg-save-answer">{t("pkg.saveAnswer")}</button>
                 </>
               )}
             </section>

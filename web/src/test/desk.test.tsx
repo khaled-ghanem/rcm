@@ -83,7 +83,7 @@ describe("the physician's desk", () => {
     render(wrap(<TriagePanel canEdit canApprove={false} />));
     // a person who decides only the physician's desk opens on it, with no queue switch to choose from
     await waitFor(() => expect(screen.getByTestId("tri-tab-escalation")).toBeInTheDocument());
-    expect(screen.queryByTestId("tri-queue-specialist")).toBeNull();
+    expect(screen.getByTestId("tri-queue-specialist")).toBeInTheDocument();
     const tabs = screen.getByTestId("tri-tabs");
     expect(within(tabs).getAllByRole("button").map((x) => x.textContent)).toEqual(["Ready to appeal0", "Needs the treating doctor1", "Escalation1"]);
     expect(screen.getAllByTestId("tri-row")[0]).toHaveTextContent("No answer from the doctor for 50 h");

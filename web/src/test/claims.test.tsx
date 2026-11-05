@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, vi } from "vitest";
 import { AuthContext } from "../app/auth";
 import { LanguageProvider } from "../shared/i18n";
+import { PackageDrawer } from "../app/components/claims/PackageDrawer";
 import { ClaimsPage } from "../app/pages/ClaimsPage";
 
 const auth = (role = "operator") => ({
@@ -40,7 +41,8 @@ const CLAIM = {
 };
 const QUEUE = {
   claims: [{ claim_ref: "CLM-1", payer: "BUPA", service_date: "2026-03-31", denied_items: 1, at_stake: 108.41, decided_on: "2026-04-15",
-    deadline: "2026-04-30", payer_due: null, package: PACKAGE }],
+    deadline: "2026-04-30", payer_due: null, package: PACKAGE, stage: "to_approve", pending_items: [], answered_items: [], next_action: "review", timeline: [] }],
+  stages: { to_approve: 1, to_send: 0, waiting: 0, answered: 0, closed: 0 }, overdue: 0,
   total: 1638, at_stake: 838667, payers: ["BUPA", "TAWUNIYA"],
 };
 const SUMMARY = { packages: { draft: 1 }, expected_recovery: 97.57, recovered: 0 };
@@ -56,7 +58,7 @@ const REPORT = {
 };
 
 function route(url: string, init?: RequestInit) {
-  if (url.startsWith("/v1/recovery/queue")) return json(QUEUE);
+  if (url.startsWith("/v1/recovery/followup")) return json(QUEUE);
   if (url === "/v1/recovery/summary") return json(SUMMARY);
   if (url.startsWith("/v1/recovery/patterns")) return json({ patterns: [{ payer: "BUPA", reason_code: "BE-1-4", at_stake: 5400 }] });
   if (url === "/v1/recovery/packages/7") return json(DETAIL);
@@ -77,16 +79,12 @@ describe("ClaimsPage", () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => route(url, init));
     vi.stubGlobal("fetch", fetchMock);
     mount();
-    const kpis = await screen.findByTestId("agent-kpis");
-    expect(kpis).toHaveTextContent("1,638"); // the server's total, not the length of the page
-    expect(kpis).toHaveTextContent("838,667");
-    expect(kpis).toHaveTextContent("1 package(s) await review");
-    expect(screen.getByTestId("agent-row")).toHaveTextContent("passed"); // the deadline is in the past
-    expect(String(fetchMock.mock.calls.find(([u]) => String(u).startsWith("/v1/recovery/queue"))?.[0])).toContain("limit=25");
-    expect(screen.getByTestId("agent-patterns")).toHaveTextContent("Same payer, same reason");
+    expect(await screen.findByTestId("followup-summary")).toHaveTextContent("1 to review");
+    expect(screen.getByTestId("agent-row")).toHaveTextContent("Target passed");
+    expect(String(fetchMock.mock.calls.find(([u]) => String(u).startsWith("/v1/recovery/followup"))?.[0])).toContain("limit=25");
     const row = screen.getByTestId("agent-row");
     expect(row).toHaveTextContent("CLM-1");
-    expect(row).toHaveTextContent("Draft");
+    expect(row).toHaveTextContent("To review");
     await userEvent.click(within(row).getByRole("button", { name: "Open claim CLM-1" }));
     const drawer = await screen.findByTestId("package-drawer");
     const action = await within(drawer).findByTestId("pkg-action");
@@ -120,6 +118,42 @@ describe("ClaimsPage", () => {
     const action = await screen.findByTestId("pkg-action");
     expect(action).toHaveTextContent("أعد رفع المطالبة مع ذكر رقمها");
     expect(action).toHaveTextContent("اعتراض");
+  });
+
+  it("records only selected response lines and requires the cumulative accepted amount", async () => {
+    const second = { ...ACTION, item_seq: 3 };
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/v1/recovery/packages/7") return json({ ...DETAIL, status: "sent", actions: [ACTION, second] });
+      if (url === "/v1/claims/CLM-1") return json({ ...CLAIM, items: [...CLAIM.items, { ...CLAIM.items[0], seq: 3 }] });
+      if (url === "/v1/recovery/claims/CLM-1/responses") return json({ claim_ref: "CLM-1", round: 2, items: 1 }, 201);
+      return route(url, init);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Open claim CLM-1" }));
+    const answer = await screen.findByTestId("pkg-answer");
+    const save = within(answer).getByTestId("pkg-save-answer");
+    expect(save).toBeDisabled();
+    await userEvent.click(within(answer).getByRole("checkbox", { name: "Item 2" }));
+    expect(save).toBeDisabled();
+    await userEvent.selectOptions(within(answer).getAllByRole("combobox")[0], "denied");
+    await userEvent.type(within(answer).getAllByRole("spinbutton")[0], "20");
+    expect(save).toBeEnabled();
+    await userEvent.click(save);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.endsWith("/responses"))).toBe(true));
+    const call = fetchMock.mock.calls.find(([url]) => url.endsWith("/responses"));
+    const body = JSON.parse(String(call?.[1]?.body));
+    expect(body.items).toEqual([{ item_seq: 2, outcome: "denied", approved_amount: 20, reason_codes: [] }]);
+    expect(body.received_on).toBeNull();
+  });
+
+  it("keeps clinical approval out of the administrative approver's drawer", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => url === "/v1/recovery/packages/7" ? json({ ...DETAIL, desk: "physician" }) : route(url, init)));
+    const state = { ...auth(), me: { ...auth().me, service_roles: { recovery: "approver" } } };
+    render(<MemoryRouter><AuthContext.Provider value={state}><LanguageProvider><PackageDrawer row={QUEUE.claims[0]} canEdit canApprove onChanged={() => {}} onClose={() => {}} /></LanguageProvider></AuthContext.Provider></MemoryRouter>);
+    await screen.findByTestId("pkg-action");
+    expect(screen.queryByTestId("pkg-approve")).toBeNull();
+    expect(screen.getByTestId("pkg-decide")).toHaveTextContent("authorized reviewer");
   });
 
   it("checks a typed claim without storing it", async () => {
@@ -184,7 +218,7 @@ describe("ClaimsPage", () => {
     let prepared = false;
     let refined = false;
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.startsWith("/v1/recovery/queue")) return json({ ...QUEUE, claims: [{ ...QUEUE.claims[0], package: prepared ? PACKAGE : null }] });
+      if (url.startsWith("/v1/recovery/followup")) return json({ ...QUEUE, claims: [{ ...QUEUE.claims[0], package: prepared ? PACKAGE : null }] });
       if (url === "/v1/recovery/claims/CLM-1/prepare") { prepared = true; return json({ ...PACKAGE, refining: true }, 201); }
       if (url === "/v1/recovery/packages/7") {
         return json(refined ? { ...DETAIL, agent: "hybrid-v1", body: { ...DETAIL.body, letter_en: "Refined letter [1]." } } : DETAIL);
@@ -193,8 +227,7 @@ describe("ClaimsPage", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     try {
-      mount();
-      await user.click(within(await screen.findByTestId("agent-row")).getByRole("button", { name: "Open claim CLM-1" }));
+      render(<MemoryRouter><AuthContext.Provider value={auth()}><LanguageProvider><PackageDrawer row={{ claim_ref: "CLM-1", payer: "BUPA", denied_items: 1, at_stake: 108.41, deadline: null, payer_due: null, package: null }} canEdit onClose={() => {}} onChanged={() => {}} /></LanguageProvider></AuthContext.Provider></MemoryRouter>);
       const drawer = await screen.findByTestId("package-drawer");
       await user.click(await within(drawer).findByRole("button", { name: "Prepare with the agent" }));
       expect(await within(drawer).findByText(/A language model is refining/)).toBeInTheDocument();
@@ -212,7 +245,7 @@ describe("ClaimsPage", () => {
   it("names payers in Arabic in the Arabic queue, patterns and check", async () => {
     window.localStorage.setItem("rcm.lang", "ar");
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.startsWith("/v1/recovery/queue")) return json({ ...QUEUE, claims: [{ ...QUEUE.claims[0], payer_ar: "بوبا العربية" }] });
+      if (url.startsWith("/v1/recovery/followup")) return json({ ...QUEUE, claims: [{ ...QUEUE.claims[0], payer_ar: "بوبا العربية" }] });
       if (url.startsWith("/v1/recovery/patterns")) {
         return json({ patterns: [{ payer: "BUPA", payer_ar: "بوبا العربية", reason_code: "BE-1-4", at_stake: 5400 }] });
       }
@@ -223,7 +256,7 @@ describe("ClaimsPage", () => {
     const row = await screen.findByTestId("agent-row");
     expect(row).toHaveTextContent("بوبا العربية");
     expect(row).not.toHaveTextContent("BUPA");
-    expect(screen.getByTestId("agent-patterns")).toHaveTextContent("بوبا العربية");
+    expect(screen.getByTestId("followup-table")).toHaveTextContent("بوبا العربية");
   });
 
   it("shows no risk column while the risk model is synthetic, only the rules' problems and why", async () => {

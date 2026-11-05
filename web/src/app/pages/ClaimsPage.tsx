@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { canApprove, canChange } from "../../shared/roles";
+import { desksOf, canChange } from "../../shared/roles";
 import { useSearchParams } from "react-router-dom";
 import { useAuth } from "../auth";
 import { CheckPanel } from "../components/claims/CheckPanel";
@@ -33,7 +33,7 @@ export function ClaimsPage() {
         ))}
       </div>
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`} className="tab-panel">
-        {tab === "recover" && <RecoverPanel canEdit={canChange(me, "recovery")} canApprove={canApprove(me, "recovery")} reloadKey={reloadKey} />}
+        {tab === "recover" && <RecoverPanel canEdit={canChange(me, "recovery")} canApprove={desksOf(me).length > 0} reloadKey={reloadKey} />}
         {tab === "check" && <CheckPanel />}
         {tab === "codes" && <CodesPanel canEdit={canEdit} />}
         {tab === "data" && <DataPanel canEdit={canEdit} onLoaded={() => setReloadKey((k) => k + 1)} />}

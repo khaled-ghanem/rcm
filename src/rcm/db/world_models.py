@@ -206,6 +206,8 @@ class ClaimDecision(Base):
     remark: Mapped[str | None] = mapped_column(Text, nullable=True)
     info_request: Mapped[str | None] = mapped_column(Text, nullable=True)  # what the payer asked for (NPHIES CommunicationRequest)
     decided_on: Mapped[date] = mapped_column(Date)
+    # Actual receipt at the provider, not the date a historical file was uploaded.
+    received_on: Mapped[date | None] = mapped_column(Date, nullable=True)
 
 
 class ClaimDocument(Base):
@@ -420,6 +422,8 @@ class RecoveryPackage(Base):
     """
 
     __tablename__ = "recovery_packages"
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    __mapper_args__ = {"version_id_col": version}
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True)
     claim_ref: Mapped[str] = mapped_column(String(64), index=True)
@@ -431,7 +435,7 @@ class RecoveryPackage(Base):
     priority: Mapped[float] = mapped_column(Float, default=0.0)  # expected recovery in SAR
     deadline: Mapped[date | None] = mapped_column(Date, nullable=True)
     sending: Mapped[bool] = mapped_column(default=False)  # does it send anything to the payer
-    body: Mapped[dict] = mapped_column(JSON, default=dict)
+    body: Mapped[dict] = mapped_column(EncryptedJSON, default=dict)
     created_by: Mapped[str] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     reviewed_by: Mapped[str | None] = mapped_column(String(100), nullable=True)

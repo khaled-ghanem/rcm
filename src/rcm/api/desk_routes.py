@@ -439,11 +439,13 @@ def register_desk_routes(app: FastAPI) -> None:
 
     @app.get("/v1/recovery/cards")
     def list_cards(request: Request, user: User = Depends(require_role("viewer"))):
+        physician_desk(request, user)
         with request.app.state.sessions() as db:
             return {"cards": json_safe(cards.listing(db, user.tenant_id))}
 
     @app.get("/v1/recovery/cards/{key}")
     def get_card(key: str, request: Request, user: User = Depends(require_role("viewer"))):
+        physician_desk(request, user)
         with request.app.state.sessions() as db:
             def one() -> dict[str, Any]:
                 card = cards.card_row(db, user.tenant_id, key)

@@ -77,6 +77,7 @@ from rcm.recovery_agent import (
     sufficiency,
 )
 from rcm.recovery_agent import days as stay
+from rcm.recovery_agent.deadlines import for_item
 from rcm.recovery_agent.intake import DeniedItem, denied_items
 from rcm.recovery_agent.playbooks import CODING, Finding, Investigator
 from rcm.recovery_agent.tools import CaseView, DocView, ItemView, Toolbox
@@ -90,6 +91,7 @@ from rcm.recovery_agent.types import (
     ROUTE_SETTLEMENT,
     TASK_EMERGENCY_CARE,
 )
+from rcm.recovery_agent.workflow import sent_items
 from rcm.world.kb import is_sandbox
 from rcm.world.mechanisms import ROUTE_CORRECTED, ROUTE_DISPUTE, ROUTE_INFORMATION, ROUTE_JUSTIFIED
 from rcm.world.official import PAYER_REVIEW_DAYS, SOURCE_EXEC
@@ -199,22 +201,23 @@ def classify(case: CaseView, d: DeniedItem, f: Finding) -> dict[str, Any]:
     finding decides (rcm.recovery_agent.playbooks); the triage only names the bucket and the paper, so the list and the
     agent's package always say the same thing."""
     item, code = d.item, d.code
+    routes = {**ROUTE_PATHWAY, ROUTE_CORRECTED: RE_ADJUDICATION} if case.paid_items else ROUTE_PATHWAY
     out: dict[str, Any] = {"bucket": REVIEW, "pathway": NO_SUBMISSION, "summary_en": f.note, "summary_ar": f.note_ar,
                            "fix_en": None, "fix_ar": None, "request": None}
     if f.action == ACTION_CORRECT:  # the claim's own information: fixed and sent again, never a letter
-        pathway = FIX_RESEND if f.corrections.get("kind") == "fix_resend" else ROUTE_PATHWAY.get(f.route or "",
-                                                                                                    CANCEL_REISSUE)
+        pathway = FIX_RESEND if f.corrections.get("kind") == "fix_resend" else routes.get(
+            f.route or "", RE_ADJUDICATION if case.paid_items else CANCEL_REISSUE)
         out.update(bucket=READY, pathway=pathway, fix_en=f.note, fix_ar=f.note_ar)
         return out
     if f.action == ACTION_APPEAL:
-        out.update(bucket=READY, pathway=ROUTE_PATHWAY.get(f.route or "", RE_ADJUDICATION))
+        out.update(bucket=READY, pathway=routes.get(f.route or "", RE_ADJUDICATION))
         refs = ", ".join(f.corrections.get("pa_refs", []))
-        if f.route == ROUTE_CORRECTED and refs:
+        if f.route == ROUTE_CORRECTED and refs and not case.paid_items:
             out.update(fix_en=f"Cancel claim {case.claim_ref} (reason: wrong information), then send it again with "
                               f"approval number {refs}.",
                        fix_ar=f"ألغِ المطالبة {case.claim_ref} (سبب الإلغاء: معلومة خاطئة)، ثم أرسلها من جديد ومعها "
                               f"رقم الموافقة {router.iso(refs)}.")
-        elif refs and f.corrections.get("no_cancel"):
+        elif refs and (f.corrections.get("no_cancel") or case.paid_items):
             out.update(fix_en=f"Do not cancel claim {case.claim_ref}: the payer paid part of it. Send a re-adjudication "
                               f"Communication for item {item.seq} stating approval {refs}, with the approval notice.",
                        fix_ar=f"لا تُلغِ المطالبة {case.claim_ref}: دفعت شركة التأمين جزءًا منها. أرسل رسالة Communication "
@@ -256,7 +259,7 @@ def _deadline(windows: Callable[[str, date], int], case: CaseView, item, waiting
     """The day the hospital must answer this denial by; none while a sent package waits for the payer."""
     if waiting or not item.decisions:
         return None
-    return item.last["decided_on"] + timedelta(days=windows(case.payer, case.service_date))
+    return for_item(windows, case.payer, case.service_date, item.last)["date"]
 
 
 def queue_of(code: str | None, bucket: str, action: str, tasks: list[dict] | None = None) -> str:
@@ -289,11 +292,17 @@ def triage_case(tools: Toolbox, case: CaseView, windows: Callable[[str, date], i
     payer_due = (date.fromisoformat(package["sent_on"]) + timedelta(days=PAYER_REVIEW_DAYS)
                  if waiting and package and package.get("sent_on") else None)
     out = []
+    pending_reply = bool(package and package["status"] in ("approved", "sent") and any(
+        i.seq in package.get("covered_items", []) and i.decisions and i.last["round"] <= package["round"] for i in case.items))
     for d in denied_items(case):
         f = investigator.investigate(d)
         c = classify(case, d, f)
         _emergency_guard(case, d, c)
         item = d.item
+        covered = bool(package and item.seq in package.get("covered_items", []))
+        answered = bool(package and item.last["round"] > package["round"])
+        waiting = bool(package and package["status"] == "sent" and covered and not answered)
+        in_followup = pending_reply and covered
         request: router.DocRequest | None = c.pop("request")
         on_file = router.on_file(request, case) if request is not None and request.doc_type != "contract" else []
         resolution = resolutions.get((case.claim_ref, item.seq))
@@ -308,7 +317,9 @@ def triage_case(tools: Toolbox, case: CaseView, windows: Callable[[str, date], i
             "meaning_ar": meaning(d.code, "ar"), "payer_note": d.remark or None, "info_request": d.info_request,
             "at_stake": d.at_stake, **c, "action": f.action, "route": f.route, "confidence": round(f.confidence, 2),
             "owner": owner(d.code), "deadline": _deadline(windows, case, item, waiting), "waiting": waiting,
-            "payer_due": payer_due, "package": package,
+            "deadline_info": for_item(windows, case.payer, case.service_date, item.last),
+            "payer_due": payer_due if waiting else None, "package": package, "in_followup": in_followup,
+            "ready_reason_en": f.note, "ready_reason_ar": f.note_ar,
             "request": request.as_dict() if request is not None else None,
             "on_file": [{"doc_ref": doc.doc_ref, "doc_type": doc.doc_type, "title": doc.title} for doc in on_file],
             "resolution": resolution, "queue": queue_of(d.code, c["bucket"], f.action, f.tasks),
@@ -323,9 +334,11 @@ def triage_case(tools: Toolbox, case: CaseView, windows: Callable[[str, date], i
             **({"benefits": benefits.for_line(tables, case.payer, item.service_name)}
                if tables and d.code in benefits.LIMIT_CODES else {}),
         })
+    glance = [{k: x.get(k) for k in ("item_seq", "service_name", "bucket", "in_followup", "state", "queue")} for x in out]
     claim_stake = round(sum(x["at_stake"] for x in out), 2)
     for x in out:  # the claim's own totals, for the package of the whole claim
         x["claim_lines"], x["claim_at_stake"] = len(out), claim_stake
+        x["claim_overview"] = glance
     return out
 
 
@@ -366,7 +379,8 @@ def _packages(db: Session, tenant: str) -> dict[str, dict]:
         if p.claim_ref not in out or (p.round, p.id) > (out[p.claim_ref].round, out[p.claim_ref].id):
             out[p.claim_ref] = p
     return {ref: {"id": p.id, "status": p.status, "round": p.round,
-                  "sent_on": p.sent_on.isoformat() if p.sent_on else None} for ref, p in out.items()}
+                  "sent_on": p.sent_on.isoformat() if p.sent_on else None,
+                  "covered_items": sorted(sent_items(p.body))} for ref, p in out.items()}
 
 
 def stored_resolutions(db: Session, tenant: str) -> dict[tuple[str, int], dict]:
@@ -440,7 +454,8 @@ def revision(db: Session, tenant: str) -> tuple:
     parts += list(db.execute(select(func.count(PayerSetting.id), func.max(PayerSetting.updated_at))
                              .where(PayerSetting.tenant_id == tenant)).one())
     parts += list(db.execute(select(func.count(RecoveryPackage.id), func.max(RecoveryPackage.id),
-                                    func.max(RecoveryPackage.reviewed_at)).where(RecoveryPackage.tenant_id == tenant)).one())
+                                    func.max(RecoveryPackage.reviewed_at), func.sum(RecoveryPackage.version))
+                             .where(RecoveryPackage.tenant_id == tenant)).one())
     parts += list(db.execute(select(func.count(ClinicianLink.id), func.max(ClinicianLink.id),
                                     func.max(ClinicianLink.answered_at), func.max(ClinicianLink.decided_at),
                                     func.sum(ClinicianLink.attempts)).where(ClinicianLink.tenant_id == tenant)).one())

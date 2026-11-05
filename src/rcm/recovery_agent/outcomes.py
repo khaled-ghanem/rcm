@@ -5,8 +5,8 @@ C48 / C53 / C14).
   each answered line of a claim whose package was sent becomes that claim's next round, as one answer typed in the
   package drawer would (`RecoveryService.record_response`). Lines of claims nothing was sent for are counted, not
   guessed at.
-* **Money states, never mixed** (C53): prepared (packages waiting for review or sending), submitted (sent), verified
-  recovered (paid in the payer's later answer, nothing else counts), written off and sent to patient accounts (people's
+* **Money states, never mixed** (C53): prepared (packages waiting for review or sending), submitted (sent), additional
+  accepted amounts (payer adjudication, not cash receipts), written off and sent to patient accounts (people's
   decisions), lapsed (a deadline passed with nothing prepared).
 * **Learned chances** (C14): per payer and reason code, the share of answered appeals the payer paid, as a Wilson lower
   bound once there are MIN_ANSWERED answers, so a few lucky answers never look like a sure thing.
@@ -24,6 +24,7 @@ import pandas as pd
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from rcm.admin import branches
 from rcm.batch.excel import sanitize_cell
 from rcm.db.world_models import Claim, ClaimDecision, ClaimItem, RecoveryLineState, RecoveryPackage
 
@@ -119,36 +120,59 @@ def money(db: Session, tenant: str, lines: list[dict[str, Any]], today: date | N
     return out
 
 
-def load_responses(service: Any, sessions: Any, tenant: str, user: str, frame: pd.DataFrame) -> dict[str, int]:
+def load_responses(service: Any, sessions: Any, tenant: str, user: str, frame: pd.DataFrame,
+                   sites: frozenset[int] | None = None) -> dict[str, int]:
     """The payers' answers in a sheet (canonical columns from the mapper: claim_ref, item_seq or service_code, outcome,
     approved_amount, reason_codes, remark, decided_on). One new round per claim whose package was sent; claims with no
     sent package, unknown lines and answers already recorded are counted as skipped."""
     from rcm.recovery_agent.service import NotFound, RecoveryError
 
+    frame = frame.astype(object).where(pd.notna(frame), None)
     rows = [r for r in frame.to_dict("records") if r.get("claim_ref") and r.get("outcome")]
     by_claim: dict[str, list[dict]] = defaultdict(list)
     for r in rows:
         by_claim[str(r["claim_ref"]).strip()].append(r)
     recorded = lines = skipped = 0
     with sessions() as db:
-        items = {(ref, code): seq for ref, code, seq in db.execute(
+        allowed = set(db.scalars(select(Claim.claim_ref).where(
+            Claim.tenant_id == tenant, *([branches.clause(Claim.site_id, sites)] if sites is not None else []))))
+        items: dict[tuple[str, str], list[int]] = defaultdict(list)
+        for ref, code, seq in db.execute(
             select(Claim.claim_ref, ClaimItem.service_code, ClaimItem.seq).join(Claim, Claim.id == ClaimItem.claim_id)
-            .where(Claim.tenant_id == tenant, Claim.claim_ref.in_(list(by_claim))))}
+            .where(Claim.tenant_id == tenant, Claim.claim_ref.in_(list(by_claim)))):
+            items[(ref, code)].append(seq)
     for ref, group in by_claim.items():
+        if ref not in allowed:
+            skipped += len(group)
+            continue
         answers = []
         for r in group:
-            seq = r.get("item_seq")
-            seq = int(float(seq)) if seq not in (None, "") else items.get((ref, str(r.get("service_code") or "").strip()))
+            try:
+                seq = r.get("item_seq")
+                if seq not in (None, ""):
+                    number = float(seq)
+                    if not number.is_integer():
+                        raise ValueError("item sequence must be an integer")
+                    seq = int(number)
+                else:
+                    found = items.get((ref, str(r.get("service_code") or "").strip()), [])
+                    seq = found[0] if len(found) == 1 else None
+                # An upload date is not a payer decision or a provider receipt date.
+                decided = date.fromisoformat(str(r.get("decided_on") or "")[:10])
+                received = date.fromisoformat(str(r["received_on"])[:10]) if r.get("received_on") else None
+            except (TypeError, ValueError, OverflowError):
+                skipped += 1
+                continue
             if seq is None:
                 skipped += 1
                 continue
             answers.append({"item_seq": seq, "outcome": r["outcome"], "approved_amount": r.get("approved_amount") or 0.0,
                             "approved_qty": r.get("approved_qty"),
                             "reason_codes": [c for c in str(r.get("reason_codes") or "").split(";") if c],
-                            "remark": r.get("remark")})
+                            "remark": r.get("remark"), "decided_on": decided, "received_on": received})
         if not answers:
             continue
-        decided = date.fromisoformat(str(group[0].get("decided_on") or date.today().isoformat())[:10])
+        decided = answers[0]["decided_on"]
         try:
             service.record_response(tenant, ref, decided, answers, user)
         except (RecoveryError, NotFound):  # nothing was sent for this claim, or its answer is already in

@@ -24,6 +24,7 @@ from datetime import date, timedelta
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from rcm.recovery_agent.deadlines import for_item
 from rcm.recovery_agent.drafting import compose
 from rcm.recovery_agent.intake import DeniedItem, denied_items
 from rcm.recovery_agent.playbooks import Finding, Investigator
@@ -50,7 +51,7 @@ from rcm.recovery_agent.types import (
 )
 from rcm.recovery_agent.verify import verify
 from rcm.world.mechanisms import ROUTE_CORRECTED, ROUTE_DISPUTE, ROUTE_INFORMATION, ROUTE_JUSTIFIED
-from rcm.world.official import RESPONSE_DAYS, SOURCE_EXEC
+from rcm.world.official import SOURCE_EXEC
 
 ESCALATE = {ROUTE_CORRECTED: ROUTE_DISPUTE, ROUTE_JUSTIFIED: ROUTE_DISPUTE, ROUTE_INFORMATION: ROUTE_DISPUTE,
             ROUTE_DISPUTE: ROUTE_SETTLEMENT}
@@ -136,8 +137,9 @@ class PlaybookAgent:
                 entries.append((d, self._stop(finding, ("The payer's answer stands.", "قرار شركة التأمين قائم."))))
                 continue
             if LATE_CODE in answer.reason_codes:
-                entries.append((d, self._stop(finding, ("The reply was late; the denial stands.",
-                                                        "جاء الرد متأخرًا: الرفض قائم."))))
+                entries.append((d, Finding(ACTION_REVIEW, label="timeliness review",
+                                           note="The payer alleges a late reply. Review receipt, submission evidence and the applicable policy before closure.",
+                                           note_ar="تدعي شركة التأمين تأخر الرد. راجع تاريخ الاستلام وإثبات الإرسال والمهلة المطبقة قبل اتخاذ قرار الإغلاق.")))
             elif UNSUPPORTED.search(answer.remark):
                 entries.append((d, Finding(ACTION_REVIEW, label="payer disputes our evidence",
                                            note="The payer says our statements are not supported; a person reviews.",
@@ -226,10 +228,7 @@ class PlaybookAgent:
 
     @staticmethod
     def _deadline(tools: Toolbox, case: CaseView, decided: date) -> date:
-        setting = tools.payer_setting(case.payer, "resubmission_window_days")
-        days = int(setting.data["value"]) if setting else None
-        if days is None:
-            clause = next((c for c in tools.clauses(case.payer, case.service_date, ("resubmission",))
-                           if c.data["meaning"].get("resubmission_window_days")), None)
-            days = int(clause.data["meaning"]["resubmission_window_days"]) if clause else RESPONSE_DAYS
-        return decided + timedelta(days=days)
+        windows = tools.resubmission_windows()
+        decisions = [i.last for i in case.items if i.cut]
+        return min((for_item(windows, case.payer, case.service_date, d)["date"] for d in decisions),
+                   default=decided + timedelta(days=windows(case.payer, case.service_date)))

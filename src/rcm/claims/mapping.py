@@ -56,6 +56,7 @@ SYNONYMS: dict[str, dict[str, tuple[str, ...]]] = {
                    "payer remark", "last approval staff remarks", "سبب الرفض", "ملاحظات", "ملاحظة شركة التأمين"),
         "decided_on": ("decision date", "adjudication date", "response date", "remittance date", "approval date",
                        "last approval datetime", "last approval date time", "تاريخ القرار", "تاريخ الرد"),
+        "received_on": ("received on", "received date", "rejection received date", "تاريخ استلام الرفض", "تاريخ استلام الرد"),
         "submitted_on": ("submission date", "submitted on", "sent date", "submit date", "تاريخ الرفع", "تاريخ الإرسال"),
         "member_id": ("member id", "member no", "member number", "membership no", "card no", "insurance id",
                       "policy member", "رقم العضوية", "رقم البطاقة", "رقم بطاقة التأمين"),
@@ -107,16 +108,16 @@ SYNONYMS: dict[str, dict[str, tuple[str, ...]]] = {
 }
 SYNONYMS["responses"] = {f: SYNONYMS["claims"][f] for f in (
     "claim_ref", "item_seq", "service_code", "outcome", "amount", "approved_amount", "approved_qty", "reason_codes",
-    "remark", "decided_on")}
+    "remark", "decided_on", "received_on")}
 REQUIRED = {
     "claims": ("claim_ref", "payer", "service_date", "service_code"),
     "responses": ("claim_ref",),
     "approvals": ("pa_ref", "member_id", "payer", "service_code", "approved_qty", "decided_on", "valid_until"),
     "coverage": ("member_id", "payer", "policy_start", "policy_end"),
 }
-DATES = {"claims": ("service_date", "decided_on", "submitted_on", "admission_date", "discharge_date"),
+DATES = {"claims": ("service_date", "decided_on", "received_on", "submitted_on", "admission_date", "discharge_date"),
          "approvals": ("decided_on", "valid_until"), "coverage": ("policy_start", "policy_end"),
-         "responses": ("decided_on",)}
+         "responses": ("decided_on", "received_on")}
 # columns that are never read, kept or shown: a patient's name and contact details
 PRIVATE = ("patient name", "member name", "name", "full name", "mobile", "phone", "mobile no", "email", "address",
            "اسم المريض", "اسم العضو", "الاسم", "جوال", "الجوال", "رقم الجوال", "الهاتف", "العنوان")

@@ -72,6 +72,9 @@ def test_each_desk_decides_its_own_lines_and_packages(client, noor):
     assert refused.status_code == 403 and refused.json()["error"]["code"] == "desk_role"
     assert client.post(f"/v1/recovery/packages/{fix['id']}/approve", json={}, headers=who("prep")).json()["error"]["code"] == "service_role"
     assert client.post(f"/v1/recovery/packages/{fix['id']}/approve", json={}, headers=who("spec")).json()["status"] == "approved"
+    sent = client.post(f"/v1/recovery/packages/{fix['id']}/sent", json={}, headers=who("prep"))
+    assert sent.status_code == 200 and sent.json()["status"] == "sent"
+    assert sent.json()["reviewed_by"] == "spec"
     # a clinical appeal: only the claims physician decides it
     reading = _paper(client, who, refs["mn-procedure"], "mn-procedure-enough")
     assert reading["sufficient"] and reading["review"]["card"]["key"] == "generic" and reading["paper"]
@@ -183,7 +186,9 @@ def test_stay_days_are_argued_day_by_day(client, noor):
 
 def test_cards_the_payers_conditions_and_the_reviewers_labels(client, noor):
     who, refs = noor
-    listed = client.get("/v1/recovery/cards", headers=who("look")).json()["cards"]
+    assert client.get("/v1/recovery/cards", headers=who("look")).status_code == 403
+    assert client.get("/v1/recovery/cards", headers=who("spec")).status_code == 403
+    listed = client.get("/v1/recovery/cards", headers=who("doc")).json()["cards"]
     assert len(listed) == len(cards.DRAFTS) and all(c["shared"] and c["versions"][0]["status"] == "draft" for c in listed)
     shared = client.post("/v1/recovery/cards/mri-lumbar/versions/1/approve", json={"reviewer": "Dr. X"}, headers=who("doc"))
     assert shared.status_code == 403 and shared.json()["error"]["code"] == "shared_card"
@@ -203,7 +208,8 @@ def test_cards_the_payers_conditions_and_the_reviewers_labels(client, noor):
         "payer": "TAWUNIYA", "kind": "diagnosis", "text": "Vitamin D only with osteoporosis or CKD", "codes": ["M81", "N18"],
         "source": "TAWUNIYA remark, October"})
     assert cond.status_code == 201
-    got = client.get("/v1/recovery/cards/vitamin-d", headers=who("look")).json()
+    assert client.get("/v1/recovery/cards/vitamin-d", headers=who("look")).status_code == 403
+    got = client.get("/v1/recovery/cards/vitamin-d", headers=who("doc")).json()
     assert got["payer_criteria"][0]["codes"] == ["M81", "N18"]
     # the reviewer in a supervised pilot: the physician's verdict beside the reviewer's
     assert client.put("/v1/admin/settings/recovery", json={"reviewer": "supervised"}, headers=who("boss")).json()["reviewer"] == "supervised"

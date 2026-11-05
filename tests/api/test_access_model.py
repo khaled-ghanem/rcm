@@ -138,7 +138,10 @@ def test_the_organization_may_ask_for_four_eyes(org):
                      service_date=date(2025, 3, 1), submitted_on=date(2025, 3, 3), origin="uploaded"))
         for n in (1, 2):
             db.add(RecoveryPackage(tenant_id="noor", claim_ref="C-9", round=n, status="draft", agent="playbook",
-                                   payer="BUPA", body={}, created_by="appr"))
+                                   payer="BUPA", sending=True, body={"actions": [{
+                                       "item_seq": 1, "action": "correct", "route": "fix_resend", "reason_code": "123",
+                                       "note": "Correct the rejected message", "confidence": 1, "at_stake": 100}]},
+                                   created_by="appr"))
         db.commit()
         first, second = [p.id for p in db.query(RecoveryPackage).order_by(RecoveryPackage.id)]
     assert client.post(f"/v1/recovery/packages/{first}/approve", headers=who("appr")).status_code == 200  # off by default

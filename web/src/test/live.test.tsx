@@ -40,7 +40,8 @@ describe("LivePage", () => {
     admin.unmount();
     mount();
     await userEvent.type(screen.getByLabelText("API key (optional)"), "tq_live_abcdefgh");
-    expect(screen.getByTestId("live-curl")).toHaveTextContent("X-API-Key: tq_live_abcdefgh");
+    expect(screen.getByLabelText("API key (optional)")).toHaveAttribute("type", "password");
+    expect(screen.getByTestId("live-curl")).not.toHaveTextContent("tq_live_abcdefgh");
     await userEvent.click(screen.getByTestId("live-send"));
     const result = await screen.findByTestId("live-result");
     expect(result).toHaveTextContent("Status 200 · server 41 ms");

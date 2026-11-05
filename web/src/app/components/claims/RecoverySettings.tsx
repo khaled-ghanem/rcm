@@ -1,26 +1,19 @@
-import { useEffect, useState, type ReactNode } from "react";
-import { NavLink, useNavigate } from "react-router-dom";
-import { getBench } from "../../../shared/api/claims";
+import { type ReactNode } from "react";
+import { NavLink, Navigate, useNavigate } from "react-router-dom";
+import { desksOf } from "../../../shared/roles";
 import { useAuth } from "../../auth";
 import { useT } from "../../../shared/i18n";
 import { BenchPanel } from "./BenchPanel";
 
-/**
- * Recovery's settings, one place for them (a SaaS settings area: its sections listed beside the content, the current one
- * marked): the criteria cards, the organization's letter style, and in a demonstration organization the test cases.
- * The test cases used to sit under the work list; they check the agent, they are not daily work.
- */
+/** Letter settings for staff, with clinical criteria reserved for the physician's desk. */
 export function RecoverySettings({ at, children }: { at: "cards" | "style" | "bench"; children: ReactNode }) {
   const t = useT();
-  const { token } = useAuth();
-  const [bench, setBench] = useState(at === "bench");
-  useEffect(() => {  // the test cases exist only in a demonstration organization (the server answers 409 elsewhere)
-    if (token && !bench) getBench(token).then((b) => setBench(b.written)).catch(() => setBench(false));
-  }, [token, bench]);
+  const { me } = useAuth();
+  const clinical = desksOf(me).includes("physician");
+  if (at === "bench" || (at === "cards" && !clinical)) return <Navigate to="/recovery/settings/style" replace />;
   const items: { key: typeof at; to: string; label: string }[] = [
-    { key: "cards", to: "/recovery/settings/cards", label: t("svc.recovery.view.cards") },
+    ...(clinical ? [{ key: "cards" as const, to: "/recovery/settings/cards", label: t("svc.recovery.view.cards") }] : []),
     { key: "style", to: "/recovery/settings/style", label: t("svc.recovery.view.style") },
-    ...(bench ? [{ key: "bench" as const, to: "/recovery/settings/bench", label: t("bench.title") }] : []),
   ];
   return (
     <div className="settings-layout" data-testid="recovery-settings">

@@ -1687,3 +1687,50 @@
 .app-shell .report-sec.report-figures { max-inline-size: none; }
 .app-shell .report-figures .kpis .kpi { flex: 1 1 9rem; }
 .app-shell .settings-main td .link-btn { white-space: nowrap; }
+
+/* Recovery operations: readable evidence, explicit handoff, and calm status hierarchy. */
+.app-shell .deadline-cell { display: grid; gap: .25rem; font-size: .8125rem; white-space: normal; min-inline-size: 8rem; }
+.app-shell .deadline-cell small, .app-shell .deadline-source { color: var(--muted); }
+.app-shell .deadline-source summary { cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.app-shell .deadline-source > div { max-inline-size: 20rem; padding: .65rem; border-inline-start: 2px solid var(--accent); background: var(--surface-2); }
+.app-shell .deadline-source p { margin: .25rem 0; }
+.app-shell .followup-summary, .app-shell .papers-summary { padding: .9rem 1rem; background: var(--surface-2); border-radius: 10px; line-height: 1.8; }
+.app-shell .papers-summary { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem 1rem; font-size: .8125rem; }
+.app-shell .papers-summary > span { font-weight: 600; }
+.app-shell .followup .tri-toolbar { flex-wrap: wrap; margin-block: 1rem; }
+.app-shell .followup .wl-tabs { flex-wrap: wrap; gap: .35rem; }
+.app-shell .followup .pkg-table { min-inline-size: 760px; }
+.app-shell .followup .pkg-table td { padding-block: 1rem; white-space: normal; }
+.app-shell .followup .cell-sub { display: block; margin-block-start: .35rem; color: var(--muted); font-size: .75rem; }
+.app-shell .followup .status-chip { white-space: normal; }
+.app-shell .followup-to_send { color: var(--green); background: var(--green-bg, var(--surface-2)); }
+.app-shell .reply-timeline { list-style: none; display: flex; flex-wrap: wrap; gap: .75rem 1.5rem; padding: 1rem 0; border-block-end: 1px solid var(--line); }
+.app-shell .reply-timeline li { display: grid; gap: .25rem; font-size: .8125rem; }
+.app-shell .reply-coverage, .app-shell .reply-readiness { background: var(--surface-2); padding: .8rem 1rem; border-radius: 8px; }
+.app-shell .reply-readiness p { margin-block-end: 0; }
+.app-shell .claim-overview li { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem; padding-block: .5rem; border-block-end: 1px solid var(--line); }
+.app-shell .claim-overview bdi { flex: 1; }
+.app-shell .style-preview { margin-block: 1.5rem; }
+.app-shell .letter-sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: clamp(1rem, 4vw, 2rem); min-block-size: 10rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.app-shell .pa-desk-head { margin-block-end: 1rem; }
+.app-shell .pa-scope { color: var(--muted); background: var(--surface-2); border-inline-start: 3px solid var(--accent); padding: .8rem 1rem; font-size: .875rem; line-height: 1.8; margin-block: 1rem; }
+.app-shell .tri-layout .tri-service, .app-shell .tri-layout .tri-meaning { white-space: normal; overflow: visible; text-overflow: clip; max-inline-size: 22rem; overflow-wrap: anywhere; line-height: 1.65; }
+.app-shell .tri-table .tri-when-cell { white-space: normal; }
+.app-shell .tri-table td { vertical-align: top; padding-block: 1rem; }
+.app-shell .followup button:focus-visible, .app-shell .deadline-source summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (max-width: 700px) {
+  .app-shell .followup .wl-tabs { inline-size: 100%; }
+  .app-shell .followup .wl-tab { flex: 1 1 auto; }
+  .app-shell .papers-summary { align-items: flex-start; flex-direction: column; }
+  .app-shell .tri-layout .tri-service, .app-shell .tri-layout .tri-meaning { max-inline-size: 100%; }
+}
+
+/* A request's line table scrolls inside its card on narrow screens. */
+.app-shell .worklist-body > *, .app-shell .request-detail { min-inline-size: 0; }
+.app-shell .request-detail .table-wrap { max-inline-size: 100%; overflow-x: auto; }
+.app-shell .request-item-title, .app-shell .issue-title, .app-shell .issue-why, .app-shell .issue-fix { overflow-wrap: anywhere; }
+@media (max-width: 1000px) {
+  .app-shell .worklist-body { grid-template-columns: minmax(0, 1fr); }
+  .app-shell .request-detail { position: static; }
+}
+.app-shell .request-detail { scroll-margin-block-start: 5rem; }

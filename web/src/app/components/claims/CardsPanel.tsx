@@ -99,7 +99,7 @@ export function CardsPanel({ decides }: { decides: boolean }) {
               <ul className="plain small">
                 {v.body.criteria.map((c) => (
                   <li key={c.key}><strong dir="auto">{ar ? c.ar : c.en}</strong>
-                    {(ar ? c.evidence_ar : c.evidence_en) && <span className="muted" dir="auto"> — {ar ? c.evidence_ar : c.evidence_en}</span>}
+                    {(ar ? c.evidence_ar : c.evidence_en) && <span className="muted" dir="auto"> · {ar ? c.evidence_ar : c.evidence_en}</span>}
                     {c.codes?.length ? <span className="muted"> (<Ltr>{c.codes.join(", ")}</Ltr>)</span> : null}</li>
                 ))}
               </ul>
@@ -126,7 +126,7 @@ export function CardsPanel({ decides }: { decides: boolean }) {
               {detail.payer_criteria.map((p) => (
                 <li key={p.id}><strong dir="auto">{p.payer}</strong>: <span dir="auto">{p.text}</span>
                   {p.codes.length > 0 && <> (<Ltr>{p.codes.join(", ")}</Ltr>)</>}
-                  <span className="muted"> — {t("cards.source")}: <bdi dir="auto">{p.source}</bdi></span>
+                  <span className="muted"> · {t("cards.source")}: <bdi dir="auto">{p.source}</bdi></span>
                   {decides && <button type="button" className="link-btn" onClick={() => void drop(p.id)}>{t("cards.remove")}</button>}</li>
               ))}
             </ul>

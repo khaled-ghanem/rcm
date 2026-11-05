@@ -364,7 +364,7 @@ export function DoctorQuestions({ line, decides, canEdit, reloadKey, onChanged }
                 <ul className="plain small">
                   {l.answer.answers.map((a) => {
                     const q = l.questions.find((x) => x.key === a.key);
-                    return <li key={a.key}><strong dir="auto">{q ? (lang === "ar" ? q.ar : q.en) : a.key}</strong>: {enumLabel(t, "desk.choice", a.choice)}{a.words && <> — <bdi dir="auto">{a.words}</bdi></>}{a.value && <> (<bdi dir="auto">{a.value}</bdi>)</>}</li>;
+                    return <li key={a.key}><strong dir="auto">{q ? (lang === "ar" ? q.ar : q.en) : a.key}</strong>: {enumLabel(t, "desk.choice", a.choice)}{a.words && <> · <bdi dir="auto">{a.words}</bdi></>}{a.value && <> (<bdi dir="auto">{a.value}</bdi>)</>}</li>;
                   })}
                 </ul>
                 {l.answer.addendum && l.state === "answered" && (

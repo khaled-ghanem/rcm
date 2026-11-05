@@ -29,7 +29,7 @@ DESK_OF_ROLE = {"approver": SPECIALIST_DESK, "physician": PHYSICIAN_DESK}  # the
 # (method, path) -> the service and the level it needs (None: the top one)
 TOP_ROUTES: list[tuple[str, re.Pattern[str], str, str | None]] = [
     # the deciding routes: the physician's level reaches them, the route checks the desk (`desks`)
-    ("POST", re.compile(r"^/v1/recovery/packages/\d+/(approve|reject|sent)$"), "recovery", "physician"),
+    ("POST", re.compile(r"^/v1/recovery/packages/\d+/(approve|reject)$"), "recovery", "physician"),
     ("POST", re.compile(r"^/v1/recovery/lines/(writeoff|patient|reopen|valid)$"), "recovery", "physician"),
     ("POST", re.compile(r"^/v1/recovery/batch/approve$"), "recovery", "physician"),
     ("POST", re.compile(r"^/v1/recovery/links/\d+/(take|close)$"), "recovery", "physician"),

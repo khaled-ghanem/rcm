@@ -202,7 +202,10 @@ def ingest_claims(sessions: sessionmaker[Session], tenant_id: str, user: str, fr
                                                                        required=outcome != "denied") or 0.0,
                         "approved_qty": _number(r.get("approved_qty"), n, "approved_qty", required=False),
                         "reason_codes": _list(r.get("reason_codes")), "remark": r.get("remark"),
-                        "decided_on": _day(r.get("decided_on"), n, "decided_on")}
+                        "decided_on": _day(r.get("decided_on"), n, "decided_on"),
+                        "received_on": _day(r["received_on"], n, "received_on") if r.get("received_on") else None}
+            if decision["received_on"] is not None and decision["received_on"] < decision["decided_on"]:
+                raise KbError(f"row {n}: receipt cannot precede the payer's decision")
         details = {k: r[k] for k in ITEM_DETAILS if r.get(k) not in (None, "")}
         sbs_raw = str(r.get("sbs_code") or "").strip()
         head["items"].append({"seq": seq, "service_code": _text(r["service_code"], n, "service_code"),
@@ -243,7 +246,8 @@ def ingest_claims(sessions: sessionmaker[Session], tenant_id: str, user: str, fr
                     d = item["decision"]
                     db.add(ClaimDecision(claim_id=row.id, round=1, item_seq=item["seq"], outcome=d["outcome"],
                                          approved_qty=d["approved_qty"], approved_amount=d["approved_amount"],
-                                         reason_codes=d["reason_codes"], remark=d["remark"], decided_on=d["decided_on"]))
+                                         reason_codes=d["reason_codes"], remark=d["remark"], decided_on=d["decided_on"],
+                                         received_on=d.get("received_on")))
         db.add(AuditLog(tenant_id=tenant_id, user_id=user, action="claims_uploaded", object_type="claims", object_id=str(len(claims))))
         db.commit()
     return {"claims": len(claims), "items": sum(len(c["items"]) for c in claims.values()), "replaced": len(existing)}

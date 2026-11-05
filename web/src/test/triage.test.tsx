@@ -87,8 +87,8 @@ describe("TriagePanel", () => {
     mount();
     expect(await screen.findByTestId("tri-tabs")).toBeInTheDocument();
     expect(screen.queryByTestId("tri-kpis")).toBeNull();  // the figures are on the Report tab, not on the work list
-    expect(screen.getByTestId("tri-queue-specialist")).toHaveTextContent("Rejections & coding specialist");
-    expect(screen.getByTestId("tri-queue-physician")).toHaveTextContent("Claims physician");
+    expect(screen.getByTestId("tri-queue-specialist")).toHaveTextContent("Administrative and technical");
+    expect(screen.getByTestId("tri-queue-physician")).toHaveTextContent("Clinical");
     const tabs = screen.getByTestId("tri-tabs");
     expect(within(tabs).getAllByRole("button").map((x) => x.textContent)).toEqual(["Ready now1", "Write-off basket3"]);  // empty views hidden
     expect(screen.getByTestId("tri-tab-ready")).toHaveAttribute("aria-current", "page");
@@ -104,7 +104,7 @@ describe("TriagePanel", () => {
     const rows = screen.getAllByTestId("tri-row");
     expect(rows[0]).toHaveTextContent("Cancel and send again");
     expect(rows[0]).toHaveTextContent("partly paid");
-    expect(within(rows[0]).getByTestId("tri-act")).toHaveTextContent("Review & approve");
+    expect(within(rows[0]).getByTestId("tri-act")).toHaveTextContent("Review reply");
     expect(within(rows[1]).getByTestId("tri-expected")).toHaveTextContent("585");  // an initial estimate, marked
     expect(screen.getByText(/An initial estimate by denial code/)).toBeInTheDocument();
     expect(within(rows[1]).getByTestId("tri-act")).toHaveTextContent("Upload the paper");
@@ -195,9 +195,6 @@ describe("TriagePanel", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Open claim T-1 item 1" }));
     expect(within(await screen.findByTestId("triage-drawer")).getByTestId("tri-paper")).toHaveTextContent("Your role can look but not upload papers.");
     await userEvent.click(screen.getByRole("button", { name: "Open claim T-3 item 1" }));
-    const drawer = await screen.findByTestId("triage-drawer");
-    expect(within(drawer).getByTestId("tri-what")).toHaveTextContent("Cancel the claim (WI) and send it again.");
-    await userEvent.click(within(drawer).getByTestId("tri-open-package"));
     expect(await screen.findByTestId("package-drawer")).toBeInTheDocument();
   });
 
@@ -338,13 +335,9 @@ describe("the demo's test cases", () => {
     expect(screen.queryByTestId("tri-bench")).toBeNull();
 
     await userEvent.click(screen.getByRole("button", { name: "Upload the paper: Open claim T-1 item 1" }));
-    const samples = await screen.findByTestId("tri-samples");
-    expect(samples).toHaveTextContent("Clinic note that states the reason");
-    expect(samples).toHaveTextContent("Should read as: enough");
-    await userEvent.click(within(samples).getByRole("button", { name: "Read it" }));
-    expect(await screen.findByTestId("tri-verdict")).toHaveTextContent("Enough to answer the payer");
-    const sent = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/evaluate"))?.[1]?.body as FormData;
-    expect((sent.get("file") as File).name).toBe("mn-scan-clinic-enough.pdf");
+    expect(await screen.findByTestId("triage-drawer")).toBeInTheDocument();
+    expect(screen.queryByTestId("tri-samples")).toBeNull();
+
   });
   it("shows what other departments can unlock, and saves the prices of the denied services only", async () => {
     const posts: { url: string; body: unknown }[] = [];
