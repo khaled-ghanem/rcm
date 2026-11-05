@@ -87,3 +87,22 @@ Synthetic workspace captures:
 * No prohibited long-dash character was added in task changes. Pre-existing unrelated edits were preserved.
 
 This is a source-code delivery and local verification. Existing hospital plaintext replies need the documented tenant-specific re-encryption command after database migration and key configuration. Live payer connectivity, institution-specific policy approval and payment reconciliation remain actual integration and operational steps.
+
+## Deployment after the owner's publish instruction
+
+The owner subsequently authorized commit, push and deployment to both existing servers. The application changes were committed as `8ad4e05`; the existing custom-domain updates were committed as `c922b91`. Both were pushed to `teriaq/sessions-intake-2026-11` on the origin repository.
+
+The deployed code release is `c922b9144fdd091213449468eeb098180591c89f`. Deployment artifacts were built from a clean Git archive of that revision. Local planning drafts, the review ZIP and incremental TypeScript build state were excluded.
+
+| Server | Public endpoint | Database | Verification |
+|---|---|---|---|
+| Subscribers' platform | https://app.teriaqhealth.com/app/ | 0030 | API healthy and ready; source and published JavaScript match the release |
+| Demo and public site | https://teriaqhealth.com/ and https://teriaqhealth.com/app/ | 0030 | API healthy and ready; public site and booking configuration return HTTP 200; source and published JavaScript match the release |
+
+Both installations had used the application's schema initializer rather than Alembic. Their existing table and column names were verified against the complete pre-release metadata before establishing baseline 0028 and applying revisions 0029 and 0030. No older migration was replayed against an unverified schema.
+
+Reply backfill completed with each server's existing encryption key: five replies on the subscribers' server and 89 on the demo server. Both databases passed integrity checks and contained zero plaintext reply bodies after backfill. The demo's existing reset service regenerated its synthetic workspace when recreated with the new image.
+
+Online database backups and an additional quiescent database copy were retained on each host. The demo booking database was backed up separately. Previous API images and source/web snapshots are retained under `~/teriaq-releases/dev-c922b91` and `~/teriaq-releases/demo-c922b91` for rollback. Secrets remain in the servers' existing environment files.
+
+Deployment verification also repeated all 240 frontend tests, 18 focused backend tests, Ruff and Mypy, and built the platform at `/app/` plus the public site. Public HTTP checks returned 200 for both platforms, both API health endpoints, the site and `/v1/site`. The JavaScript downloaded through each public domain matched the locally built release by SHA-256.
