@@ -94,8 +94,11 @@ describe("TriagePanel", () => {
     expect(screen.getByTestId("tri-tab-ready")).toHaveAttribute("aria-current", "page");
     expect(screen.queryByTestId("tri-intake")).toBeNull();  // with data loaded the intake is behind "New file"
     expect(screen.getByTestId("tri-ribbon")).toHaveTextContent("New file");  // the page's actions (in the page header when there is one)
-    await userEvent.click(screen.getByTestId("tri-group-physician"));  // each section of the queue list opens and closes
-    expect(screen.getByTestId("tri-nav-physician-ready")).toBeInTheDocument();
+    await userEvent.click(screen.getByTestId("tri-group-physician"));  // choosing a desk shows only that desk's work
+    expect(screen.getByTestId("tri-tab-ready")).toBeInTheDocument();
+    expect(screen.queryByTestId("tri-tab-writeoff")).toBeNull();
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes("queue=physician") && String(u).includes("view=document"))).toBe(true));
+    await userEvent.click(screen.getByTestId("tri-group-specialist"));
     await userEvent.click(screen.getByTestId("tri-nav-toggle"));  // and the list hides
     expect(screen.queryByTestId("tri-queue-specialist")).toBeNull();
     await userEvent.click(screen.getByTestId("tri-nav-toggle"));
@@ -103,10 +106,10 @@ describe("TriagePanel", () => {
     expect(fetchMock.mock.calls.some(([u]) => String(u).includes("queue=specialist") && String(u).includes("view=ready"))).toBe(true);
     const rows = screen.getAllByTestId("tri-row");
     expect(rows[0]).toHaveTextContent("Cancel and send again");
-    expect(rows[0]).toHaveTextContent("partly paid");
+    expect(rows[0]).toHaveTextContent("Accepted partly");
     expect(within(rows[0]).getByTestId("tri-act")).toHaveTextContent("Review reply");
     expect(within(rows[1]).getByTestId("tri-expected")).toHaveTextContent("585");  // an initial estimate, marked
-    expect(screen.getByText(/An initial estimate by denial code/)).toBeInTheDocument();
+    expect(screen.getByText("How are recovery estimates calculated?").closest("details")).toHaveTextContent("An initial estimate by denial code");
     expect(within(rows[1]).getByTestId("tri-act")).toHaveTextContent("Upload the paper");
     await userEvent.click(screen.getByTestId("tri-sort-amount"));
     await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes("sort=amount"))).toBe(true));
@@ -353,7 +356,8 @@ describe("the demo's test cases", () => {
       return url.startsWith("/v1/recovery/triage") ? json(PAGE) : json({}, 404);
     }));
     mount();
-    await userEvent.click(await screen.findByTestId("tri-requests"));  // the requests are a place in the side list
+    await userEvent.click(await screen.findByTestId("tri-group-others"));
+    await userEvent.click(screen.getByTestId("tri-requests"));  // the requests are a place in the side list
     const strip = await screen.findByTestId("needs");
     expect(within(strip).getByTestId("needs-approvals")).toHaveTextContent("Unlocks 1 lines, 1,800 SAR.");
     expect(within(strip).getByTestId("needs-approvals-sheet")).toHaveTextContent("Sheet for the approvals desk");

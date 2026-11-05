@@ -75,6 +75,53 @@ const mount = (path = "/claims", role = "operator") =>
   render(<MemoryRouter initialEntries={[path]}><AuthContext.Provider value={auth(role)}><LanguageProvider><ClaimsPage /></LanguageProvider></AuthContext.Provider></MemoryRouter>);
 
 describe("ClaimsPage", () => {
+  it("keeps the latest stage selection when an older filter request finishes later", async () => {
+    let finishOlder!: (response: Response) => void;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("stage=to_send")) return new Promise<Response>((resolve) => { finishOlder = resolve; });
+      if (url.includes("stage=waiting")) return json({ ...QUEUE, total: 1, claims: [{ ...QUEUE.claims[0], claim_ref: "LATEST", stage: "waiting", next_action: "follow_up" }] });
+      return route(url, init);
+    }));
+    mount();
+    await screen.findByTestId("agent-row");
+    await userEvent.click(screen.getByRole("button", { name: /Approved, to send/ }));
+    expect(screen.queryByTestId("agent-row")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /Awaiting payer/ }));
+    expect(await screen.findByTestId("agent-row")).toHaveTextContent("LATEST");
+    await act(async () => { finishOlder(json({ ...QUEUE, total: 1, claims: [{ ...QUEUE.claims[0], claim_ref: "STALE" }] })); });
+    expect(screen.getByTestId("agent-row")).toHaveTextContent("LATEST");
+    expect(screen.queryByText("STALE")).toBeNull();
+  });
+
+  it("hides stale rows after a failed filter request and lets the person retry", async () => {
+    let failed = true;
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("stage=to_send")) return failed ? json({ error: { code: "server_error", message: "Refresh failed" } }, 500) : json({ ...QUEUE, total: 0, claims: [] });
+      return route(url, init);
+    }));
+    mount();
+    await screen.findByTestId("agent-row");
+    await userEvent.click(screen.getByRole("button", { name: /Approved, to send/ }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByTestId("agent-row")).toBeNull();
+    failed = false;
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("No replies in this selection")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await userEvent.click(screen.getAllByRole("button", { name: "Clear filters" })[0]);
+    expect(await screen.findByTestId("agent-row")).toHaveTextContent("CLM-1");
+  });
+
+  it("distinguishes staff closure from a payer response and offers a decision action", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => url.startsWith("/v1/recovery/followup")
+      ? json({ ...QUEUE, total: 1, claims: [{ ...QUEUE.claims[0], stage: "closed", next_action: "view_record" }] }) : route(url, init)));
+    mount();
+    const row = await screen.findByTestId("agent-row");
+    expect(row).toHaveTextContent("Closed by staff decision");
+    expect(row).not.toHaveTextContent("Response recorded");
+    expect(within(row).getByRole("button", { name: "View decision" })).toBeInTheDocument();
+  });
+
   it("lists denied claims and opens the agent's package for review", async () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => route(url, init));
     vi.stubGlobal("fetch", fetchMock);
@@ -134,7 +181,10 @@ describe("ClaimsPage", () => {
     const answer = await screen.findByTestId("pkg-answer");
     const save = within(answer).getByTestId("pkg-save-answer");
     expect(save).toBeDisabled();
+    expect(within(answer).getAllByRole("spinbutton")[0]).toBeDisabled();
     await userEvent.click(within(answer).getByRole("checkbox", { name: "Item 2" }));
+    expect(within(answer).getAllByRole("spinbutton")[0]).toBeEnabled();
+    expect(within(answer).getAllByRole("spinbutton")[1]).toBeDisabled();
     expect(save).toBeDisabled();
     await userEvent.selectOptions(within(answer).getAllByRole("combobox")[0], "denied");
     await userEvent.type(within(answer).getAllByRole("spinbutton")[0], "20");

@@ -64,6 +64,8 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
   const fmt = useFmt();
   const [data, setData] = useState<TriagePage | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [loading, setLoading] = useState(false);
+  const requestId = useRef(0);
   const [queue, setQueue] = useState<Queue>("specialist");
   const [view, setView] = useState<View>("ready");
   const [payer, setPayer] = useState("");
@@ -93,6 +95,7 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
     return next;
   });
   const roleQueue = useRef(false);
+  useEffect(() => setCursor(0), [queue, view, payer, q, mine, page]);
 
   useEffect(() => {
     const id = window.setTimeout(() => { setQ(query.trim()); setPage(1); }, 300);
@@ -104,16 +107,20 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
 
   const load = useCallback(() => {
     if (!token) return;
+    const id = ++requestId.current;
+    setLoading(true);
     getTriage(token, { queue, view, payer: payer || undefined, q: q || undefined, mine: mine || undefined, sort: sort.by,
       order: sort.desc === undefined ? undefined : sort.desc ? "desc" : "asc", limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE })
       .then((r) => {
+        if (id !== requestId.current) return;
         setData(r);
         setOpen((o) => (o ? { ...o, line: r.lines.find((x) => sameLine(x, o.line)) ?? o.line } : o));
         setError(null);
       })
-      .catch((e) => setError(e));
+      .catch((e) => { if (id === requestId.current) setError(e); })
+      .finally(() => { if (id === requestId.current) setLoading(false); });
   }, [token, queue, view, payer, q, mine, sort, page]);
-  useEffect(load, [load]);
+  useEffect(() => { load(); return () => { requestId.current += 1; }; }, [load]);
 
   useEffect(() => {  // the count on "Requests": the needs packets and the payers whose table of benefits is worth asking
     if (!token || !data?.summary) return;
@@ -133,7 +140,7 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
   useEffect(() => {  // J / K or the arrows move between rows, Enter opens one; with a line open, J / K show the next
     const onKey = (e: globalThis.KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (e.altKey || e.ctrlKey || e.metaKey || !data?.lines.length) return;
+      if (e.altKey || e.ctrlKey || e.metaKey || pkg || loading || pane !== "lines" || !data?.lines.length) return;
       if (el && (el.closest("input, textarea, select, [contenteditable=true]") || (el.closest(".drawer") && !open))) return;
       const n = data.lines.length;
       const next = e.key === "j" || (!open && e.key === "ArrowDown");
@@ -146,12 +153,14 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
         document.querySelectorAll<HTMLElement>('[data-testid="tri-row"]')[i]?.scrollIntoView?.({ block: "nearest" });
       } else if (e.key === "Enter" && !open && !pkg && pane === "lines" && !el?.closest("button, a")) {
         e.preventDefault();
-        setOpen({ line: data.lines[Math.min(cursor, n - 1)], paper: false });
+        const line = data.lines[Math.min(cursor, n - 1)];
+        if (line.bucket === "ready" && line.queue === "specialist") setPkg(packageRow(line));
+        else setOpen({ line, paper: line.bucket === "document" });
       }
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [data, cursor, open, pkg, pane]);
+  }, [data, cursor, open, pkg, pane, loading]);
 
   function onRead(line: TriageLine, reading: PaperReading) {
     const update = (x: TriageLine) => (sameLine(x, line) ? { ...x, resolution: reading } : x);
@@ -301,9 +310,13 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
     </div>
   );
   return (
-    <section aria-labelledby="tri-h" data-testid="triage">
-      <h2 id="tri-h" className="sr-only">{t("svc.recovery.view.triage")}</h2>
+    <section className="recovery-workspace" aria-labelledby="tri-h" data-testid="triage">
+      <header className="recovery-intro">
+        <div><p className="workspace-eyebrow">{t("ux.recovery.eyebrow")}</p><h2 id="tri-h" className="view-title">{t("ux.recovery.title")}</h2><p className="lede">{t("ux.recovery.lede")}</p></div>
+        <Link className="workspace-next" to="/recovery/queue">{t("ux.recovery.toFollowup")}<Icon name="back" size={16} flip /></Link>
+      </header>
       <ErrorBanner message={error == null ? null : errorMessage(error, t)} />
+      {error != null && !data && !loading && <button type="button" className="btn" onClick={load}>{t("lines.retry")}</button>}
 
       {summary && !hasData && (
         <IntakeCard step="1" title={t("intake.rec.title")} lede={t("intake.rec.lede")} hasData={hasData} template="claims"
@@ -316,14 +329,14 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
         <div className={`tri-layout${navOpen ? "" : " nav-hidden"}`}>
           {navOpen && <nav className="tri-nav" aria-label={t("tri.queue.label")} data-testid="tri-queues">
             {desks.map((qu) => {
-              const isOpen = desks.length === 1 || (groups[qu] ?? qu === queue);
+              const isOpen = qu === queue;
               const open_ = VIEWS_OF[qu].filter((v) => v !== "done" && v !== "escalation").reduce((n, v) => n + cell(qu, v).items, 0);
               return (
               <div key={qu} className={`tri-nav-group${isOpen ? " is-open" : ""}`} data-testid={`tri-queue-${qu}`}>
                 {desks.length > 1 && (
-                  <button type="button" className="tri-nav-head" aria-expanded={isOpen} onClick={() => toggleGroup(qu, isOpen)} data-testid={`tri-group-${qu}`}>
+                  <button type="button" className="tri-nav-head" aria-expanded={isOpen} onClick={() => { setPane("lines"); pickQueue(qu); }} data-testid={`tri-group-${qu}`}>
                     <Icon name="chevron" size={13} /><span>{enumLabel(t, "tri.queue", qu)}</span>
-                    {!isOpen && <span className="tri-nav-count"><Ltr>{fmt.num(open_)}</Ltr></span>}
+                    <span className="tri-nav-count"><Ltr>{fmt.num(open_)}</Ltr></span>
                   </button>
                 )}
                 {isOpen && <ul role="list" data-testid={queue === qu ? "tri-tabs" : undefined}>
@@ -343,12 +356,12 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
               </div>
               );
             })}
-            <div className={`tri-nav-group${groups.others ?? true ? " is-open" : ""}`}>
-              <button type="button" className="tri-nav-head" aria-expanded={groups.others ?? true} onClick={() => toggleGroup("others", groups.others ?? true)} data-testid="tri-group-others">
+            <div className={`tri-nav-group${groups.others ?? false ? " is-open" : ""}`}>
+              <button type="button" className="tri-nav-head" aria-expanded={groups.others ?? false} onClick={() => toggleGroup("others", groups.others ?? false)} data-testid="tri-group-others">
                 <Icon name="chevron" size={13} /><span>{t("tri.nav.others")}</span>
-                {!(groups.others ?? true) && requests > 0 && <span className="tri-nav-count is-due"><Ltr>{fmt.num(requests)}</Ltr></span>}
+                {!(groups.others ?? false) && requests > 0 && <span className="tri-nav-count is-due"><Ltr>{fmt.num(requests)}</Ltr></span>}
               </button>
-              {(groups.others ?? true) && <ul role="list">
+              {(groups.others ?? false) && <ul role="list">
                 <li>
                   <button type="button" className={`tri-nav-item${pane === "requests" ? " is-on" : ""}`} aria-current={pane === "requests" ? "page" : undefined}
                     onClick={() => setPane("requests")} data-testid="tri-requests">
@@ -369,9 +382,9 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
           {(() => {
             const actions = (
               <div className="tri-page-actions" data-testid="tri-ribbon">
-                <button type="button" className="btn btn-sm" disabled={busy != null || data.total === 0} onClick={() => void exportBook()}
+                <button type="button" className="btn btn-sm" disabled={busy != null || loading || data.total === 0} onClick={() => void exportBook()}
                   title={t("tri.menu.exportHint")} data-testid="tri-export"><Icon name="download" size={15} />{t("tri.export")}</button>
-                <button type="button" className="btn btn-sm btn-primary" onClick={() => setPane("file")} data-testid="tri-file"><Icon name="upload" size={15} />{t("tri.newFile")}</button>
+                {canEdit && <button type="button" className="btn btn-sm" onClick={() => setPane("file")} data-testid="tri-file"><Icon name="upload" size={15} />{t("tri.newFile")}</button>}
               </div>
             );
             return slot ? createPortal(actions, slot) : actions;
@@ -403,7 +416,10 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
                     {myPayers}
                   </div>
                 </div>
-                {summary.papers && <div className="papers-summary" aria-label={t("papers.title")}><span>{t("papers.title")}</span>{(["specialist", "physician"] as const).map((qu) => <button key={qu} type="button" className="link-btn" onClick={() => choose(qu, "document")}>{t(qu === "physician" ? "papers.clinical" : "papers.admin", { n: summary.papers?.[qu].items ?? 0, claims: summary.papers?.[qu].claims ?? 0 })}</button>)}<Link to="/recovery/queue">{t("svc.recovery.view.queue")}</Link></div>}
+                {summary.papers && (summary.papers.specialist.items > 0 || summary.papers.physician.items > 0) && <details className="workspace-support">
+                  <summary>{t("papers.title")}<span className="muted">{fmt.num(summary.papers.specialist.items + summary.papers.physician.items)}</span></summary>
+                  <div className="papers-summary">{(["specialist", "physician"] as const).map((qu) => <button key={qu} type="button" className="link-btn" onClick={() => choose(qu, "document")}>{t(qu === "physician" ? "papers.clinical" : "papers.admin", { n: summary.papers?.[qu].items ?? 0, claims: summary.papers?.[qu].claims ?? 0 })}</button>)}</div>
+                </details>}
                 <p className="muted small tri-hint">{t((queue === "physician" && (view === "ready" || view === "document") ? `tri.viewHint.physician.${view}` : `tri.viewHint.${view}`) as MsgKey)}</p>
 
                 {view === "escalation" && (
@@ -415,11 +431,11 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
                   </div>
                 )}
                 {notice && <p className="ok-note" role="status" data-testid="tri-notice">{notice}</p>}
-                <BatchBar view={view} cell={here} canApprove={decides(queue)} busy={busy}
+                <BatchBar view={view} cell={here} canApprove={decides(queue)} busy={busy ?? (loading || error != null ? "loading" : null)}
                   onWriteOff={() => token && void run("writeoff", () => decideLines(token, "writeoff", { filters }))}
                   onPatient={() => token && void run("patient", () => decideLines(token, "patient", { filters }))} />
-          {data.lines.length === 0 ? <p className="unavailable">{t("tri.none")}</p> : (
-            <div className="table-wrap">
+          {error != null && !loading ? <button type="button" className="btn" onClick={load}>{t("lines.retry")}</button> : loading ? <div className="workspace-loading"><Spinner label={t("common.loading")} /></div> : data.lines.length === 0 ? <div className="workspace-empty" role="status"><Icon name="review" size={26} /><h4>{t("tri.none")}</h4><p>{t(query || payer || mine ? "ux.empty.filtered" : "ux.empty.queue")}</p>{(query || payer || mine) ? <button type="button" className="btn" onClick={() => { setQuery(""); setQ(""); setPayer(""); setMine(false); setPage(1); }}>{t("ux.filters.reset")}</button> : <Link to="/recovery/queue">{t("ux.recovery.toFollowup")}</Link>}</div> : (
+            <div className="table-wrap recovery-table-wrap">
               <table className="wl-table tri-table" data-testid="tri-table">
                 <thead>
                   <tr>
@@ -458,7 +474,7 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
                       </td>
                       <td className="num" data-label={t("tri.col.amount")}>
                         <Ltr>{fmt.amount(l.at_stake)}</Ltr>
-                        {!deciding && <span className="muted small tri-expected" data-testid="tri-expected" title={basis(l)}>{t("tri.likely", { amount: fmt.amount(l.expected) })}{l.basis === "prior" && " *"}</span>}
+                        {!deciding && <details className="recovery-estimate"><summary>{t("ux.estimate")}</summary><span className="muted small tri-expected" data-testid="tri-expected" title={basis(l)}>{t("tri.likely", { amount: fmt.amount(l.expected) })}{l.basis === "prior" && " *"}</span><small>{basis(l)}</small></details>}
                       </td>
                       <td className="tri-when-cell" data-label={deciding ? t("tri.facts.owner") : t("tri.col.deadline")}>
                         {deciding ? enumLabel(t, "tri.owner", l.owner) : <RowDeadline row={l} />}
@@ -476,7 +492,7 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
               </table>
             </div>
           )}
-          {!deciding && data.lines.some((l) => l.basis === "prior") && <p className="muted small">{t("tri.basisNote")}</p>}
+          {!deciding && data.lines.some((l) => l.basis === "prior") && <details className="workspace-support estimate-note"><summary>{t("ux.estimate.explained")}</summary><p className="muted small">{t("tri.basisNote")}</p></details>}
           {pages > 1 && (
             <nav className="pager" aria-label={t("rec.pager")}>
               <button type="button" className="btn" disabled={current <= 1} onClick={() => setPage(current - 1)}>{t("rec.prev")}</button>

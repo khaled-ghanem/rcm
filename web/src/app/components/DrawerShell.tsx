@@ -1,6 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
 
 interface Props {
   onClose: () => void;
@@ -35,6 +35,8 @@ export function DrawerShell({ onClose, labelledBy, testId, head, nav, closeLabel
 
   useEffect(() => {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const priorOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
     root.current?.focus();
     const onDoc = (e: globalThis.KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -45,6 +47,7 @@ export function DrawerShell({ onClose, labelledBy, testId, head, nav, closeLabel
     document.addEventListener("keydown", onDoc);
     return () => {
       document.removeEventListener("keydown", onDoc);
+      document.body.style.overflow = priorOverflow;
       const target = restoreRef.current?.() ?? opener.current;
       if (target && target.isConnected) target.focus();
     };
@@ -56,7 +59,11 @@ export function DrawerShell({ onClose, labelledBy, testId, head, nav, closeLabel
 
   function trap(e: KeyboardEvent) {
     if (e.key !== "Tab" || !root.current) return;
-    const items = [...root.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    // Closed native disclosures retain their children in the DOM. Only their summary can receive focus.
+    const closed = [...root.current.querySelectorAll<HTMLDetailsElement>("details:not([open])")];
+    const items = [...root.current.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((element) =>
+      !element.matches(":disabled") && !element.closest("[hidden], [inert]") && closed.every((detail) => !detail.contains(element) || detail.querySelector(":scope > summary")?.contains(element)));
+
     if (items.length === 0) return;
     const first = items[0];
     const last = items[items.length - 1];

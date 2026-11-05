@@ -86,7 +86,7 @@ describe("the physician's desk", () => {
     expect(screen.getByTestId("tri-queue-specialist")).toBeInTheDocument();
     const tabs = screen.getByTestId("tri-tabs");
     expect(within(tabs).getAllByRole("button").map((x) => x.textContent)).toEqual(["Ready to appeal0", "Needs the treating doctor1", "Escalation1"]);
-    expect(screen.getAllByTestId("tri-row")[0]).toHaveTextContent("No answer from the doctor for 50 h");
+    expect((await screen.findAllByTestId("tri-row"))[0]).toHaveTextContent("No answer from the doctor for 50 h");
     await userEvent.click(within(tabs).getByTestId("tri-tab-escalation"));
     await waitFor(() => expect(urls.some((u) => u.includes("view=escalation"))).toBe(true));
     expect(await screen.findByTestId("tri-escalation")).toHaveTextContent("1 clinical lines need attention now; 1 doctors have not answered for 48 hours.");
