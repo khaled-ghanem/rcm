@@ -1,6 +1,11 @@
 // English dictionary. This file defines the set of keys; ar.ts must match it exactly.
 // Placeholders use {name} and are filled by t(key, { name: value }).
 export const en = {
+  "app.loadError.title": "This page could not open",
+  "app.loadError.lede": "Reload the page to get the latest version. If the problem continues, return to sign-in.",
+  "app.loadError.reload": "Reload page",
+  "app.loadError.signIn": "Return to sign-in",
+
   "ux.recovery.eyebrow": "Recovery workspace",
   "ux.recovery.title": "Prepare a reply to the denial",
   "ux.recovery.lede": "Choose your desk, complete the missing evidence, then review the reply. Approved replies continue in Follow-up.",

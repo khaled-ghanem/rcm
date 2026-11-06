@@ -2,6 +2,11 @@
 import type { Messages } from "./en";
 
 export const ar: Messages = {
+  "app.loadError.title": "تعذّر فتح الصفحة",
+  "app.loadError.lede": "حدّث الصفحة لتحميل آخر نسخة. لو استمرت المشكلة، ارجع لتسجيل الدخول.",
+  "app.loadError.reload": "تحديث الصفحة",
+  "app.loadError.signIn": "العودة لتسجيل الدخول",
+
   "ux.recovery.eyebrow": "مساحة عمل الاسترداد",
   "ux.recovery.title": "جهّز الرد على الرفض",
   "ux.recovery.lede": "اختر مكتبك، واستكمل الأدلة المطلوبة، ثم راجع الرد. بعد الاعتماد، أكمل الإرسال من المتابعة.",

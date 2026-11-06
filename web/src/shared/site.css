@@ -1869,3 +1869,6 @@
 }
 
 .app-shell .drawer-body { overscroll-behavior: contain; }
+
+.app-load-error { max-inline-size: 40rem; margin-block: 12vh; }
+.app-load-error .row-actions { display: flex; flex-wrap: wrap; gap: var(--s-3); margin-block-start: var(--s-5); }

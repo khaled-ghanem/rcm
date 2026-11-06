@@ -225,6 +225,7 @@ server-llm-key:  ## the external model (Gemini free tier or Claude): asks here, 
 # Copy the code and the built platform to the dev server and rebuild what changed (the image cache keeps it quick).
 # Models, data and the server's .env stay where they are. Same files as docker/ec2/deploy.sh. The dev server is the
 # subscribers' platform only (at /app/); the landing page and its booking live on the demo server (demo-deploy).
+# Retain old hashed assets and publish entry HTML last for browsers open across a release.
 server-deploy:
 	cd web && APP_BASE=/app/ VITE_SITE_URL=$(SITE_LINK) npm run build:app
 	rm -rf web/dist/ec2 && mkdir -p web/dist/ec2 && cp -r web/dist/app web/dist/ec2/app
@@ -233,7 +234,8 @@ server-deploy:
 	rsync -az --delete -e "$$rsh" --exclude __pycache__ --exclude '*.pyc' pyproject.toml alembic.ini src rules alembic scripts $(SSH_USER)@$$ip:$(APP_DIR)/ && \
 	rsync -azR -e "$$rsh" $(IMAGE_ML) $(SSH_USER)@$$ip:$(APP_DIR)/ && \
 	rsync -az --delete -e "$$rsh" --exclude web-dist docker/ $(SSH_USER)@$$ip:$(APP_DIR)/docker/ && \
-	rsync -az --delete -e "$$rsh" web/dist/ec2/ $(SSH_USER)@$$ip:$(APP_DIR)/docker/ec2/web-dist/ && \
+	rsync -az -e "$$rsh" --exclude index.html web/dist/ec2/ $(SSH_USER)@$$ip:$(APP_DIR)/docker/ec2/web-dist/ && \
+	rsync -az -e "$$rsh" --include "*/" --include index.html --exclude "*" web/dist/ec2/ $(SSH_USER)@$$ip:$(APP_DIR)/docker/ec2/web-dist/ && \
 	$(SSH) $(SSH_USER)@$$ip 'cd $(APP_DIR)/docker/ec2 && ../backup_db.sh && docker compose up -d --build --remove-orphans && docker compose restart web && docker compose ps --format "{{.Service}}: {{.Status}}"'
 
 deploy: server-deploy
@@ -266,7 +268,8 @@ demo-deploy:  ## build the landing page and the demo platform, copy them with th
 	rsync -az --delete -e "$$ssh" --exclude __pycache__ --exclude '*.pyc' pyproject.toml alembic.ini src rules alembic scripts $(SSH_USER)@$$ip:teriaq-demo/app/ && \
 	rsync -azR -e "$$ssh" $(IMAGE_ML) $(SSH_USER)@$$ip:teriaq-demo/app/ && \
 	rsync -az --delete -e "$$ssh" --exclude web-dist docker/ $(SSH_USER)@$$ip:teriaq-demo/app/docker/ && \
-	rsync -az --delete -e "$$ssh" web/dist/demo/ $(SSH_USER)@$$ip:teriaq-demo/app/docker/demo/web-dist/ && \
+	rsync -az -e "$$ssh" --exclude index.html web/dist/demo/ $(SSH_USER)@$$ip:teriaq-demo/app/docker/demo/web-dist/ && \
+	rsync -az -e "$$ssh" --include "*/" --include index.html --exclude "*" web/dist/demo/ $(SSH_USER)@$$ip:teriaq-demo/app/docker/demo/web-dist/ && \
 	$$ssh $(SSH_USER)@$$ip 'cd teriaq-demo/app/docker/demo && BOOKING=1 ../backup_db.sh && ./deploy.sh >/dev/null && docker compose restart web >/dev/null && docker compose ps --format "{{.Service}}: {{.Status}}"'
 
 # the booking settings (Google Calendar, PayPal, hours, fee) from this laptop's .env to the demo server, where the
