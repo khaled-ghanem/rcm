@@ -3,6 +3,6 @@
 ARG BASE_IMAGE
 FROM ${BASE_IMAGE}
 COPY --chown=rcm:rcm src /app/src
-ARG RCM_RELEASE
-ENV RCM_RELEASE=${RCM_RELEASE}
-LABEL org.opencontainers.image.revision=${RCM_RELEASE}
+ARG OVERLAY_RELEASE
+ENV RCM_RELEASE=${OVERLAY_RELEASE}
+LABEL org.opencontainers.image.revision=${OVERLAY_RELEASE}
