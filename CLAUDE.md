@@ -10,6 +10,10 @@ service subscriptions. These changes are local foundations, not an operational s
 of commercial readiness. Read `AGENTS.md` for current engineering safeguards. Historical synthetic-world experiments
 below are not permission to export clinical data to external providers.
 
+Deployment follow-up (2026-11-09): [verified subscriber/demo release](docs/engineering/20261109_release.md),
+runtime `ad93276`. Existing stacks stay on `suite`; separate Control is not publicly activated. DB/batch volumes were
+retained, API runtime files moved into persistent parent volumes, and earlier hashed web assets remain available.
+
 Current implementation map (2026-11-07): [architecture](docs/engineering/20261107_architecture.md),
 [operations and limitations](docs/engineering/20261107_operations.md), and [delivery evidence](docs/engineering/20261107_platform_delivery.md).
 `control` uses `rcm.control.app:create_control_app` with a separate database and `web` build target. Actual product HTTP

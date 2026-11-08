@@ -3,6 +3,9 @@
 Authorized 2026-11-07: implement an independent operator platform, API metering, operations/backups/alerts, privacy,
 Recovery workspaces and roles, and clearer product code boundaries. Existing demo remains on `suite`.
 
+Deployment follow-up: [verified existing-stack release on November 9](20261109_release.md).
+Standalone product activation remains separate.
+
 [Architecture map](20261107_architecture.md) | [Operating runbook and limitations](20261107_operations.md)
 
 ## Delivered locally
