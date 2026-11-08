@@ -11,7 +11,8 @@ of commercial readiness. Read `AGENTS.md` for current engineering safeguards. Hi
 below are not permission to export clinical data to external providers.
 
 Deployment follow-up (2026-11-09): [verified subscriber/demo release](docs/engineering/20261109_release.md),
-runtime `ad93276`. Existing stacks stay on `suite`; separate Control is not publicly activated. DB/batch volumes were
+runtime `ad93276`. Existing stacks stay on `suite`; [independent Control activation](docs/engineering/20261109_control_activation.md)
+is live at `control.teriaqhealth.com`, with separate identity/DB and read-only reporters on both hosts. DB/batch volumes were
 retained, API runtime files moved into persistent parent volumes, and earlier hashed web assets remain available.
 
 Current implementation map (2026-11-07): [architecture](docs/engineering/20261107_architecture.md),
