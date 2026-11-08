@@ -64,6 +64,9 @@ product sign-in or encryption keys. It cannot decrypt clinical fields. Postgres 
 read-only database role; this reporter mode currently supports existing SQLite files only.
 
 `docker/products/control-runtime.yml` adds resource limits and a self-reporting env file to the Control template.
+This activation override uses `control-cloudflare.conf`: its loopback listener must be published only through
+Cloudflare Tunnel, which supplies the visitor IP. It replaces arbitrary forwarded-IP chains and fixes the outer
+scheme to HTTPS. Use the generic proxy template with a reviewed IP policy for a different TLS gateway.
 Its image can use `docker/Dockerfile.runtime-overlay` for Python-only changes without changing dependencies; pin
 the verified base image and build separately on each target architecture. Start with `up --no-build api web`,
 register agents, then start maintenance. The self-report file contains only agent URL/key and must not override

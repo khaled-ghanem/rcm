@@ -12,5 +12,7 @@ services:
       - ${RCM_ENV_FILE:?Set the private control env file}
       - ${RCM_SELF_AGENT_ENV:?Set the private self-reporting agent file}
   web:
+    volumes:
+      - ./control-cloudflare.conf:/etc/nginx/conf.d/default.conf:ro
     mem_limit: 64m
     cpus: 0.25
