@@ -1,0 +1,16 @@
+# Activation override when a verified runtime image has already been built on the target architecture.
+services:
+  api:
+    image: ${RCM_CONTROL_IMAGE:?Set the verified control runtime image}
+    mem_limit: 512m
+    cpus: 0.5
+  maintenance:
+    image: ${RCM_CONTROL_IMAGE:?Set the verified control runtime image}
+    mem_limit: 384m
+    cpus: 0.5
+    env_file:
+      - ${RCM_ENV_FILE:?Set the private control env file}
+      - ${RCM_SELF_AGENT_ENV:?Set the private self-reporting agent file}
+  web:
+    mem_limit: 64m
+    cpus: 0.25

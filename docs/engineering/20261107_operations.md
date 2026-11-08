@@ -50,6 +50,25 @@ privacy tables; use the reviewed pre-release backup and reconcile subsequent wri
    you want its database/backup/host status on the same screen. Monitoring Control only from itself cannot detect
    its complete outage; an independent uptime monitor and delivery channel are required for that case.
 
+For initial filesystem-operator setup before human MFA enrollment, use `python -m rcm.control.provision` inside
+the independent Control runtime. Supply `--name`, `--environment`, `--product`, `--region`, `--console-url`,
+`--agent-env /private/<deployment>.env`, `--endpoint https://<control-host>/v1/control/ingest` and a recorded
+`--reason`. It records `bootstrap:deployment-registration`, shares the HTTP registration service, prints no
+credentials, and refuses file overwrite or duplicate active names. It does not create a human token, enroll MFA,
+or rotate an existing identity. Ongoing administration uses the authenticated UI/API.
+
+Where only telemetry is authorized, use `docker/products/reporter.yml` with a dedicated agent env file, the existing
+product network and a read-only mount of its SQLite volume. `--report-only` uses SQLite `mode=ro` and `query_only`
+and skips schema changes, storage setup, backups and cleanup. Its independent validation secrets are unrelated to
+product sign-in or encryption keys. It cannot decrypt clinical fields. Postgres requires a separately reviewed
+read-only database role; this reporter mode currently supports existing SQLite files only.
+
+`docker/products/control-runtime.yml` adds resource limits and a self-reporting env file to the Control template.
+Its image can use `docker/Dockerfile.runtime-overlay` for Python-only changes without changing dependencies; pin
+the verified base image and build separately on each target architecture. Start with `up --no-build api web`,
+register agents, then start maintenance. The self-report file contains only agent URL/key and must not override
+Control's authentication or encryption keys. A reporter is not evidence that backup scheduling is enabled.
+
 Each deployment has its own rotatable, revocable credential. Historical usage is stored centrally per organization,
 service and month. The agent republishes the current and two previous months; local usage history is retained. A
 control outage longer than that window requires reconciliation from the product ledger before invoicing.

@@ -12,8 +12,11 @@ import signal
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from urllib.parse import quote
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import create_engine, delete, event, select, update
+from sqlalchemy.engine import make_url
 
 from rcm.config import get_settings
 from rcm.db.session import create_schema, make_engine, make_session_factory
@@ -24,6 +27,28 @@ from rcm.platform.operations.backups import create_backup
 from rcm.platform.operations.models import BackupRun, RequestMetric
 
 log = logging.getLogger(__name__)
+
+
+def reporter_engine(url: str):
+    """Open an existing SQLite database read-only, including if its container mount was misconfigured writable."""
+    parsed = make_url(url)
+    if not parsed.drivername.startswith("sqlite") or not parsed.database or parsed.database.startswith("file:"):
+        raise ValueError("Read-only reporters require an existing SQLite file; use a dedicated read-only role otherwise")
+    path = Path(parsed.database).expanduser().resolve(strict=True)
+    readonly = parsed.set(database="file:" + quote(str(path), safe="/"), query={"mode": "ro", "uri": "true"})
+    engine = create_engine(readonly, connect_args={"check_same_thread": False, "timeout": 15})
+
+    @event.listens_for(engine, "connect")
+    def readonly_connection(connection, _record):
+        connection.execute("PRAGMA query_only=ON")
+        connection.execute("PRAGMA busy_timeout=15000")
+
+    return engine
+
+
+def report_once(settings, sessions, client=None) -> dict:
+    report = collect(settings, sessions, client)
+    return {"reported": send(settings, report, client), "customers": len(report["customers"])}
 
 
 def backup_due(sessions, settings, at: datetime | None = None) -> bool:
@@ -67,8 +92,7 @@ def tick(settings, sessions, client=None) -> dict:
         notification = deliver(sessions, settings.control_webhook_url, client)
         report = collect(settings, sessions, client)
         return {"notifications": notification, "reported": send(settings, report, client)}
-    report = collect(settings, sessions, client)
-    return {"reported": send(settings, report, client), "customers": len(report["customers"])}
+    return report_once(settings, sessions, client)
 
 
 def main() -> None:
@@ -76,6 +100,7 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--once", action="store_true")
+    parser.add_argument("--report-only", action="store_true", help="Read-only telemetry; no schema, backups or cleanup")
     args = parser.parse_args()
     settings = get_settings()
     if settings.product_profile == "control":
@@ -86,13 +111,27 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
-    engine = make_engine(settings.database_url)
-    create_schema(engine, scope="control" if settings.product_profile == "control" else "product")
+    if args.report_only and (not settings.control_agent_url or not settings.control_agent_key):
+        raise ValueError("Configure a dedicated deployment agent identity before starting a reporter")
+    engine = reporter_engine(settings.database_url) if args.report_only else make_engine(settings.database_url)
+    if not args.report_only:
+        create_schema(engine, scope="control" if settings.product_profile == "control" else "product")
     sessions = make_session_factory(engine)
-    store = configure(settings)
     stopped = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stopped.set())
+    if args.report_only:
+        while not stopped.is_set():
+            try:
+                log.info("reporter tick: %s", report_once(settings, sessions))
+            except Exception as exc:
+                log.error("reporter failure: %s", type(exc).__name__)
+            if args.once:
+                break
+            stopped.wait(settings.operations_interval_seconds)
+        engine.dispose()
+        return
+    store = configure(settings)
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="encrypted-backup") as executor:
         job = None
         while not stopped.is_set():

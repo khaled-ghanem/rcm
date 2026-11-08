@@ -1,0 +1,8 @@
+# Reuse a verified native-architecture runtime for Python-only operational updates. No dependency changes.
+# BASE_IMAGE must identify an immutable local tag of the already tested base runtime.
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+COPY --chown=rcm:rcm src /app/src
+ARG RCM_RELEASE
+ENV RCM_RELEASE=${RCM_RELEASE}
+LABEL org.opencontainers.image.revision=${RCM_RELEASE}

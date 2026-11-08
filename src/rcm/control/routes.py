@@ -26,7 +26,7 @@ from rcm.control.models import (
     Receipt,
 )
 from rcm.control.schemas import ContractIn, CostIn, DeploymentIn, Heartbeat, InvoiceIn, PaymentIn, ReasonIn
-from rcm.control.service import audit, finances, public_invoice, record_payment
+from rcm.control.service import audit, finances, public_invoice, record_payment, register_deployment
 from rcm.jsonutil import json_safe
 from rcm.platform.identity import require_owner
 from rcm.platform.metering.service import digest, utc
@@ -76,13 +76,8 @@ def register_routes(app: FastAPI) -> None:
 
     @app.post("/v1/control/deployments", status_code=201)
     def create_deployment(body: DeploymentIn, request: Request, user: User = Depends(require_owner)):
-        key = "tq_agent_" + secrets.token_urlsafe(32)
         with sessions(request).begin() as db:
-            row = Deployment(**body.model_dump(), key_hash=digest(request.app.state.settings.hash_secret,
-                             "control", "agent", key), key_prefix=key[:16])
-            db.add(row)
-            db.flush()
-            audit(db, user.user_id, "deployment_registered", row.id)
+            row, key = register_deployment(db, body, request.app.state.settings.hash_secret, user.user_id)
             return {**node_public(row), "agent_key": key}
 
     @app.post("/v1/control/deployments/{deployment_id}/rotate-key")

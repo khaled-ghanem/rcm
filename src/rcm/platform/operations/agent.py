@@ -27,7 +27,7 @@ from rcm.world.kb import is_sandbox
 
 def safe_endpoint(url: str, *, allow_local: bool = True) -> str:
     parsed = urlsplit(url)
-    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+    if not parsed.hostname or "\n" in url or "\r" in url or parsed.username or parsed.password or parsed.query or parsed.fragment:
         raise ValueError("Endpoint credentials and query strings are not allowed")
     if parsed.scheme != "https" and not (allow_local and parsed.scheme == "http"
                                         and parsed.hostname in {"localhost", "127.0.0.1", "::1", "api", "control-api"}):

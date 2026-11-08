@@ -2,18 +2,29 @@
 
 from __future__ import annotations
 
+import secrets
 from datetime import UTC, datetime
 
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from rcm.api.errors import ApiError
-from rcm.control.models import Contract, Cost, Invoice, OperatorAudit, Payment
+from rcm.control.models import Contract, Cost, Deployment, Invoice, OperatorAudit, Payment
 from rcm.jsonutil import json_safe
+from rcm.platform.metering.service import digest
 
 
 def audit(db, actor: str, action: str, object_id: str, detail: dict | None = None) -> None:
     db.add(OperatorAudit(actor=actor, action=action, object_id=object_id, detail=detail or {}))
+
+
+def register_deployment(db, body, hash_secret: str, actor: str, *, reason: str | None = None) -> tuple[Deployment, str]:
+    key = "tq_agent_" + secrets.token_urlsafe(32)
+    row = Deployment(**body.model_dump(), key_hash=digest(hash_secret, "control", "agent", key), key_prefix=key[:16])
+    db.add(row)
+    db.flush()
+    audit(db, actor, "deployment_registered", row.id, {"reason": reason} if reason else {})
+    return row, key
 
 
 def public_invoice(row: Invoice) -> dict:
