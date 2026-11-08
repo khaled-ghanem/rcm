@@ -49,7 +49,7 @@ from rcm.api.admin_routes import (
     update_site,
     upload_history,
 )
-from rcm.api.security import ApiError, User, create_token, require_role
+from rcm.api.security import ApiError, User, create_token
 from rcm.db.dictation_models import ClinicalDictationEncounter
 from rcm.db.models import (
     AuditLog,
@@ -67,6 +67,7 @@ from rcm.db.world_models import Claim, RecoveryPackage
 from rcm.jsonutil import json_safe
 from rcm.models.registry import Registry
 from rcm.models.tenant_models import promote, rollback, status
+from rcm.platform.identity import require_owner
 from rcm.subscriptions.access import SERVICES, clear_cache, state_of, tenant_access
 from rcm.subscriptions.notify import run_once
 
@@ -144,13 +145,6 @@ class TrainIn(BaseModel):
 class ReminderRun(BaseModel):
     model_config = ConfigDict(extra="forbid")
     dry_run: bool = False
-
-
-def require_owner(request: Request, user: User = Depends(require_role("admin"))) -> User:
-    platform = request.app.state.settings.platform_tenant
-    if not platform or user.tenant_id != platform or user.console != "admin":
-        raise ApiError(403, "not_owner", "Only Teriaq's owner console can do this")
-    return user
 
 
 def _registry(request: Request) -> Registry:
@@ -425,6 +419,9 @@ def register_owner_routes(app: FastAPI) -> None:
 
     @app.post("/v1/owner/tenants/{tenant_id}/training", status_code=202)
     def owner_train(tenant_id: str, body: TrainIn, request: Request, user: User = Depends(require_owner)):
+        from rcm.platform.privacy.policy import require_processing
+
+        require_processing(request.app.state.sessions, request.app.state.settings, tenant_id, training=True)
         with request.app.state.sessions() as db:
             run = db.get(TrainingRun, body.run_id)
             if run is None or run.tenant_id != tenant_id:

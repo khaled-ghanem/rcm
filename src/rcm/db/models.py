@@ -78,6 +78,8 @@ class ScoredLine(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     batch_id: Mapped[str | None] = mapped_column(ForeignKey("batches.id"), nullable=True, index=True)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    # Tenant-keyed patient link for verified subject rights; never a raw patient identifier.
+    member_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     request_hash: Mapped[str] = mapped_column(String(64), index=True)
     line_hash: Mapped[str] = mapped_column(String(64), index=True)
     light: Mapped[str] = mapped_column(String(8))
@@ -377,6 +379,9 @@ class ApiKey(Base):
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     site_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # a branch: its network ranges apply to the key
+    services: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    provider_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
 
 
 class Site(Base):
@@ -560,7 +565,7 @@ class MemberEvent(Base):
 
 ALLOWED_COLUMNS = {
     "scored_lines": {
-        "id", "batch_id", "tenant_id", "request_hash", "line_hash", "light", "p_cut", "p_reject", "model_used",
+        "id", "batch_id", "tenant_id", "member_key", "request_hash", "line_hash", "light", "p_cut", "p_reject", "model_used",
         "clinical_quality", "rules_fired_ids", "model_version", "has_icd", "has_text", "has_age", "created_at",
     },
 }

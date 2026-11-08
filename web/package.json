@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "vite --mode app",
     "dev:site": "vite --mode site --port 5175 --strictPort",
+    "dev:control": "RCM_API_TARGET=http://localhost:8013 vite --mode control --port 5177 --strictPort",
     "build": "tsc -b && vite build --mode app && vite build --mode site",
     "build:app": "tsc -b && vite build --mode app",
     "build:site": "tsc -b && vite build --mode site",
+    "build:control": "tsc -b && vite build --mode control",
     "test": "vitest run",
     "lint": "tsc --noEmit"
   },

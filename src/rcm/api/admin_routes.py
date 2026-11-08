@@ -251,6 +251,9 @@ def model_view(request: Request, db: Session, tenant_id: str) -> dict:
 
 
 async def upload_history(request: Request, tenant_id: str, file: UploadFile, by: str) -> dict:
+    from rcm.platform.privacy.policy import require_processing
+
+    require_processing(request.app.state.sessions, request.app.state.settings, tenant_id, training=True)
     content = await file.read(training.MAX_BYTES + 1)
     with request.app.state.sessions() as db:
         try:

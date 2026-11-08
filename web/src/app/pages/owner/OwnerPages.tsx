@@ -1,3 +1,5 @@
+import { ApiPlanPanel } from "../../components/workspace/ApiPlanPanel";
+import "../../components/workspace/workspace.css";
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useParams, useSearchParams } from "react-router-dom";
 import {
@@ -317,6 +319,7 @@ export function OwnerHospitalPage() {
       {tab === "pilot" && <PilotPanel hospital={hospital} />}
       {tab === "support" && <SupportPanel hospital={hospital} onChanged={load} />}
       {tab === "activity" && <AuditList load={audit} />}
+      {tab === "subscription" && <ApiPlanPanel tenant={hospital.id} />}
     </section>
   );
 }

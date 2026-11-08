@@ -1,3 +1,4 @@
+import { useWorkspaceText } from "../../components/workspace/text";
 import type { ReactNode } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { endSupportSession } from "../../../shared/api/admin";
@@ -68,6 +69,7 @@ function SupportBanner() {
 export function AdminLayout({ children }: { children: ReactNode }) {
   const t = useT();
   const { me, token, signOut } = useAuth();
+  const w = useWorkspaceText();
   useTitle(t("site.adminConsole"));
   // leaving a support session ends it on the server too, so it does not stay open until it runs out
   const leave = () => {
@@ -103,6 +105,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
           {adminSections(me).map((s) => (
             <NavLink key={s.to} to={s.to} className={({ isActive }) => `svc-tab${isActive ? " is-active" : ""}`}>{t(s.label)}</NavLink>
           ))}
+          {me?.role === "admin" && !me.support && <><NavLink to="/admin/workspace" className={({ isActive }) => `svc-tab${isActive ? " is-active" : ""}`}>{w("team")}</NavLink><NavLink to="/admin/privacy" className={({ isActive }) => `svc-tab${isActive ? " is-active" : ""}`}>{w("privacy")}</NavLink></>}
         </div>
       </nav>
       <SupportBanner />

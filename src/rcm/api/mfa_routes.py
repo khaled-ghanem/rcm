@@ -35,7 +35,6 @@ from rcm.admin import managers, mfa
 from rcm.api import grants
 from rcm.api.accounts import account_payload
 from rcm.api.admin_routes import settings_payload
-from rcm.api.owner_routes import require_owner
 from rcm.api.security import (
     ALGORITHM,
     ApiError,
@@ -48,6 +47,8 @@ from rcm.api.security import (
 )
 from rcm.db.models import AuditLog, Tenant, UserAccount
 from rcm.jsonutil import json_safe
+from rcm.platform.identity import require_owner
+from rcm.platform.workspaces.service import protect_owner_credentials
 
 TICKET_MINUTES = 5
 
@@ -82,9 +83,10 @@ def _ip(request: Request) -> str:
 
 
 def issue_session(settings, user_id: str, tenant_id: str, role: str, console: str, name: str,
-                  minutes: int | None = None) -> dict:
+                  minutes: int | None = None, session_stamp: str | None = None) -> dict:
     minutes = minutes or settings.session_minutes
-    token = create_token(settings.jwt_secret, user_id, tenant_id, role, minutes=minutes, console=console, name=name)
+    token = create_token(settings.jwt_secret, user_id, tenant_id, role, minutes=minutes, console=console, name=name,
+                         session_stamp=session_stamp)
     return {"access_token": token, "token_type": "bearer", "expires_in": minutes * 60, "role": role, "console": console}
 
 
@@ -98,21 +100,22 @@ def finish_sign_in(db, request: Request, row: UserAccount, console: str, how: st
     db.add(AuditLog(tenant_id=row.tenant_id, user_id=row.username, action=f"signed_in_{console}",
                     object_type="account", object_id=str(row.id), ip=_ip(request),
                     detail={"mfa": how} if how else None))
-    grants.revoke_token(db, request, request.cookies.get(grants.REFRESH_COOKIE), grants.REFRESH)
+    grants.revoke_token(db, request, request.cookies.get(grants.refresh_cookie(request)), grants.REFRESH)
     if settings.refresh_days > 0:
         token = grants.issue(db, request, row, grants.REFRESH, settings.refresh_days, console,
                              "sso" if how == "sso" else "password")
-        grants.queue_cookie(request, grants.REFRESH_COOKIE, token, settings.refresh_days)
+        grants.queue_cookie(request, grants.refresh_cookie(request), token, settings.refresh_days)
     if remember and how in ("otp", "recovery") and settings.trusted_device_days > 0 and mfa.enabled(row):
         token = grants.issue(db, request, row, grants.DEVICE, settings.trusted_device_days, console)
-        grants.queue_cookie(request, grants.device_cookie(row.username), token, settings.trusted_device_days)
+        grants.queue_cookie(request, grants.device_cookie(row.username, grants.cookie_prefix(request)), token, settings.trusted_device_days)
     db.commit()
-    return issue_session(settings, row.username, row.tenant_id, row.role, console, row.display_name)
+    return issue_session(settings, row.username, row.tenant_id, row.role, console, row.display_name,
+                         session_stamp=grants.password_print(row))
 
 
 def trusted_browser(db, request: Request, row: UserAccount) -> bool:
     """This browser holds a live trusted-browser grant for this account (the code step was passed here lately)."""
-    found = grants.find(db, request, request.cookies.get(grants.device_cookie(row.username)), grants.DEVICE)
+    found = grants.find(db, request, request.cookies.get(grants.device_cookie(row.username, grants.cookie_prefix(request))), grants.DEVICE)
     if found is None or found[1].id != row.id:  # another account's grant under this one's cookie name opens nothing
         return False
     found[0].last_used_at = datetime.now(UTC)
@@ -251,7 +254,7 @@ def register_mfa_routes(app: FastAPI) -> None:
             ended = grants.revoke_account(db, row.id, grants.DEVICE)
             audit(db, row, "trusted_browsers_forgotten", request=request)
             db.commit()
-            grants.queue_cookie(request, grants.device_cookie(row.username), None)
+            grants.queue_cookie(request, grants.device_cookie(row.username, grants.cookie_prefix(request)), None)
             grants.attach(request, response)
             return {**my_state(db, request, row), "ended": ended}
 
@@ -348,6 +351,8 @@ def register_mfa_routes(app: FastAPI) -> None:
                 raise ApiError(409, "mfa_self", "Turn your own two-step sign-in off from your account page")
             if row is not None and not managers.manages(managers.scope(db, user), row):
                 raise ApiError(404, "not_found", "Account not found")  # a branch admin: only their own people
+            if row is not None and row.tenant_id == user.tenant_id:
+                protect_owner_credentials(db, row, user.user_id)
             return reset_account(db, user.tenant_id, account_id, user.user_id, request)
 
     @app.post("/v1/owner/tenants/{tenant_id}/users/{account_id}/mfa/reset")

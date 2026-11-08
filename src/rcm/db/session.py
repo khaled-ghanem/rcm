@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 
 from sqlalchemy import Engine, create_engine, event, inspect, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -11,6 +13,10 @@ from rcm.db import (
     world_models,  # noqa: F401  (registers the knowledge-base and claims tables on Base)
 )
 from rcm.db.models import Base
+from rcm.platform.metering import models as metering_models  # noqa: F401
+from rcm.platform.operations import models as operations_models  # noqa: F401
+from rcm.platform.privacy import models as privacy_models  # noqa: F401
+from rcm.platform.workspaces import models as workspace_models  # noqa: F401
 
 SQLITE_BUSY_MS = 15_000  # how long a writer waits for another one before "database is locked"
 
@@ -19,6 +25,9 @@ def make_engine(url: str) -> Engine:
     if url.startswith("sqlite") and (":memory:" in url or url.endswith("///")):
         return create_engine(url, connect_args={"check_same_thread": False}, poolclass=StaticPool)
     if url.startswith("sqlite"):
+        database = make_url(url).database
+        if database and not database.startswith("file:"):
+            Path(database).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         engine = create_engine(url, connect_args={"check_same_thread": False, "timeout": SQLITE_BUSY_MS / 1000})
         event.listen(engine, "connect", _sqlite_pragmas)
         return engine
@@ -69,12 +78,17 @@ ADDED_COLUMNS = (
     ("claims", "identifiers", "JSON"),
     ("claim_items", "details", "JSON"),
     ("user_accounts", "departments", "JSON"),
+    ("scored_lines", "member_key", "VARCHAR(64)"),
+    ("api_keys", "services", "JSON"),
+    ("api_keys", "expires_at", "TIMESTAMP WITH TIME ZONE"),
+    ("api_keys", "provider_id", "VARCHAR(100)"),
 )
 
 
 # Indexes added after the first release for the queries every page runs (tenant first, then what it filters or sorts
 # on): (name, table, columns). `create_all` adds them to new tables; older databases get them here and in alembic 0025.
 ADDED_INDEXES = (
+    ("ix_scored_lines_tenant_member", "scored_lines", ("tenant_id", "member_key")),
     ("ix_recovery_packages_tenant_claim", "recovery_packages", ("tenant_id", "claim_ref", "status")),
     ("ix_recovery_resolutions_tenant_claim", "recovery_resolutions", ("tenant_id", "claim_ref", "item_seq")),
     ("ix_claims_tenant_payer", "claims", ("tenant_id", "payer")),
@@ -84,15 +98,26 @@ ADDED_INDEXES = (
 )
 
 
-def create_schema(engine: Engine) -> None:
-    Base.metadata.create_all(engine)
-    existing = {t: {c["name"] for c in inspect(engine).get_columns(t)} for t in {t for t, _, _ in ADDED_COLUMNS}}
+def create_schema(engine: Engine, *, scope: str = "product") -> None:
+    identity = {"tenants", "user_accounts", "auth_grants", "audit_log", "sites", "sso_connections", "sso_logins",
+                "invitations", "support_sessions", "platform_settings", "operations_backups", "runtime_request_metrics"}
+    if scope == "control":
+        tables = [t for t in Base.metadata.sorted_tables if t.name in identity or t.name.startswith("control_")]
+    elif scope == "product":
+        tables = [t for t in Base.metadata.sorted_tables if not t.name.startswith("control_")]
+    else:
+        raise ValueError("Unknown database schema scope")
+    Base.metadata.create_all(engine, tables=tables)
+    names = {t.name for t in tables}
+    existing = {t: {c["name"] for c in inspect(engine).get_columns(t)}
+                for t in {t for t, _, _ in ADDED_COLUMNS} if t in names}
     with engine.begin() as conn:
         for table, column, definition in ADDED_COLUMNS:
-            if column not in existing[table]:
+            if table in names and column not in existing[table]:
                 conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {definition}"))
         for name, table, columns in ADDED_INDEXES:
-            conn.execute(text(f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({', '.join(columns)})"))
+            if table in names:
+                conn.execute(text(f"CREATE INDEX IF NOT EXISTS {name} ON {table} ({', '.join(columns)})"))
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:

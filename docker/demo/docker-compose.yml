@@ -10,6 +10,8 @@
 #   ~/teriaq-demo/.env             secrets made on the instance (deploy.sh); the model key goes in with make demo-llm-key
 name: teriaq-demo
 x-env: &env
+  RCM_PRODUCT_PROFILE: suite
+  RCM_RELEASE: ${RCM_RELEASE:-unversioned}
   RCM_ENV: prod
   RCM_DATABASE_URL: sqlite:////app/data/db/rcm.db
   RCM_DEMO_TENANT: sandbox
@@ -27,6 +29,7 @@ services:
       context: ../..
       dockerfile: docker/Dockerfile.api
       args:
+        RCM_RELEASE: ${RCM_RELEASE:-unversioned}
         EXTRAS: aws,claude,ocr
     env_file: ${HOME}/teriaq-demo/.env
     environment:
@@ -38,6 +41,7 @@ services:
     volumes:
       - ${HOME}/teriaq-demo/models:/app/models:ro
       - ${HOME}/teriaq-demo/reference_data:/app/data/reference:ro
+      - runtime-data:/app/data
       - appdata:/app/data/db
       - batches:/app/data/batches
     ports:
@@ -89,6 +93,7 @@ services:
       - booking
     restart: unless-stopped
 volumes:
+  runtime-data:
   appdata:
   batches:
   demodata:

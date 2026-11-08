@@ -1,0 +1,139 @@
+[
+  {
+    "sku": "B93297",
+    "name": "Compute - Standard - A1 - OCPU",
+    "unit": "OCPU Per Hour",
+    "prices": {
+      "SAR": [
+        {
+          "model": "PAY_AS_YOU_GO",
+          "value": 0,
+          "rangeMin": 0,
+          "rangeMax": 3000
+        },
+        {
+          "model": "PAY_AS_YOU_GO",
+          "value": 0.037504,
+          "rangeMin": 3000,
+          "rangeMax": 999999999999999
+        }
+      ],
+      "USD": [
+        {
+          "model": "PAY_AS_YOU_GO",
+          "value": 0,
+          "rangeMin": 0,
+          "rangeMax": 3000
+        },
+        {
+          "model": "PAY_AS_YOU_GO",
+          "value": 0.01,
+          "rangeMin": 3000,
+          "rangeMax": 999999999999999
+        }
+      ]
+    },
+    "updated": "2026-11-02T14:49:49.342Z",
+    "source": "https://apexapps.oracle.com/pls/apex/cetools/api/v1/products/?partNumber=B93297"
+  },
+  {
+    "sku": "B93298",
+    "name": "Compute - Standard - A1 - Memory",
+    "unit": "Gigabyte Per Hour",
+    "prices": {
+      "SAR": [
+        {
+          "model": "PAY_AS_YOU_GO",
+          "value": 0,
+          "rangeMin": 0,
+          "rangeMax": 18000
+        },
+        {
+          "model": "PAY_AS_YOU_GO",
+          "value": 0.0056256,
+          "rangeMin": 18000,
+          "rangeMax": 999999999999999
+        }
+      ],
+      "USD": [
+        {
+          "model": "PAY_AS_YOU_GO",
+          "value": 0,
+          "rangeMin": 0,
+          "rangeMax": 18000
+        },
+        {
+          "model": "PAY_AS_YOU_GO",
+          "value": 0.0015,
+          "rangeMin": 18000,
+          "rangeMax": 999999999999999
+        }
+      ]
+    },
+    "updated": "2026-11-02T14:49:49.342Z",
+    "source": "https://apexapps.oracle.com/pls/apex/cetools/api/v1/products/?partNumber=B93298"
+  },
+  {
+    "sku": "B91961",
+    "name": "Storage - Block Volume - Storage",
+    "unit": "Gigabyte Storage Capacity Per Month",
+    "prices": {
+      "SAR": [
+        {
+          "model": "PAY_AS_YOU_GO",
+          "value": 0.0956352
+        }
+      ],
+      "USD": [
+        {
+          "model": "PAY_AS_YOU_GO",
+          "value": 0.0255
+        }
+      ]
+    },
+    "updated": "2026-11-02T14:49:49.342Z",
+    "source": "https://apexapps.oracle.com/pls/apex/cetools/api/v1/products/?partNumber=B91961"
+  },
+  {
+    "sku": "B91962",
+    "name": "Storage - Block Volume - Performance Units",
+    "unit": "Performance Units Per Gigabyte Per Month",
+    "prices": {
+      "SAR": [
+        {
+          "model": "PAY_AS_YOU_GO",
+          "value": 0.00637568
+        }
+      ],
+      "USD": [
+        {
+          "model": "PAY_AS_YOU_GO",
+          "value": 0.0017
+        }
+      ]
+    },
+    "updated": "2026-11-02T14:49:49.342Z",
+    "source": "https://apexapps.oracle.com/pls/apex/cetools/api/v1/products/?partNumber=B91962"
+  },
+  {
+    "sku": "B95909",
+    "name": "Compute  - GPU - A10",
+    "unit": "GPU Per Hour",
+    "prices": {
+      "SAR": [
+        {
+          "model": "PAY_AS_YOU_GO",
+          "value": 7.5008
+        }
+      ],
+      "USD": [
+        {
+          "model": "PAY_AS_YOU_GO",
+          "value": 2
+        }
+      ]
+    },
+    "updated": "2026-11-02T14:49:49.342Z",
+    "source": "https://apexapps.oracle.com/pls/apex/cetools/api/v1/products/?partNumber=B95909"
+  }
+]

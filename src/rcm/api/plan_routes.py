@@ -21,6 +21,7 @@ from sqlalchemy import select
 
 from rcm.admin import branches
 from rcm.api.owner_routes import Kind, require_owner
+from rcm.api.products import PROFILE_SERVICES, ProductProfile
 from rcm.api.security import ApiError, User, require_manager, require_role
 from rcm.db.models import AuditLog, Site, Subscription, Tenant, UserAccount
 from rcm.jsonutil import json_safe
@@ -72,14 +73,16 @@ def four_eyes_on(db, tenant_id: str) -> bool:
     return bool(((tenant.config_json or {}).get("recovery") or {}).get("four_eyes")) if tenant is not None else False
 
 
-def subscription_view(db, tenant_id: str) -> dict:
+def subscription_view(db, tenant_id: str, *, profile: ProductProfile = "suite", allow_legacy: bool = True) -> dict:
     """What the organization bought, service by service, with the branches each covers now."""
-    access = tenant_access(db, tenant_id)
+    access = tenant_access(db, tenant_id, allow_legacy=allow_legacy)
     rows = {r.service: r for r in db.scalars(select(Subscription).where(Subscription.tenant_id == tenant_id))}
     sites = db.scalars(select(Site).where(Site.tenant_id == tenant_id).order_by(Site.id)).all()
     people = db.scalars(select(UserAccount).where(UserAccount.tenant_id == tenant_id, UserAccount.active.is_(True))).all()
     services = []
     for service, a in access.items():
+        if service not in PROFILE_SERVICES[profile]:
+            continue
         row = rows.get(service)
         covered = branches.covered(db, tenant_id, [service])
         users = sum(1 for p in people if (mine := roles.services_of(p.role, p.service_roles, p.services)) is None
@@ -95,6 +98,11 @@ def subscription_view(db, tenant_id: str) -> dict:
 
 
 def register_plan_routes(app: FastAPI) -> None:
+    def view(request: Request, db, tenant_id: str) -> dict:
+        settings = request.app.state.settings
+        return subscription_view(db, tenant_id, profile=settings.product_profile,
+                                 allow_legacy=settings.product_profile == "suite" or settings.env != "prod")
+
     # ---- the owner: the price book, quotes, the organization itself ---------------------------------------------
 
     @app.get("/v1/owner/pricing")
@@ -145,10 +153,12 @@ def register_plan_routes(app: FastAPI) -> None:
     @app.get("/v1/admin/subscription")
     def my_subscription(request: Request, user: User = Depends(require_manager)):
         with request.app.state.sessions() as db:
-            return subscription_view(db, user.tenant_id)
+            return view(request, db, user.tenant_id)
 
     @app.put("/v1/admin/subscription/{service}/sites")
     def choose_sites(service: Service, body: SitesIn, request: Request, user: User = Depends(require_role("admin"))):
+        if service not in PROFILE_SERVICES[request.app.state.settings.product_profile]:
+            raise ApiError(403, "service_unavailable", "This service is not enabled on this deployment")
         with request.app.state.sessions() as db:
             row = db.scalar(select(Subscription).where(Subscription.tenant_id == user.tenant_id,
                                                        Subscription.service == service))
@@ -168,7 +178,7 @@ def register_plan_routes(app: FastAPI) -> None:
                             object_type="subscription", object_id=service, detail={"sites": len(chosen)}))
             db.commit()
             clear_cache()
-            return subscription_view(db, user.tenant_id)
+            return view(request, db, user.tenant_id)
 
     @app.put("/v1/admin/settings/recovery")
     def put_recovery_settings(body: RecoverySettingsIn, request: Request, user: User = Depends(require_role("admin"))):

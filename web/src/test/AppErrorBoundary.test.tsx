@@ -1,5 +1,5 @@
 import { lazy, Suspense, type ReactNode } from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
@@ -22,7 +22,7 @@ it("shows a recovery screen when the signed-in module cannot load", async () => 
   const Missing = lazy(() => Promise.reject(new TypeError("Failed to fetch dynamically imported module")));
   mount(<Suspense fallback={<p>Loading</p>}><Missing /></Suspense>);
   expect(await screen.findByRole("alert")).toHaveTextContent("This page could not open");
-  expect(screen.getByRole("heading", { name: "This page could not open" })).toHaveFocus();
+  await waitFor(() => expect(screen.getByRole("heading", { name: "This page could not open" })).toHaveFocus());
   expect(screen.getByRole("button", { name: "Reload page" })).toBeInTheDocument();
   expect(screen.queryByText(/TypeError/)).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Return to sign-in" }));

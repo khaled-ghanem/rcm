@@ -1,0 +1,15 @@
+{
+  "date": "2026-11-07",
+  "environment": "local synthetic preview only",
+  "browser": "Chrome via Playwright",
+  "viewports": [{"width": 1440, "height": 1000}, {"width": 390, "height": 844}],
+  "screens": ["control_overview_ar", "control_finance_ar_mobile", "recovery_team_ar", "recovery_privacy_ar", "recovery_privacy_ar_mobile"],
+  "uncaught_javascript_errors": 0,
+  "document_horizontal_overflow": false,
+  "arabic_direction": "rtl",
+  "english_direction": "ltr",
+  "privacy_self_approval_refused": true,
+  "payment_refund_restored_original_balance": true,
+  "external_notifications_sent": false,
+  "real_patient_data_used": false
+}

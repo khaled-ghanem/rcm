@@ -3,6 +3,20 @@
 Project memory for Claude. Read this first; it was written from a full read of the code (2026-10-22).
 The user (Khaled) writes in Egyptian Arabic; answer in Arabic unless asked otherwise. Code, comments and docs are English.
 
+Current product separation and B2B review (2026-11-07): [product deployments](docs/product_deployments.md) and
+[readiness review](docs/commercial/20261107/b2b_readiness_ar.md). `RCM_PRODUCT_PROFILE` defaults to `suite`, preserving
+the demo; `recovery` and `prediction` restrict routes and startup dependencies. Restricted production requires explicit
+service subscriptions. These changes are local foundations, not an operational staging environment or a declaration
+of commercial readiness. Read `AGENTS.md` for current engineering safeguards. Historical synthetic-world experiments
+below are not permission to export clinical data to external providers.
+
+Current implementation map (2026-11-07): [architecture](docs/engineering/20261107_architecture.md),
+[operations and limitations](docs/engineering/20261107_operations.md), and [delivery evidence](docs/engineering/20261107_platform_delivery.md).
+`control` uses `rcm.control.app:create_control_app` with a separate database and `web` build target. Actual product HTTP
+controllers live in `src/rcm/products`; former `api/*_routes.py` paths are compatibility shims. Durable API usage,
+workspace ownership, verified privacy workflows and encrypted maintenance backups live in `src/rcm/platform`.
+Do not describe templates as deployed monitoring, daily backups, working external notifications or complete erasure.
+
 **How a human denial specialist works and how the agent copies it: [docs/denial_specialist.md](docs/denial_specialist.md)**
 (2026-10-28; the plan: shadow specialists, triage card, clinical reviewer for medical necessity, talk-to-payer kit).
 **The two-stage intake (2026-10-29, the owner's blueprint): [docs/recovery_two_stage.md](docs/recovery_two_stage.md)**:
@@ -505,8 +519,10 @@ alert_webhook_url, redis_url.
 
 - One normalizer (`clean_claims`) for every path; new entry points convert to CanonicalRequest / raw layout.
 - No leaky column as a feature or rule field. Thresholds/calibration never touch valid. Tuning never touches valid.
-- No patient data persisted or logged: DB stores hashes/flags/probabilities; reports/lines files have no age, ICD,
-  complaint, patient id or member key; logs carry counts and ids only (log exception *type names*, not messages with data).
+- Prediction does not persist raw clinical inputs: its DB stores hashes/flags/probabilities and its batch outputs
+  omit raw patient fields. Recovery and Documentation store necessary clinical content through the existing encrypted
+  columns and protected file storage. Do not log PHI, credentials or secret link URLs; operational access logs use
+  route templates (log exception type names, not messages containing data). Review proxy logs separately.
 - ICD-10-AM codes are only ever suggestions a doctor ticks (dictation; the user changed the old "never suggest ICD"
   rule on 2026-10-23); nothing is used unapproved. Every model output passes a verifier (agent `verify.py`, advice
   verifier, `dictation/form.verify_form`: no stock sentences, no unsaid numbers) and has a template / empty fallback.

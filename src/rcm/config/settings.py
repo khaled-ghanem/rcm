@@ -21,6 +21,22 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="RCM_", env_file=".env", extra="ignore", populate_by_name=True)
 
     env: Literal["dev", "test", "prod"] = "dev"
+    # Independent deployments share code, but expose only their product's operations. The demo uses the default.
+    product_profile: Literal["suite", "recovery", "prediction", "control"] = "suite"
+    control_database_url: str = ""
+    control_agent_url: str = ""
+    control_agent_key: str = ""
+    control_webhook_url: str = ""
+    backup_dir: Path = Path("data/backups")
+    backup_replica_dir: Path | None = None
+    backup_keep_days: int = Field(default=14, ge=1, le=365)
+    backup_interval_hours: int = Field(default=24, ge=1, le=168)
+    operations_interval_seconds: int = Field(default=60, ge=10, le=3600)
+    operations_api_url: str = "http://127.0.0.1:8000/readyz"
+    privacy_enforce: bool | None = None
+    privacy_export_max_bytes: int = Field(default=50 * 1024 * 1024, ge=1024, le=1024 * 1024 * 1024)
+    metering_enabled: bool = True
+    api_max_lines: int = Field(default=200, ge=1, le=5000)
     log_level: str = "INFO"
     log_json: bool = False
 

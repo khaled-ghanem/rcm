@@ -46,8 +46,17 @@ def mfa_print(row: UserAccount) -> str | None:
     return hashlib.sha256(row.mfa_secret.encode()).hexdigest()[:16] if row.mfa_secret else None
 
 
-def device_cookie(username: str) -> str:
-    return "tq_dev_" + hashlib.sha256(username.encode()).hexdigest()[:12]
+def cookie_prefix(request: Request) -> str:
+    profile = request.app.state.settings.product_profile
+    return "tq" if profile == "suite" else "tq_" + profile
+
+
+def refresh_cookie(request: Request) -> str:
+    return cookie_prefix(request) + "_refresh"
+
+
+def device_cookie(username: str, prefix: str = "tq") -> str:
+    return prefix + "_dev_" + hashlib.sha256(username.encode()).hexdigest()[:12]
 
 
 def _hash(token: str, secret: str) -> str:

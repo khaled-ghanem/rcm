@@ -1,3 +1,5 @@
+import { WorkspacePanel } from "./components/workspace/WorkspacePanel";
+import { PrivacyPanel } from "./components/workspace/PrivacyPanel";
 import type { ReactNode } from "react";
 import { canApprove, canChange, desksOf } from "../shared/roles";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
@@ -148,6 +150,8 @@ export function AdminRoutes() {
       <Routes>
         <Route index element={<AdminHome />} />
         <Route path="users" element={<AdminUsersPage />} />
+        <Route path="workspace" element={<WorkspacePanel />} />
+        <Route path="privacy" element={<PrivacyPanel />} />
         <Route path="subscription" element={<AdminSubscriptionPage />} />
         <Route path="security" element={<AdminSecurityPage />} />
         <Route path="activity" element={<AdminActivityPage />} />
@@ -177,6 +181,10 @@ export function AppRoutes() {
         {/* the old appeal cases from answer files: their lines are in the denied lines now (the data stays in Insights) */}
         <Route path="/recovery/cases" element={<Navigate to="/recovery" replace />} />
         <Route path="/recovery/settings" element={<Navigate to="/recovery/settings/cards" replace />} />
+        <Route path="/settings/privacy" element={<PrivacyPanel />} />
+        <Route path="/settings/workspace" element={<WorkspacePanel />} />
+        <Route path="/recovery/settings/team" element={<Has product="recovery"><ServicePage service="recovery" compact><RecoverySettings at="team"><WorkspacePanel /></RecoverySettings></ServicePage></Has>} />
+        <Route path="/recovery/settings/privacy" element={<Has product="recovery"><ServicePage service="recovery" compact><RecoverySettings at="privacy"><PrivacyPanel /></RecoverySettings></ServicePage></Has>} />
         <Route path="/recovery/settings/cards" element={<Has product="recovery"><ServicePage service="recovery" compact><Cards /></ServicePage></Has>} />
         <Route path="/recovery/settings/style" element={<Has product="recovery"><ServicePage service="recovery" compact><Style /></ServicePage></Has>} />
         <Route path="/recovery/settings/bench" element={<Has product="recovery"><ServicePage service="recovery" compact><RecoverySettings at="bench"><BenchSettings /></RecoverySettings></ServicePage></Has>} />

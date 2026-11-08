@@ -360,6 +360,10 @@ class RecoveryService:
             if action in ("approve", "sent"):  # staff time (C47): when the work on the claim ended
                 db.add(WorkEvent(tenant_id=tenant, user_id=user[:100], kind="approved" if action == "approve" else "sent",
                                  claim_ref=row.claim_ref))
+            if action == "approve":
+                from rcm.platform.operations.metrics import activate
+
+                activate(db, tenant, "recovery", "first_approved_reply")
             db.commit()
             return self._row(row)
 

@@ -61,6 +61,8 @@ def reach(db: Session, user, services: Iterable[str] | None = None) -> Reach:
 def _person(db: Session, user) -> Reach:
     if user.support is not None or user.role == "admin" or user.user_id.startswith("demo:"):
         return None
+    if getattr(user, "key_id", None) is not None:
+        return frozenset([user.site_id]) if user.site_id is not None else None
     if user.user_id.startswith("key:"):
         key = db.scalar(select(ApiKey).where(ApiKey.tenant_id == user.tenant_id,
                                              ApiKey.prefix == user.user_id.removeprefix("key:")))

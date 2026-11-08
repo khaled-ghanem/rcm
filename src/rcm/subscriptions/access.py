@@ -111,12 +111,14 @@ def legacy_services(config: dict | None) -> list[str]:
     return [s for s in SERVICES if s in listed]
 
 
-def tenant_access(db: Session, tenant_id: str, today: date | None = None) -> dict[str, Access]:
+def tenant_access(db: Session, tenant_id: str, today: date | None = None, *, allow_legacy: bool = True) -> dict[str, Access]:
     """Every service of the tenant with its state (legacy tenants: their configured services, always active)."""
     today = today or datetime.now(UTC).date()
     rows = db.scalars(select(Subscription).where(Subscription.tenant_id == tenant_id)).all()
     if rows:
         return {r.service: state_of(r, today) for r in rows if r.service in SERVICES}
+    if not allow_legacy:
+        return {}
     tenant = db.get(Tenant, tenant_id)
     return {s: Access(s, "active") for s in legacy_services(tenant.config_json if tenant is not None else None)}
 
@@ -163,10 +165,11 @@ def clear_cache() -> None:
     _cache.clear()
 
 
-def visible_services(sessions: sessionmaker[Session], tenant_id: str, user_id: str) -> tuple[dict[str, Access], list[str]]:
+def visible_services(sessions: sessionmaker[Session], tenant_id: str, user_id: str, *,
+                     allow_legacy: bool = True) -> tuple[dict[str, Access], list[str]]:
     """The tenant's access by service, and the services this person sees in the app (usable and assigned to them)."""
     with sessions() as db:
-        access = tenant_access(db, tenant_id)
+        access = tenant_access(db, tenant_id, allow_legacy=allow_legacy)
         mine = person_services(db, user_id)
     shown = [s for s in SERVICES if s in access and access[s].usable and (mine is None or s in mine)]
     return access, shown
@@ -197,8 +200,15 @@ def enforce(request: Request, user) -> None:
     services = services_for(request.method, request.url.path)
     if services is None:
         return
+    from rcm.api.products import PROFILE_SERVICES
+
+    settings = request.app.state.settings
+    services = services & PROFILE_SERVICES[settings.product_profile]
+    if not services:
+        raise ApiError(403, "service_unavailable", "This service is not enabled on this deployment")
     sessions = request.app.state.sessions
-    access: dict[str, Access] = _cached("tenant", user.tenant_id, lambda: _load_tenant(sessions, user.tenant_id))
+    allow_legacy = settings.product_profile == "suite" or settings.env != "prod"
+    access: dict[str, Access] = _load_tenant(sessions, user.tenant_id, allow_legacy=allow_legacy)
     have = [access[s] for s in services if s in access]
     if not any(a.usable for a in have):
         ended = [a for a in have if a.state == "expired"]
@@ -214,7 +224,9 @@ def enforce(request: Request, user) -> None:
                        "The subscription has ended: you can still view and export, but not change anything")
     if user.user_id.startswith(("key:", "demo:")) or user.support is not None:
         return
-    who: Person | None = _cached("person", user.user_id, lambda: _load_person(sessions, user.user_id))
+    account = getattr(request.state, "account", None)
+    who: Person | None = (Person(account.role, account.services, account.service_roles) if account is not None else
+                         _cached("person", user.user_id, lambda: _load_person(sessions, user.user_id)))
     if who is None:
         return
     usable = [s for s in services if s in access and access[s].usable]
@@ -226,9 +238,9 @@ def enforce(request: Request, user) -> None:
                        [{"service": s, "role": r} for s, r in held.items() if r is not None])
 
 
-def _load_tenant(sessions: sessionmaker[Session], tenant_id: str) -> dict[str, Access]:
+def _load_tenant(sessions: sessionmaker[Session], tenant_id: str, *, allow_legacy: bool = True) -> dict[str, Access]:
     with sessions() as db:
-        return tenant_access(db, tenant_id)
+        return tenant_access(db, tenant_id, allow_legacy=allow_legacy)
 
 
 def _load_person(sessions: sessionmaker[Session], user_id: str) -> Person | None:

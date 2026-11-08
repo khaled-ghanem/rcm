@@ -120,10 +120,15 @@ def register_booking_routes(app: FastAPI) -> None:
             return digits if 8 <= len(digits) <= 15 else None
 
         contact = settings.contact_email.strip() or None
+        public_booking = booking(request).public() if settings.product_profile == "suite" else {
+            "open": False, "currency": "USD", "slot_minutes": settings.booking_slot_minutes,
+            "paypal_client_id": None, "card": None,
+        }
         return {"linkedin_url": web(settings.site_linkedin_url), "contact_email": contact,
                 "support_email": settings.support_email.strip() or contact,
                 "whatsapp": whatsapp(settings.site_whatsapp),
-                "booking_fee_usd": settings.booking_fee_usd, "booking": booking(request).public()}
+                "booking_fee_usd": settings.booking_fee_usd if settings.product_profile == "suite" else None,
+                "booking": public_booking}
 
     @app.post("/v1/site/visit", status_code=204)
     def visit(body: VisitIn, request: Request):

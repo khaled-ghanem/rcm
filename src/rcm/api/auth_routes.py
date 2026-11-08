@@ -52,6 +52,7 @@ from rcm.api.security import (
 )
 from rcm.db.models import AuditLog, DemoInvite, Site, SsoConnection, Tenant, UserAccount
 from rcm.jsonutil import json_safe
+from rcm.platform.workspaces.service import protect_owner, protect_owner_credentials
 from rcm.subscriptions import roles as service_roles
 from rcm.subscriptions.access import SeatsFull, check_assignable, check_people, clear_cache, tenant_access
 
@@ -141,13 +142,14 @@ def register_auth_routes(app: FastAPI) -> None:
 
     def ended(request: Request, message: str) -> JSONResponse:
         """401 for a refresh that opens nothing, clearing the browser's cookie so it stops asking."""
-        grants.queue_cookie(request, grants.REFRESH_COOKIE, None)
+        grants.queue_cookie(request, grants.refresh_cookie(request), None)
         return grants.attach(request, JSONResponse(  # type: ignore[return-value]
             {"error": {"code": "session_ended", "message": message, "details": []}}, status_code=401))
 
     @app.get("/v1/auth/options")
     def options(request: Request):
-        return {"demo": bool(request.app.state.settings.demo_tenant)}
+        settings = request.app.state.settings
+        return {"demo": settings.product_profile == "suite" and bool(settings.demo_tenant)}
 
     @app.post("/v1/auth/login")
     def login(body: LoginIn, request: Request, response: Response):
@@ -180,7 +182,7 @@ def register_auth_routes(app: FastAPI) -> None:
         settings = request.app.state.settings
         refresh_limiter.refuse_if_full(_ip(request))
         with request.app.state.sessions() as db:
-            found = grants.find(db, request, request.cookies.get(grants.REFRESH_COOKIE), grants.REFRESH)
+            found = grants.find(db, request, request.cookies.get(grants.refresh_cookie(request)), grants.REFRESH)
             if found is None:
                 refresh_limiter.add(_ip(request))
                 return ended(request, "Sign in again")
@@ -196,17 +198,18 @@ def register_auth_routes(app: FastAPI) -> None:
             console = grant.console if grant.console != "admin" or row.role in MANAGERS else "app"
             if not previous:  # the token another tab just replaced: the browser already holds the new one
                 token = grants.rotate(db, request, grant, settings.refresh_days)
-                grants.queue_cookie(request, grants.REFRESH_COOKIE, token, settings.refresh_days)
+                grants.queue_cookie(request, grants.refresh_cookie(request), token, settings.refresh_days)
             db.commit()
             grants.attach(request, response)
-            return issue_session(settings, row.username, row.tenant_id, row.role, console, row.display_name)
+            return issue_session(settings, row.username, row.tenant_id, row.role, console, row.display_name,
+                                 session_stamp=grants.password_print(row))
 
     @app.post("/v1/auth/logout", status_code=204)
     def logout(request: Request):
         with request.app.state.sessions() as db:
-            grants.revoke_token(db, request, request.cookies.get(grants.REFRESH_COOKIE), grants.REFRESH)
+            grants.revoke_token(db, request, request.cookies.get(grants.refresh_cookie(request)), grants.REFRESH)
             db.commit()
-        grants.queue_cookie(request, grants.REFRESH_COOKIE, None)
+        grants.queue_cookie(request, grants.refresh_cookie(request), None)
         return grants.attach(request, Response(status_code=204))
 
     @app.delete("/v1/me/sessions")
@@ -220,7 +223,7 @@ def register_auth_routes(app: FastAPI) -> None:
             db.add(AuditLog(tenant_id=row.tenant_id, user_id=row.username, action="signed_out_everywhere",
                             object_type="account", object_id=str(row.id), ip=_ip(request)))
             db.commit()
-        grants.queue_cookie(request, grants.REFRESH_COOKIE, None)
+        grants.queue_cookie(request, grants.refresh_cookie(request), None)
         grants.attach(request, response)
         return {"ended": ended_count}
 
@@ -243,9 +246,9 @@ def register_auth_routes(app: FastAPI) -> None:
             db.add(AuditLog(tenant_id=row.tenant_id, user_id=f"demo:{row.prefix}", action="signed_in_demo",
                             object_type="demo_invite", object_id=str(row.id), ip=_ip(request)))
             # a demo session is never renewed: a refresh cookie left by someone's earlier sign-in goes
-            grants.revoke_token(db, request, request.cookies.get(grants.REFRESH_COOKIE), grants.REFRESH)
+            grants.revoke_token(db, request, request.cookies.get(grants.refresh_cookie(request)), grants.REFRESH)
             db.commit()
-            grants.queue_cookie(request, grants.REFRESH_COOKIE, None)
+            grants.queue_cookie(request, grants.refresh_cookie(request), None)
             grants.attach(request, response)
             expires = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=UTC)
             left = max(1, int((expires - now) / timedelta(minutes=1)))
@@ -294,6 +297,9 @@ def register_auth_routes(app: FastAPI) -> None:
                                      None if body.all_sites else (body.sites if body.sites is not None else row.sites))
             loses_admin = row.role == "admin" and row.active and (
                 (body.role is not None and body.role != "admin") or body.active is False)
+            protect_owner(db, row, body.role, body.active)
+            if body.password is not None or body.email is not None:
+                protect_owner_credentials(db, row, user.user_id)
             if loses_admin and active_admins(db, user.tenant_id) <= 1:
                 raise ApiError(409, "last_admin", "The hospital needs at least one active administrator")
             if body.display_name is not None and body.display_name.strip():

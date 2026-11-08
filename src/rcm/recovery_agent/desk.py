@@ -668,12 +668,16 @@ def purge(sessions: sessionmaker[Session], tenant: str, data_dir: str | Path, us
     subscription, C49): claims with their items, answers and documents, approvals, members, the readings and their
     papers' files, packages, decisions on lines, questions to doctors and the directory, saved layouts, payer
     conditions and labels. A synthetic world is never purged this way."""
+    from rcm.platform.privacy.models import DataPolicy
     from rcm.world.kb import is_sandbox
 
     counts: dict[str, int] = {}
     with sessions() as db:
         if is_sandbox(db, tenant):
             raise DeskError("sandbox_tenant", "A demonstration organization is reset, not purged")
+        policy = db.get(DataPolicy, tenant)
+        if policy and (policy.legal_hold or (policy.preserve_until and policy.preserve_until >= datetime.now(UTC).date())):
+            raise DeskError("privacy_retention_hold", "The organization is subject to a retention hold")
         claim_ids = list(db.scalars(select(Claim.id).where(Claim.tenant_id == tenant)))
         refs = list(db.scalars(select(ClaimDocument.doc_ref).where(ClaimDocument.tenant_id == tenant)))
         for part in (ClaimDecision, ClaimItem):

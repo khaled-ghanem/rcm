@@ -139,7 +139,9 @@ def check(request: Request, user) -> None:
     policy: Policy = _cached("policy", user.tenant_id, lambda: _load(sessions, user.tenant_id))
     if policy.mode == "off":
         return
-    if user.user_id.startswith("key:"):
+    if getattr(user, "key_id", None) is not None:
+        site_ids = [user.site_id] if user.site_id is not None else None
+    elif user.user_id.startswith("key:"):
         prefix = user.user_id.split(":", 1)[1]
         site_ids = _cached("key", prefix, lambda: _with(sessions, lambda db: _key_site(db, prefix)))
     else:

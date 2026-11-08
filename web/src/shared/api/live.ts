@@ -10,12 +10,16 @@ export interface ApiKeyRow {
   created_at: string;
   last_used_at: string | null;
   revoked_at: string | null;
+  services?: string[] | null;
+  expires_at?: string | null;
+  provider_id?: string | null;
+  site_id?: number | null;
 }
 
 export const listApiKeys = (token: string) => json<{ keys: ApiKeyRow[] }>("/v1/admin/api-keys", undefined, token);
-export const createApiKey = (token: string, name: string, role: "viewer" | "operator" = "operator") =>
+export const createApiKey = (token: string, name: string, role: "viewer" | "operator" = "operator", options?: { services?: string[]; expires_at?: string; provider_id?: string; site_id?: number }) =>
   json<ApiKeyRow & { key: string }>("/v1/admin/api-keys",
-    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, role }) }, token);
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, role, ...options }) }, token);
 export async function revokeApiKey(token: string, id: number): Promise<void> {
   const res = await fetch(`${import.meta.env.VITE_API_URL ?? ""}/v1/admin/api-keys/${id}`, {
     method: "DELETE", headers: { Authorization: `Bearer ${token}` } });

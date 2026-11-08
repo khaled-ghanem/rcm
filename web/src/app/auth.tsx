@@ -46,7 +46,7 @@ export const inAdminConsole = (me?: Me | null) => me?.console === "admin" && isM
 
 export const useAuth = () => useContext(AuthContext);
 
-const STORAGE_KEY = "rcm.session";
+const STORAGE_KEY = import.meta.env.VITE_TARGET === "control" ? "teriaq.control.session" : "rcm.session";
 // a support session belongs to the tab it was opened in: the owner's own session (localStorage) stays as it was
 const SUPPORT_KEY = "rcm.support";
 

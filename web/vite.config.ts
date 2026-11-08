@@ -36,10 +36,11 @@ function shareTags(siteUrl: string): Plugin {
 // APP_BASE serves the platform under a path (one address for both, e.g. the dev server: the site at /, the platform
 // at /app/); on its own domain it stays "/".
 export default defineConfig(({ mode }) => ({
+  define: mode === "control" ? { "import.meta.env.VITE_TARGET": JSON.stringify("control") } : {},
   base: mode === "site" ? "/" : process.env.APP_BASE ?? "/",
   plugins: [react(), shareTags(loadEnv(mode, ".", "VITE_").VITE_SITE_URL ?? "")],
   server: { proxy: { "/v1": target, "/healthz": target } },
-  build: { outDir: mode === "site" ? "dist/site" : "dist/app", emptyOutDir: true },
+  build: { outDir: mode === "site" ? "dist/site" : mode === "control" ? "dist/control" : "dist/app", emptyOutDir: true },
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],

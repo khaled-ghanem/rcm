@@ -3,16 +3,20 @@ import { NavLink, Navigate, useNavigate } from "react-router-dom";
 import { desksOf } from "../../../shared/roles";
 import { useAuth } from "../../auth";
 import { useT } from "../../../shared/i18n";
+import { useWorkspaceText } from "../workspace/text";
+import "../workspace/workspace.css";
 import { BenchPanel } from "./BenchPanel";
 
 /** Letter settings for staff, with clinical criteria reserved for the physician's desk. */
-export function RecoverySettings({ at, children }: { at: "cards" | "style" | "bench"; children: ReactNode }) {
+export function RecoverySettings({ at, children }: { at: "cards" | "style" | "bench" | "team" | "privacy"; children: ReactNode }) {
   const t = useT();
   const { me } = useAuth();
+  const w = useWorkspaceText();
   const clinical = desksOf(me).includes("physician");
   if (at === "bench" || (at === "cards" && !clinical)) return <Navigate to="/recovery/settings/style" replace />;
   const items: { key: typeof at; to: string; label: string }[] = [
     ...(clinical ? [{ key: "cards" as const, to: "/recovery/settings/cards", label: t("svc.recovery.view.cards") }] : []),
+    ...(me?.role === "admin" && !me.support ? [{ key: "team" as const, to: "/recovery/settings/team", label: w("team") }, { key: "privacy" as const, to: "/recovery/settings/privacy", label: w("privacy") }] : []),
     { key: "style", to: "/recovery/settings/style", label: t("svc.recovery.view.style") },
   ];
   return (

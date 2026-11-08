@@ -1,0 +1,16 @@
+.workspace-settings { min-width: 0; }
+.workspace-settings .panel { margin-block: 1rem; }
+.workspace-form { display: grid; gap: 1rem; max-width: 42rem; padding-block: 1rem; }
+.workspace-form label { display: grid; gap: .4rem; font-weight: 500; }
+.workspace-form input:not([type=checkbox]), .workspace-form select, .workspace-form textarea { width: 100%; min-height: 2.7rem; padding: .5rem .7rem; border: 1px solid var(--line, #ccd5d9); border-radius: .4rem; background: white; color: #183744; font: inherit; }
+.workspace-form .workspace-check { display: flex; align-items: start; gap: .65rem; font-weight: 400; }
+.workspace-check input { margin-top: .35rem; flex-shrink: 0; }
+.workspace-form > button { justify-self: start; }
+.workspace-dialog { width: min(38rem, calc(100vw - 2rem)); max-height: 90dvh; border: 1px solid #ccd5d9; border-radius: .7rem; padding: 1.4rem; overflow: auto; }
+.workspace-dialog::backdrop { background: #13303980; }
+.workspace-summary { max-width: min(32rem, 65vw); overflow: auto; white-space: pre-wrap; font-size: .8rem; }
+.workspace-scope dl { display: grid; gap: .4rem; margin-block: .7rem; }
+.workspace-scope dl > div { display: flex; justify-content: space-between; gap: 1rem; border-bottom: 1px solid #e4eaed; padding-block: .3rem; }
+.workspace-scope dd { font-variant-numeric: tabular-nums; margin: 0; }
+.workspace-settings td > small { display: block; margin-block-start: .3rem; color: #627780; }
+.workspace-settings summary { cursor: pointer; padding-block: .6rem; }
