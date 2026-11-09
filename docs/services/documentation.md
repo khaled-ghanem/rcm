@@ -1,0 +1,81 @@
+# Documentation and coding
+
+A doctor's recording or typed note becomes a faithful English clinical form, then ICD-10-AM and SBS
+suggestions the doctor ticks, then a pre-submission check of the services with a medical-necessity note when
+the risk is high. Every code is a suggestion; nothing unapproved is used. Profile `suite` (the target gives it
+its own API deployment).
+
+## Flow
+
+1. Record or upload audio (wav, webm, ogg, mp3, m4a, flac; at most 25 MB) or type text.
+2. Transcribe (faster-whisper), structure into the form with the language model, verify, list the gaps.
+3. Suggest ICD-10-AM and SBS codes; the doctor edits the form and ticks codes.
+4. Approve and predict: save the form and ticked codes, score the services as a PA request through the
+   Auditor's ScoringService, and draft a necessity note when the risk is at least 0.5.
+5. Optionally link the approved form to a claim as a `clinical_note` document (needs a Claim Check or Recovery
+   subscription: 403 `service_not_subscribed`; unapproved: 409 `not_approved`).
+
+## The form and its verifier
+
+- Five English sections (`src/rcm/dictation/form.py`, `SECTIONS`): chief_complaint,
+  history_of_present_illness, physical_examination, investigations_and_labs, treatment_plan, plus the
+  diagnoses and services named. Anything not dictated is exactly "Not documented".
+- The model fills a JSON schema passed as a grammar (`src/rcm/dictation/engine.py`). Without a model the form
+  stays empty and codes are still found from the English terms.
+- `verify_form` removes stock sentences, flags numbers or doses not in the dictation (Arabic digits and number
+  words are read) and non-English text. `documentation_gaps` lists missing duration, examination,
+  investigation reason, diagnosis and plan as English and Arabic tasks; it never fills them.
+- `src/rcm/dictation/facts.py`: `with_vitals` adds dictated blood pressure, pulse, temperature, SpO2 and
+  respiratory rate to the examination; `known_conditions` (negation-aware) are offered for coding marked "from
+  the history", never as the working diagnosis.
+- The necessity note is drafted from the approved form only; the model's draft is kept only if it adds no
+  number and is English, otherwise a template is used.
+
+## Codes
+
+- One suggestion shape (`src/rcm/codes/search.py`): code, code_type, official_english_description,
+  block_title, confidence high, medium or low, score, `doctor_approved` false.
+- ICD-10-AM: `ml/build_icd10am.py --from-file <licensed list> [--edition 10th]` or `--from-package` writes
+  `data/reference/icd10am.json.gz` (git-ignored; pushed with `scripts/aws_sync.py push-s3`). The licence
+  belongs to IHACPA and the hospital supplies the licensed list; the file in use is an unofficial development
+  seed (origin `unofficial-seed`). Labelled set: `tests/data/icd_gold.csv`.
+- SBS: see [claims.md](claims.md), "SBS V3 codes".
+- Routes: `GET /v1/codes/search?q&system=icd10am|sbs&category&limit`, `GET /v1/codes/icd/{code}` (viewer, also
+  with an API key).
+
+## Speech and the language model
+
+- Speech: faster-whisper with `RCM_WHISPER_MODEL` (default `models/saudi_rcm_whisper_turbo_ct2`,
+  whisper-large-v3-turbo in CTranslate2), `RCM_WHISPER_DEVICE` auto, compute type int8. `auto` falls back to
+  the CPU once when the CUDA 12 libraries are missing (`engine.CUDA_MISSING`).
+- One local model serves every language task (`src/rcm/services/llm_engine.py`): the base Qwen2.5-7B-Instruct
+  Q4_K_M GGUF, in-process through llama.cpp (`RCM_LLM_GGUF_PATH`, context 8192) or an OpenAI-compatible server
+  (`RCM_LOCAL_LLM_BASE_URL`). Calls are serialized. `clients(settings)` returns (reader, writer) by
+  `RCM_LLM_PROVIDER` (`local_qwen` default, `anthropic`, `gemini`, `none`). The same reader serves dictation,
+  advice, appeal letters and SBS rerank; with no model every task uses rules and templates.
+- The base model is served because a fine-tune scored the same after the verifier but needed many removals
+  (docs/reports/dictation_eval_base.md, docs/reports/dictation_eval_finetuned.md). A retrained model returns
+  only if it beats the base model on this evaluation.
+- Measure: `python ml/evaluate_dictation.py [--gguf <model>] [--tenant <id>] [--every-scenario N]`. Release
+  order: no fabrication, completeness, facts kept, coding.
+- Runtime on the servers and its speed: [OPERATIONS.md](../OPERATIONS.md), "Language model runtime". On CPU
+  servers set `RCM_DICTATION_ASYNC=1`: process answers 202 with the encounter `processing` and the page polls.
+
+## Storage
+
+- `clinical_dictation_encounters` (`src/rcm/db/dictation_models.py`): member id as an HMAC; transcription,
+  form, suggestions and approved codes encrypted; `check_json` plain (lights and risk only).
+- Audio at `uploads/doctor_audio/<tenant>/<encounter>.<ext>` and the necessity note at
+  `exports/recovery_appeals/<tenant>/<encounter>-necessity.json`, sealed with the data key (S3 when a bucket
+  is set).
+- `dictation_samples` is the measuring set: the 54 synthetic samples only in a sandbox, uploads only in a real
+  tenant (see [DATA_REQUESTS.md](../DATA_REQUESTS.md)).
+
+## Routes and screens
+
+- `POST /v1/dictation/process` (multipart: file and/or text, payer, department, member_id, provider_id,
+  language; operator, 201 or 202; `RCM_DICTATION_PER_MINUTE` 10).
+- `GET /v1/dictation/encounters[?limit]`, `GET /v1/dictation/encounters/{id}`, `POST
+  /v1/dictation/encounters/{id}/approve-and-predict`, `GET .../{id}/claims`, `POST .../{id}/link`.
+- `GET /v1/dictation/samples` (operator), `POST /v1/dictation/samples/upload` (admin, 20 MB).
+- Web: `/documentation` (DictationPage), `/documentation/codes` (CodesPanel), `/admin/samples`.

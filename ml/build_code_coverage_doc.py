@@ -1,11 +1,11 @@
-"""Rewrite section D of docs/rule_coverage.md (every NPHIES code) from rcm.explain.code_coverage."""
+"""Rewrite section D of docs/reports/rule_coverage.md (every NPHIES code) from rcm.explain.code_coverage."""
 
 from pathlib import Path
 
 from rcm.explain.code_coverage import COVERAGE, KINDS
 from rcm.explain.nphies import reason_name
 
-DOC = Path("docs/rule_coverage.md")
+DOC = Path("docs/reports/rule_coverage.md")
 MARK = "## D. Every NPHIES adjudication-reason code"
 MEANING = {
     "covered": "a rule checks it from the file today",
