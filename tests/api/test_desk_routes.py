@@ -71,8 +71,11 @@ def test_each_desk_decides_its_own_lines_and_packages(client, noor):
     refused = client.post(f"/v1/recovery/packages/{fix['id']}/approve", json={}, headers=who("doc"))
     assert refused.status_code == 403 and refused.json()["error"]["code"] == "desk_role"
     assert client.post(f"/v1/recovery/packages/{fix['id']}/approve", json={}, headers=who("prep")).json()["error"]["code"] == "service_role"
-    assert client.post(f"/v1/recovery/packages/{fix['id']}/approve", json={}, headers=who("spec")).json()["status"] == "approved"
-    sent = client.post(f"/v1/recovery/packages/{fix['id']}/sent", json={}, headers=who("prep"))
+    approved = client.post(f"/v1/recovery/packages/{fix['id']}/approve", json={"version": fix["version"],
+                           "correction_reviews": [{"item_seq": 1, "source_reference": "synthetic-HIS-reference",
+                            "change": "Restore the rejected field from the original source", "confirmed": True}]}, headers=who("spec")).json()
+    assert approved["status"] == "approved"
+    sent = client.post(f"/v1/recovery/packages/{fix['id']}/sent", json={"version": approved["version"]}, headers=who("prep"))
     assert sent.status_code == 200 and sent.json()["status"] == "sent"
     assert sent.json()["reviewed_by"] == "spec"
     # a clinical appeal: only the claims physician decides it
@@ -81,7 +84,7 @@ def test_each_desk_decides_its_own_lines_and_packages(client, noor):
     appeal = client.post(f"/v1/recovery/claims/{refs['mn-procedure']}/prepare", headers=who("prep")).json()
     no = client.post(f"/v1/recovery/packages/{appeal['id']}/approve", json={}, headers=who("spec"))
     assert no.status_code == 403 and no.json()["error"]["code"] == "desk_role"
-    assert client.post(f"/v1/recovery/packages/{appeal['id']}/approve", json={}, headers=who("doc")).json()["status"] == "approved"
+    assert client.post(f"/v1/recovery/packages/{appeal['id']}/approve", json={"version": appeal["version"]}, headers=who("doc")).json()["status"] == "approved"
     paper = client.get(f"/v1/recovery/claims/{refs['mn-procedure']}/items/1/paper", headers=who("look")).json()
     assert paper["sections"] and paper["quotes"]  # the split screen: the paper's text with what was quoted
     # the physician confirms a clinical denial is right; the approver cannot write off a clinical line

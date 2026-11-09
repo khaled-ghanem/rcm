@@ -259,10 +259,10 @@ def test_technical_errors_coding_and_unknown_reasons_come_from_the_agents_findin
         return triage.classify(c, d, Investigator(None, c).investigate(d))
 
     out = sort(case(item(codes=("1191",))), None)
-    assert out["bucket"] == "ready" and out["pathway"] == "fix_resend" and "1191" in out["summary_en"]
+    assert out["bucket"] == "review" and out["pathway"] == "fix_resend" and "1191" in out["summary_en"]
     assert "no letter" in out["fix_en"] and out["fix_ar"]
     out = sort(case(item(codes=("AD-1-2",))), "AD-1-2")
-    assert out["bucket"] == "ready" and out["pathway"] == "cancel_reissue" and "WI" in out["fix_en"] and out["fix_ar"]
+    assert out["bucket"] == "review" and out["pathway"] == "cancel_reissue" and "WI" in out["fix_en"] and out["fix_ar"]
     for code in ("SE-1-7", "CV-1-3"):  # the coder's fields, never a doctor's note
         assert sort(case(item(codes=(code,))), code)["pathway"] == "cancel_reissue"
     other = case(item(codes=("AD-3-2",)))
@@ -426,7 +426,7 @@ def test_a_planned_service_at_an_emergency_visit_is_the_claims_physicians_decisi
     assert f.action == "appeal" and f.confidence == 0.6 and [t["kind"] for t in f.tasks] == ["emergency_care"]
     assert "emergency triage note" in f.note and "claims physician" in f.note and "طبيب التأمين" in f.note_ar
     out = triage.classify(c, d, f)
-    assert out["bucket"] == "ready" and triage.queue_of(d.code, out["bucket"], f.action, f.tasks) == "physician"
+    assert out["bucket"] == "review" and triage.queue_of(d.code, out["bucket"], f.action, f.tasks) == "physician"
     appeal = {"action": "appeal", "reason_code": "BE-1-4"}
     assert service.package_desk({"actions": [appeal], "tasks": f.tasks}) == roles.PHYSICIAN_DESK
     assert service.package_desk({"actions": [appeal], "tasks": []}) == roles.SPECIALIST_DESK

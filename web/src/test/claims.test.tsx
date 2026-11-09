@@ -17,6 +17,8 @@ const ACTION = {
   note: "Approval PA-1 covers the service; resubmit with it referenced.", note_ar: "الموافقة PA-1 تغطي الخدمة: أعد رفع المطالبة مع ذكر رقمها.",
 };
 const PACKAGE = {
+  version: 1,
+  readiness: { state: "ready_for_review", blockers: [], sending_items: [2], correction_items: [], can_approve: true, can_mark_sent: false },
   id: 7, claim_ref: "CLM-1", round: 1, status: "draft", agent: "playbook-v1", payer: "BUPA", at_stake: 108.41, priority: 97.57,
   deadline: "2026-04-30", sending: true, created_at: "2026-04-15T10:00:00Z", reviewed_by: null, sent_on: null, actions: [ACTION],
   tasks: [{ kind: "document", owner: "clinician", item_seq: 3, text: "Provide the lab result.", text_ar: "قدّم نتيجة التحليل." }],
@@ -73,6 +75,61 @@ afterEach(() => { vi.unstubAllGlobals(); window.localStorage.clear(); });
 
 const mount = (path = "/claims", role = "operator") =>
   render(<MemoryRouter initialEntries={[path]}><AuthContext.Provider value={auth(role)}><LanguageProvider><ClaimsPage /></LanguageProvider></AuthContext.Provider></MemoryRouter>);
+
+const mountReply = () => render(<MemoryRouter><AuthContext.Provider value={auth()}><LanguageProvider>
+  <PackageDrawer row={{ claim_ref: "CLM-1", payer: "BUPA", denied_items: 1, at_stake: 108.41, deadline: null, payer_due: null, package: { id: 7 } }} canEdit onChanged={vi.fn()} onClose={vi.fn()} />
+</LanguageProvider></AuthContext.Provider></MemoryRouter>);
+
+describe("Reply safety and correction review", () => {
+  it("does not offer approval for an old draft and explicitly updates it", async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url === "/v1/recovery/packages/7") return json({ ...DETAIL, readiness: { ...PACKAGE.readiness, state: "stale", blockers: ["stale_reply"], can_approve: false } });
+      if (url === "/v1/recovery/claims/CLM-1/prepare") return json({ ...PACKAGE, id: 8 });
+      if (url === "/v1/recovery/packages/8") return json({ ...DETAIL, id: 8 });
+      return route(url, init);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    mountReply();
+    expect(await screen.findByText("This reply needs an update")).toBeInTheDocument();
+    expect(screen.queryByTestId("pkg-approve")).toBeNull();
+    expect(screen.queryByText(/This reply covers/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Update saved draft" }));
+    expect(await screen.findByTestId("pkg-approve")).toBeEnabled();
+    expect(fetchMock.mock.calls.filter(([url]) => url.endsWith("/prepare"))).toHaveLength(1);
+  });
+
+  it("requires the source, exact correction and a fresh attestation before approval", async () => {
+    const detail = { ...DETAIL, actions: [{ ...ACTION, action: "correct" }], tasks: [], body: { ...DETAIL.body, letter_en: "", letter_ar: "" },
+      readiness: { ...PACKAGE.readiness, correction_items: [2] } };
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => url === "/v1/recovery/packages/7" ? json(detail) : route(url, init));
+    vi.stubGlobal("fetch", fetchMock);
+    mountReply();
+    const form = await screen.findByTestId("correction-review");
+    const approve = screen.getByTestId("pkg-approve");
+    expect(approve).toBeDisabled();
+    await userEvent.type(within(form).getByLabelText("Source record or document reference"), "SYNTHETIC-RECORD-REF");
+    await userEvent.type(within(form).getByLabelText("Verified error and exact correction"), "Principal diagnosis type was missing in the submitted field");
+    await userEvent.click(within(form).getByRole("checkbox"));
+    expect(approve).toBeEnabled();
+    await userEvent.type(within(form).getByLabelText("Verified error and exact correction"), ".");
+    expect(approve).toBeDisabled();
+    await userEvent.click(within(form).getByRole("checkbox"));
+    await userEvent.click(approve);
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.endsWith("/approve"))).toBe(true));
+    const body = JSON.parse(String(fetchMock.mock.calls.find(([url]) => url.endsWith("/approve"))?.[1]?.body));
+    expect(body.version).toBe(1);
+    expect(body.correction_reviews).toEqual([{ item_seq: 2, source_reference: "SYNTHETIC-RECORD-REF", change: "Principal diagnosis type was missing in the submitted field.", confirmed: true }]);
+  });
+
+  it("blocks sending an approved reply whose sources changed", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => url === "/v1/recovery/packages/7"
+      ? json({ ...DETAIL, status: "approved", readiness: { ...PACKAGE.readiness, state: "stale", blockers: ["stale_reply"], can_mark_sent: false } }) : route(url, init)));
+    mountReply();
+    expect(await screen.findByText("This reply needs an update")).toBeInTheDocument();
+    expect(screen.getByTestId("pkg-sent")).toBeDisabled();
+    expect(screen.getByText(/Return the approval for amendment first/)).toBeInTheDocument();
+  });
+});
 
 describe("ClaimsPage", () => {
   it("keeps the latest stage selection when an older filter request finishes later", async () => {
@@ -138,7 +195,7 @@ describe("ClaimsPage", () => {
     expect(action).toHaveTextContent("Appeal");
     expect(action).toHaveTextContent("Corrected resubmission");
     expect(action).toHaveTextContent("PRIMA-D3");
-    expect(action).toHaveTextContent("Chance 90%");
+    expect(action).not.toHaveTextContent("Chance 90%"); // a playbook prior is not a validated success probability
     expect(within(drawer).getByTestId("pkg-tasks")).toHaveTextContent("Treating clinician");
     expect(within(drawer).getByTestId("pkg-letter")).toHaveTextContent("Correct the claim: add approval PA-1");
     const sheet = within(drawer).getByTestId("pkg-sheet");

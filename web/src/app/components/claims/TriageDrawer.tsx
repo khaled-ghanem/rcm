@@ -140,7 +140,7 @@ export function TriageDrawer({ line, canEdit, onRead, onOpenPackage, onClose, sa
     } catch (e) { setError(e); } finally { setBusy(null); }
   }
 
-  const ready = line.bucket === "ready" || Boolean(line.package);
+  const ready = line.bucket === "ready" || line.action === "correct" || Boolean(line.package);
   const what = (
       <section className={`drawer-section${line.bucket === "ready" ? " fix-box" : ""}`} aria-labelledby="tri-what-h" data-testid="tri-what">
         <h4 id="tri-what-h"><Icon name="review" />{t(line.bucket === "ready" ? "tri.fix.title" : "tri.what")}</h4>

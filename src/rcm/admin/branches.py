@@ -139,5 +139,6 @@ def guard_package(request, user, package_id: int) -> None:
     with request.app.state.sessions() as db:
         row = db.get(RecoveryPackage, package_id)
         ref = row.claim_ref if row is not None and row.tenant_id == user.tenant_id else None
-    if ref is not None:
-        guard_claim(request, user, ref, ("recovery",))
+    if ref is None:
+        raise ApiError(404, "not_found", "Claim or reply not found")
+    guard_claim(request, user, ref, ("recovery",))

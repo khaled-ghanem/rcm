@@ -28,9 +28,9 @@ from rcm.db.world_models import Claim, ClaimDecision, ClaimItem, RecoveryLineSta
 from rcm.jsonutil import json_safe
 from rcm.localize.glossary import arabic_name
 from rcm.logging import get_logger
-from rcm.recovery_agent import style
+from rcm.recovery_agent import readiness, style
 from rcm.recovery_agent.agent import PlaybookAgent
-from rcm.recovery_agent.deadlines import for_item
+from rcm.recovery_agent.deadlines import for_item, today
 from rcm.recovery_agent.tools import Toolbox
 from rcm.recovery_agent.types import (
     ACTION_ASK_REASON,
@@ -60,6 +60,10 @@ OUTCOMES = ("approved", "partial", "denied")
 
 class RecoveryError(Exception):
     """A request that the workflow refuses; the message says why."""
+
+
+class ReplyBlocked(RecoveryError):
+    """A reply no longer matches its sources or has an unresolved safety prerequisite."""
 
 
 class FourEyes(RecoveryError):
@@ -142,12 +146,18 @@ class RecoveryService:
             history = self._history(db, tenant, claim)
             round_ = len(history) + 1
         agent = self.agent_factory(self.sessions, tenant)
+        try:
+            signature = readiness.source_signature(self.sessions, tenant, claim_ref, require_denials=True)
+        except ValueError as exc:
+            raise ReplyBlocked(str(exc)) from exc
         package = agent.prepare(f"CASE-{claim_ref}", claim_ref, round_, history)
         with self.sessions() as db:
             # Serialize changes to this claim while storing the reply. SQLite's
             # write lock and PostgreSQL's row lock cover the final version check.
             db.execute(update(Claim).where(Claim.id == claim.id, Claim.tenant_id == tenant)
                        .values(submitted_on=Claim.submitted_on))
+            if readiness.source_signature(self.sessions, tenant, claim_ref) != signature:
+                raise ReplyBlocked("The source data changed while preparing this reply. Reload and prepare it again.")
             current = db.scalar(select(RecoveryPackage).where(
                 RecoveryPackage.tenant_id == tenant, RecoveryPackage.claim_ref == claim_ref)
                 .order_by(RecoveryPackage.id.desc()).limit(1))
@@ -162,6 +172,7 @@ class RecoveryService:
                 payer=claim.payer, at_stake=round(sum(a.at_stake for a in package.actions), 2), priority=package.priority,
                 deadline=package.deadline, sending=bool(package.sending()), body=styled(db, tenant, stored(asdict(package)),
                                                                                         claim.payer), created_by=user)
+            row.body = {**row.body, "preparation": readiness.preparation(signature)}
             db.add(row)
             db.add(AuditLog(tenant_id=tenant, user_id=user, action="recovery_prepared", object_type="claim", object_id=claim_ref))
             db.commit()
@@ -239,8 +250,12 @@ class RecoveryService:
             row = db.get(RecoveryPackage, package_id)
             if row is None or row.tenant_id != tenant or row.claim_ref != claim_ref or row.status != STATUS_DRAFT:
                 return False
+            if any(key in row.body for key in ("letter_en_agent", "letter_ar_agent")):
+                return False  # an accepted human/chat edit is not replaced by background refinement
             history = self._history(db, tenant, self._claim(db, tenant, claim_ref))
             round_ = row.round
+            seen_version = row.version
+            stamp = dict(row.body.get("preparation", {}))
         try:
             agent = self.refiner(self.sessions, tenant)
             package = agent.prepare(f"CASE-{claim_ref}", claim_ref, round_, history)
@@ -249,9 +264,13 @@ class RecoveryService:
             return False
         with self.sessions() as db:
             row = db.get(RecoveryPackage, package_id)
-            if row is None or row.status != STATUS_DRAFT or row.reviewed_by:
+            if row is None or row.status != STATUS_DRAFT or row.reviewed_by or row.version != seen_version:
                 return False  # reviewed or replaced while the model worked: the person's version wins
-            row.agent, row.body, row.sending = agent.name, stored(asdict(package)), bool(package.sending())
+            if readiness.assess(row.body, row.status, current_signature=readiness.source_signature(
+                    self.sessions, tenant, claim_ref))["state"] == "stale":
+                return False
+            row.agent, row.body, row.sending = agent.name, {**styled(db, tenant, stored(asdict(package)), row.payer),
+                                                          "preparation": stamp}, bool(package.sending())
             row.at_stake = round(sum(a.at_stake for a in package.actions), 2)
             row.priority, row.deadline = package.priority, package.deadline
             db.add(AuditLog(tenant_id=tenant, user_id=user, action="recovery_refined", object_type="claim", object_id=claim_ref))
@@ -308,7 +327,8 @@ class RecoveryService:
     # ---- people --------------------------------------------------------------------------------------------------
     def review(self, tenant: str, package_id: int, action: str, user: str, note: str | None = None,
                letter_en: str | None = None, letter_ar: str | None = None, sent_on: date | None = None,
-               four_eyes: bool = False, desks: frozenset[str] | None = None, expected_version: int | None = None) -> dict:
+               four_eyes: bool = False, desks: frozenset[str] | None = None, expected_version: int | None = None,
+               correction_reviews: list[dict] | None = None, require_version: bool = False) -> dict:
         """`four_eyes`: the organization requires that whoever prepared a package does not approve it
         (docs/access_model.md). `desks`: the desks this person decides (C8); approving or rejecting a package of the
         other desk is refused."""
@@ -316,11 +336,22 @@ class RecoveryService:
             row = db.get(RecoveryPackage, package_id)
             if row is None or row.tenant_id != tenant:
                 raise NotFound(str(package_id))
-            if expected_version is not None and row.version != expected_version:
-                raise RecoveryError("this reply changed during your review; reload and review it again")
             if action in ("approve", "reject") and desks is not None and package_desk(row.body) not in desks:
                 raise WrongDesk("a clinical appeal is decided by the claims physician" if package_desk(row.body)
                                 == roles.PHYSICIAN_DESK else "this package is decided by the recovery approver")
+            if require_version and action in ("approve", "sent") and expected_version is None:
+                raise ReplyBlocked("Reload the reply before approving or recording sending")
+            if expected_version is not None and row.version != expected_version:
+                raise RecoveryError("this reply changed during your review; reload and review it again")
+            if action in ("approve", "sent"):
+                claim = self._claim(db, tenant, row.claim_ref)
+                db.execute(update(Claim).where(Claim.id == claim.id, Claim.tenant_id == tenant)
+                           .values(submitted_on=Claim.submitted_on))
+                state = readiness.assess(row.body, row.status, current_signature=readiness.source_signature(
+                    self.sessions, tenant, row.claim_ref))
+                if state["blockers"]:
+                    raise ReplyBlocked("This reply needs preparation or evidence review before approval or sending: " +
+                                       ", ".join(state["blockers"]))
             if action == "approve":
                 if four_eyes and row.created_by == user:
                     raise FourEyes("the person who prepared this package cannot approve it; another approver must")
@@ -329,6 +360,11 @@ class RecoveryService:
                 if not row.sending:
                     raise RecoveryError("this reply has no sending action; resolve its tasks first")
                 body = dict(row.body)
+                try:
+                    body["correction_reviews"] = readiness.correction_checks(body, correction_reviews, user,
+                                                                            datetime.now(UTC).isoformat())
+                except ValueError as exc:
+                    raise ReplyBlocked(str(exc)) from exc
                 claim = self._claim(db, tenant, row.claim_ref)
                 facts = {"claim_ref": claim.claim_ref, "payer": claim.payer, "service_date": claim.service_date,
                          "submitted_on": claim.submitted_on}
@@ -350,7 +386,9 @@ class RecoveryService:
             elif action == "sent":
                 if row.status != STATUS_APPROVED or not row.sending:
                     raise RecoveryError("only an approved package that sends something can be marked as sent")
-                row.status, row.sent_on = STATUS_SENT, sent_on or datetime.now(UTC).date()
+                if sent_on and sent_on > today():
+                    raise RecoveryError("the sending date cannot be in the future")
+                row.status, row.sent_on = STATUS_SENT, sent_on or today()
             else:
                 raise RecoveryError(f"unknown action {action!r}")
             if action != "sent":
@@ -415,7 +453,10 @@ class RecoveryService:
             row = db.get(RecoveryPackage, package_id)
             if row is None or row.tenant_id != tenant:
                 raise NotFound(str(package_id))
-            return {**self._row(row), "body": row.body}
+            signature = (readiness.source_signature(self.sessions, tenant, row.claim_ref)
+                         if row.status in (STATUS_DRAFT, STATUS_APPROVED) else None)
+            return {**self._row(row), "body": row.body,
+                    "readiness": readiness.assess(row.body, row.status, current_signature=signature)}
 
     def queue(self, tenant: str, payer: str | None = None, status: str | None = None, limit: int | None = 200,
               sites: frozenset[int] | None = None) -> list[dict]:
@@ -515,6 +556,7 @@ class RecoveryService:
         return json_safe({
             "id": row.id, "claim_ref": row.claim_ref, "round": row.round, "status": row.status, "agent": row.agent,
             "version": row.version,
+            "readiness": readiness.assess(body, row.status),
             "payer": row.payer, "payer_ar": arabic_name(row.payer), "at_stake": row.at_stake, "priority": row.priority,
             "deadline": row.deadline,
             "sending": row.sending, "created_at": row.created_at, "created_by": row.created_by,

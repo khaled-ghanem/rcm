@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   OUTCOMES, getClaim, getPackage, preparePackage, recordAnswer, reviewPackage,
-  type AnswerItem, type ClaimDetail, type DrawerRow, type Outcome, type PackageDetail, type FollowupRow,
+  type AnswerItem, type ClaimDetail, type CorrectionReview, type DrawerRow, type Outcome, type PackageDetail, type FollowupRow,
 } from "../../../shared/api/claims";
 import { errorMessage } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
@@ -26,6 +26,7 @@ interface Props {
   autoPrepare?: boolean;
   fourEyes?: boolean;
   timeline?: FollowupRow["timeline"];
+  onReviewLine?: () => void;
 }
 
 interface AnswerDraft {
@@ -53,7 +54,7 @@ function nextKey(actions: string[], status: string, answered = false) {
 }
 
 /** One denied claim: the agent's package (actions, tasks, letters, evidence), the review, and the payer's answer. */
-export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, onClose, onApproved, autoPrepare = false, fourEyes = false, timeline }: Props) {
+export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, onClose, onApproved, autoPrepare = false, fourEyes = false, timeline, onReviewLine }: Props) {
   const { token, me } = useAuth();
   const { lang } = useLang();
   const t = useT();
@@ -73,6 +74,8 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
   const answerSection = useRef<HTMLElement>(null);
   const errorSection = useRef<HTMLDivElement>(null);
   const [answers, setAnswers] = useState<Record<number, AnswerDraft>>({});
+  const [corrections, setCorrections] = useState<Record<number, CorrectionReview>>({});
+  const loadingId = useRef(0);
   // the rules' package is shown at once; a language model may refine it in the background (docs/recovery_agent.md)
   const [refining, setRefining] = useState(false);
   const [refinedReady, setRefinedReady] = useState(false);
@@ -81,18 +84,25 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
 
   const load = useCallback(async (packageId: number | null) => {
     if (!token) return;
+    const id = ++loadingId.current;
     setError(null);
     try {
       const [c, p] = await Promise.all([getClaim(token, row.claim_ref), packageId ? getPackage(token, packageId) : Promise.resolve(null)]);
+      if (id !== loadingId.current) return;
       setClaim(c);
       setPkg(p);
       setLetters({ en: p?.body.letter_en ?? "", ar: p?.body.letter_ar ?? "" });
+      setCorrections(Object.fromEntries((p?.actions ?? []).filter((a) => a.action === "correct").map((a) => {
+        const saved = p?.body.correction_reviews?.find((r) => r.item_seq === a.item_seq);
+        return [a.item_seq, saved ?? { item_seq: a.item_seq, source_reference: "", change: "", confirmed: false }];
+      })));
       setAnswers(Object.fromEntries((p?.actions ?? []).filter((a) => SENDING.has(a.action) && !c.items.find((i) => i.seq === a.item_seq)?.decisions.some((d) => d.round > (p?.round ?? 0))).map((a) => [
         a.item_seq, { selected: false, outcome: "approved" as Outcome, paid: "", codes: "", remark: "" }])));
     } catch (e) {
-      setError(e);
+      if (id === loadingId.current) setError(e);
     }
   }, [token, row.claim_ref]);
+  useEffect(() => () => { loadingId.current += 1; }, [row.claim_ref]);
 
   useEffect(() => {
     if (autoPrepare && canEdit && token && !row.package && !initialPrepare.current) {
@@ -129,6 +139,13 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
   const sending = pkg ? pkg.actions.some((a) => SENDING.has(a.action)) : false;
   const currentStep = pkg?.status === "sent" ? 2 : pkg?.status === "approved" ? 1 : 0;
   const draft = pkg?.status === "draft";
+  const stale = Boolean(pkg && (!pkg.readiness || pkg.readiness.state === "stale"));
+  const blocked = Boolean(pkg && (stale || pkg.readiness?.blockers.length));
+  const correctionRows = Object.values(corrections);
+  const focusAction = pkg?.actions.find((a) => a.item_seq === row.focus_item) ?? pkg?.actions[0];
+  const focusLine = focusAction && item(focusAction.item_seq);
+  const otherTasks = pkg?.tasks.filter((task) => task.kind !== "correction") ?? [];
+  const correctionsComplete = correctionRows.every((c) => c.confirmed && c.source_reference.trim().length >= 3 && c.change.trim().length >= 10);
   const edited = pkg != null && (letters.en !== pkg.body.letter_en || letters.ar !== pkg.body.letter_ar);
   const canPrepare = canEdit && (!pkg || pkg.status === "rejected" || draft || (pkg.status === "sent" && answeredRound) ||
     (pkg.status === "approved" && !pkg.sending));
@@ -160,8 +177,9 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
     }, 6000);
     return () => window.clearInterval(timer);
   }, [refining, pkg, token, edited, load]);
-  const approve = () => token && pkg && void act("approve", () => reviewPackage(token, pkg.id, "approve", {
+  const approve = () => token && pkg && !blocked && correctionsComplete && void act("approve", () => reviewPackage(token, pkg.id, "approve", {
     version: pkg.version,
+    correction_reviews: correctionRows,
     note: note.trim() || undefined,
     ...(letters.en !== pkg.body.letter_en ? { letter_en: letters.en } : {}),
     ...(letters.ar !== pkg.body.letter_ar ? { letter_ar: letters.ar } : {}),
@@ -186,18 +204,19 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
       {pkg.status === "sent" && !answeredRound && <button type="button" className="btn btn-primary" onClick={() => { answerSection.current?.scrollIntoView({ block: "start" }); answerSection.current?.focus({ preventScroll: true }); }}>{t(canEdit ? "ux.followup.action.follow_up" : "agent.open")}</button>}
       {pkg.status === "approved" && pkg.sending && (
         <>
-          <label className="field field-inline"><span>{t("pkg.sentOn")}</span><input disabled={!canEdit} type="date" value={sentOn} onChange={(e) => setSentOn(e.target.value)} /></label>
-          <button type="button" className="btn btn-primary" disabled={!canEdit || busy != null || !sentOn} onClick={markSent} data-testid="pkg-sent">{t("pkg.markSent")}</button>
+          <label className="field field-inline"><span>{t("pkg.sentOn")}</span><input disabled={!canEdit} type="date" max={today()} value={sentOn} onChange={(e) => setSentOn(e.target.value)} /></label>
+          <button type="button" className="btn btn-primary" disabled={!canEdit || busy != null || !sentOn || blocked} onClick={markSent} data-testid="pkg-sent">{t("pkg.markSent")}</button>
         </>
       )}
-      {draft && approvalAllowed && sending && <button type="button" className="btn btn-primary" disabled={busy != null} onClick={approve} data-testid="pkg-approve">{t(pkg.actions.some((a) => a.action === "appeal" || a.action === "request_reason") ? "pkg.approve" : "pkg.approveCorrection")}{edited ? " *" : ""}</button>}
+      {draft && approvalAllowed && sending && !blocked && <button type="button" className="btn btn-primary" disabled={busy != null || !correctionsComplete} onClick={approve} data-testid="pkg-approve">{t(pkg.actions.some((a) => a.action === "appeal" || a.action === "request_reason") ? "pkg.approve" : "pkg.approveCorrection")}{edited ? " *" : ""}</button>}
       {(draft || pkg.status === "approved") && approvalAllowed && <button type="button" className="btn" disabled={busy != null} onClick={reject}>{t("pkg.reject")}</button>}
       {draft && !approvalAllowed && <span className="muted small">{t("pkg.awaitsApprover")}</span>}
-      {canPrepare && <button type="button" className="btn btn-quiet drawer-actions-end" disabled={busy != null} onClick={prepare}>{pkg.status === "sent" ? t("pkg.prepareNext") : t("pkg.prepareAgain")}</button>}
+      {canPrepare && <button type="button" className={`btn ${stale ? "btn-primary" : "btn-quiet drawer-actions-end"}`} disabled={busy != null} onClick={prepare}>{stale ? t("quality.reply.refresh") : pkg.status === "sent" ? t("pkg.prepareNext") : t("pkg.prepareAgain")}</button>}
     </div>
   );
   return (
     <DrawerShell
+      wide
       footer={footer}
       onClose={onClose}
       labelledBy="pkg-title"
@@ -212,6 +231,11 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
       </>}
     >
       <h3 id="pkg-title" className="drawer-title">{t("pkg.title", { claim: row.claim_ref })}{pkg && <span className="muted small"> · {t("pkg.round", { round: pkg.round })}</span>}</h3>
+      {focusLine && focusAction && !stale && <section className="reply-line-context" data-testid="reply-line-context">
+        <div className="chip-row"><span className="badge">{t("pkg.item", { seq: focusAction.item_seq })}</span><Ltr>{focusLine.service_code}</Ltr><bdi>{focusLine.service_name}</bdi></div>
+        {focusAction.reason_code && <p className="small">{t("pkg.reason")}: <Ltr>{focusAction.reason_code}</Ltr> <span dir="auto">{lang === "ar" ? row.denial_meaning?.ar : row.denial_meaning?.en}</span></p>}
+        <p dir="auto">{lang === "ar" ? focusAction.note_ar || focusAction.note : focusAction.note}</p>
+      </section>}
       {pkg && <>
         {sending && <ol className="reply-progress" aria-label={t("ux.reply.progress")}>
           {(["review", "send", "response"] as const).map((step, index) => {
@@ -219,9 +243,10 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
             return <li key={step} className={complete ? "is-complete" : index === currentStep ? "is-current" : ""} aria-current={!answeredRound && index === currentStep ? "step" : undefined}><span aria-hidden="true">{complete ? "✓" : fmt.num(index + 1)}</span>{t(`ux.reply.${step}`)}</li>;
           })}
         </ol>}
-        <section className="drawer-section fix-box reply-next" aria-labelledby="pkg-next-h" data-testid="pkg-next">
-          <h4 id="pkg-next-h"><Icon name="review" />{t("pkg.next.title")}</h4>
-          <p>{t(nextKey(pkg.actions.map((a) => a.action), pkg.status, answeredRound))}</p>
+        <section className={`drawer-section reply-next ${blocked ? "reply-blocked" : correctionRows.length && draft ? "reply-correction" : "fix-box"}`} aria-labelledby="pkg-next-h" data-testid="pkg-next">
+          <h4 id="pkg-next-h"><Icon name={blocked ? "alert" : "review"} />{t(stale ? "quality.reply.staleTitle" : blocked ? "quality.reply.blockedTitle" : correctionRows.length && draft ? "quality.correction.title" : "pkg.next.title")}</h4>
+          <p>{t(stale ? "quality.reply.staleHint" : blocked ? "quality.reply.blockedHint" : correctionRows.length && draft ? "quality.correction.hint" : nextKey(pkg.actions.map((a) => a.action), pkg.status, answeredRound))}</p>
+          {stale && pkg.status === "approved" && <p>{t("quality.reply.returnApproved")}</p>}
           {pkg.status === "approved" && sending && <p className="small">{t("ux.reply.manualSend")}</p>}
         </section>
       </>}
@@ -231,7 +256,7 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
         {(row.deadline || row.payer_due) && <div><dt>{t("agent.col.deadline")}</dt><dd><RowDeadline row={row} /></dd></div>}
       </dl>
       {timeline && timeline.length > 0 && <details className="disclosure reply-history"><summary>{t("followup.timeline")}</summary><ol className="reply-timeline" aria-label={t("followup.timeline")}>{timeline.map((step) => <li key={step.event}><strong>{t(`followup.event.${step.event}`)}</strong><span>{fmt.date(step.at)}</span></li>)}</ol></details>}
-      {pkg && <p className="reply-coverage">{t("reply.coverage", { items: pkg.actions.filter((a) => SENDING.has(a.action)).map((a) => a.item_seq).join("، ") || t("reply.none") })}</p>}
+      {pkg && sending && !stale && <p className="reply-coverage">{t("reply.coverage", { items: pkg.actions.filter((a) => SENDING.has(a.action)).map((a) => a.item_seq).join("، ") })}</p>}
       {claim && <details className="disclosure" data-testid="reply-claim-overview"><summary>{t("reply.claimOverview")}</summary>
         <ul className="plain claim-overview">{claim.items.map((line) => {
           const decision = [...line.decisions].sort((a, b) => b.round - a.round)[0];
@@ -241,7 +266,7 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
             {included && <small>{t("reply.included")}</small>}</li>;
         })}</ul>
       </details>}
-      {pkg?.tasks.length ? <p className="notice">{t("reply.remaining", { n: pkg.tasks.length })}</p> : null}
+      {otherTasks.length > 0 && <p className="notice">{t("reply.remaining", { n: otherTasks.length })}</p>}
       {pkg?.status === "sent" && answeredRound && <p className="notice">{t("followup.moneyNote")} <Link to={`/recovery?q=${encodeURIComponent(row.claim_ref)}`}>{t("reply.return")}</Link></p>}
       <div ref={errorSection}><ErrorBanner message={error == null ? null : errorMessage(error, t)} /></div>
       {refining && <p className="muted small" role="status"><Icon name="clock" size={14} /> {t("pkg.refining")}</p>}
@@ -260,6 +285,17 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
 
       {pkg && (
         <>
+          {!stale && correctionRows.length > 0 && <section className="drawer-section correction-review" aria-labelledby="correction-review-title" data-testid="correction-review">
+            <h4 id="correction-review-title">{t("quality.correction.record")}</h4>
+            <p className="muted small">{t("quality.correction.sourceHint")}</p>
+            {onReviewLine && draft && <button type="button" className="link-btn" onClick={onReviewLine}>{t("quality.correction.noChange")}</button>}
+            {correctionRows.map((c) => <fieldset key={c.item_seq} disabled={!draft || !approvalAllowed || busy != null}>
+              <legend>{t("pkg.item", { seq: c.item_seq })}</legend>
+              <label className="field"><span>{t("quality.correction.source")}</span><input dir="auto" value={c.source_reference} maxLength={200} onChange={(e) => setCorrections((all) => ({ ...all, [c.item_seq]: { ...c, source_reference: e.target.value, confirmed: false } }))} /></label>
+              <label className="field"><span>{t("quality.correction.change")}</span><textarea dir="auto" value={c.change} minLength={10} maxLength={2000} rows={3} onChange={(e) => setCorrections((all) => ({ ...all, [c.item_seq]: { ...c, change: e.target.value, confirmed: false } }))} /></label>
+              <label className="correction-attestation"><input type="checkbox" checked={c.confirmed} onChange={(e) => setCorrections((all) => ({ ...all, [c.item_seq]: { ...c, confirmed: e.target.checked } }))} /><span>{t("quality.correction.confirm")}</span></label>
+            </fieldset>)}
+          </section>}
           <section className="drawer-section" aria-labelledby="pkg-items-h">
             <h4 id="pkg-items-h"><Icon name="review" />{t("pkg.items")}</h4>
             <ul className="action-list" data-testid="pkg-actions">
@@ -276,7 +312,6 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
                       {a.route && <span className="badge">{enumLabel(t, "route", a.route)}</span>}
                       {a.reason_code && <span className="muted small">{t("pkg.reason")}: <Ltr>{a.reason_code}</Ltr></span>}
                       <span className="muted small">{t("pkg.stake", { amount: fmt.amount(a.at_stake) })}</span>
-                      {SENDING.has(a.action) && a.confidence > 0 && <span className="muted small">{t("pkg.chance", { pct: fmt.pct(a.confidence) })}</span>}
                     </div>
                     <p dir="auto" className="action-note">{lang === "ar" ? a.note_ar || a.note : a.note}</p>
                   </li>

@@ -1872,3 +1872,33 @@
 
 .app-load-error { max-inline-size: 40rem; margin-block: 12vh; }
 .app-load-error .row-actions { display: flex; flex-wrap: wrap; gap: var(--s-3); margin-block-start: var(--s-5); }
+
+/* Recovery keeps proposed work, reviewed corrections and sending as separate visible steps. */
+.app-shell .recovery-work-guide { margin-block-end: 22px; padding-block-end: 18px; border-bottom: 1px solid var(--line); }
+.app-shell .recovery-work-guide ol { display: flex; flex-wrap: wrap; gap: 10px 28px; list-style: none; margin: 0; padding: 0; font-weight: 650; font-size: .88rem; }
+.app-shell .recovery-work-guide p { margin: 8px 0 0; color: var(--muted); font-size: .84rem; line-height: 1.8; }
+.app-shell [data-testid="package-drawer"].drawer { width: min(56rem, 100vw); }
+.app-shell [data-testid="package-drawer"] .drawer-body { padding: clamp(18px, 3vw, 32px); }
+.app-shell [data-testid="package-drawer"] .drawer-title { line-height: 1.7; }
+.app-shell [data-testid="package-drawer"] .reply-next { padding: 20px; border: 1px solid var(--line); }
+.app-shell [data-testid="package-drawer"] .reply-blocked { background: var(--surface-2); border-inline-start: 4px solid #ad5c0b; }
+.app-shell [data-testid="package-drawer"] .reply-correction { background: var(--surface-2); border-inline-start: 4px solid var(--accent); }
+.app-shell [data-testid="package-drawer"] .reply-facts { padding: 12px 0; border-block: 1px solid var(--line); }
+.app-shell .reply-line-context { margin-block: 12px 18px; line-height: 1.85; }
+.app-shell .reply-line-context .chip-row { font-weight: 650; flex-wrap: wrap; }
+.app-shell .reply-line-context p { margin-block: 8px; overflow-wrap: anywhere; }
+.app-shell .correction-review fieldset { min-inline-size: 0; margin-block: 16px; padding: 18px; border: 1px solid var(--line); border-radius: 10px; }
+.app-shell .correction-review legend { padding-inline: 8px; font-weight: 650; }
+.app-shell .correction-review .field { margin-block-end: 16px; }
+.app-shell .correction-review textarea { width: 100%; min-height: 100px; resize: vertical; }
+.app-shell .correction-attestation { display: flex; align-items: start; gap: 10px; line-height: 1.85; }
+.app-shell .correction-attestation input { flex: 0 0 auto; margin-block-start: 6px; }
+.app-shell [data-testid="package-drawer"] textarea.letter { field-sizing: content; min-height: 20rem; max-height: none; line-height: 1.9; }
+.app-shell [data-testid="package-drawer"] .action-note { line-height: 1.85; overflow-wrap: anywhere; }
+.app-shell [data-testid="package-drawer"] .drawer-foot { padding: 16px 24px; box-shadow: 0 -5px 18px rgb(0 0 0 / .04); }
+@media (max-width: 600px) {
+  .app-shell .recovery-work-guide ol { gap: 8px; flex-direction: column; }
+  .app-shell [data-testid="package-drawer"] .drawer-body { padding: 16px; }
+  .app-shell [data-testid="package-drawer"] .drawer-foot { padding: 12px 16px; }
+  .app-shell .correction-review fieldset { padding: 12px; }
+}

@@ -43,10 +43,11 @@ def test_queue_prepare_review_and_answer(client, token, sandbox):
     assert package["status"] == "draft" and package["actions"][0]["action"] == "appeal"
     body = client.get(f"/v1/recovery/packages/{package['id']}", headers=viewer).json()["body"]
     assert "[1]" in body["letter_en"] and body["citations"]
-    bad = client.post(f"/v1/recovery/packages/{package['id']}/approve", json={"letter_en": "Pay SAR 123456 now."}, headers=operator)
+    bad = client.post(f"/v1/recovery/packages/{package['id']}/approve", json={"version": package["version"], "letter_en": "Pay SAR 123456 now."}, headers=operator)
     assert bad.status_code == 409 and bad.json()["error"]["code"] == "recovery_state"
-    assert client.post(f"/v1/recovery/packages/{package['id']}/approve", json={"note": "ok"}, headers=operator).json()["status"] == "approved"
-    sent = client.post(f"/v1/recovery/packages/{package['id']}/sent", json={"sent_on": str(date(2026, 1, 5))}, headers=operator)
+    approved = client.post(f"/v1/recovery/packages/{package['id']}/approve", json={"version": package["version"], "note": "ok"}, headers=operator).json()
+    assert approved["status"] == "approved"
+    sent = client.post(f"/v1/recovery/packages/{package['id']}/sent", json={"version": approved["version"], "sent_on": str(date(2026, 1, 5))}, headers=operator)
     assert sent.json()["status"] == "sent" and sent.json()["sent_on"] == "2026-01-05"
     items = [{"item_seq": i["item_seq"], "outcome": "approved", "approved_amount": i["billed"]} for i in case["issues"]]
     answer = client.post(f"/v1/recovery/claims/{case['claim_ref']}/responses",
@@ -88,10 +89,10 @@ def test_two_stage_intake_for_a_real_organization(client, token):
     by = {x["claim_ref"]: x for x in body["lines"]}
     assert by["T-1"]["bucket"] == "document" and by["T-1"]["request"]["doc_type"] == "opd_note"
     assert by["T-1"]["request"]["label_ar"].startswith("ارفع ") and by["T-1"]["pathway"] == "re_adjudication"
-    assert by["T-3"]["bucket"] == "ready" and by["T-3"]["pathway"] == "cancel_reissue"
+    assert by["T-3"]["bucket"] == "review" and by["T-3"]["pathway"] == "cancel_reissue"
     assert by["T-2"]["bucket"] == "document" and by["T-2"]["request"]["groups"] == [["change"]]  # too frequent: what changed
     assert body["summary"]["buckets"]["document"]["items"] == 2
-    assert client.get("/v1/recovery/triage?bucket=review", headers=viewer).json()["total"] == 0
+    assert client.get("/v1/recovery/triage?bucket=review", headers=viewer).json()["total"] == 1
 
     url = "/v1/recovery/claims/T-1/items/1/evaluate"
     assert client.post(url, data={"text": WEAK_NOTE}, headers=viewer).status_code == 403
@@ -222,7 +223,7 @@ def test_two_queues_priority_sorts_and_the_managers_decisions(client, token, tmp
     assert [x["score"] for x in lines] == sorted((x["score"] for x in lines), reverse=True)
     assert all(x["basis"] in ("agent", "prior", "closed") and x["expected"] <= x["at_stake"] for x in lines)
     physician = client.get("/v1/recovery/triage?queue=physician", headers=viewer).json()["lines"]
-    assert physician and all((x["code"] or "")[:2] in ("MN", "SE") for x in physician)
+    assert physician and all((x["code"] or "")[:2] in ("MN", "SE") or x["bucket"] == "review" for x in physician)
     by_amount = client.get("/v1/recovery/triage?sort=amount&order=asc", headers=viewer).json()["lines"]
     assert [x["at_stake"] for x in by_amount] == sorted(x["at_stake"] for x in by_amount)
 
@@ -233,19 +234,19 @@ def test_two_queues_priority_sorts_and_the_managers_decisions(client, token, tmp
     assert by_ref[n["approval-not-linked-partial"]]["pathway"] == "re_adjudication"  # never a cancel of a paid claim
 
     basket = client.get("/v1/recovery/triage?view=writeoff", headers=viewer).json()
-    assert basket["total"] == 7 and all(x["bucket"] == "close" for x in basket["lines"])
+    assert basket["total"] == 6 and all(x["bucket"] == "close" for x in basket["lines"])
     writeoff = {"filters": {"view": "writeoff"}}
     assert client.post("/v1/recovery/lines/writeoff", json=writeoff, headers=viewer).status_code == 403
-    assert client.post("/v1/recovery/lines/writeoff", json=writeoff, headers=operator).json() == {"done": 7, "skipped": 0}
+    assert client.post("/v1/recovery/lines/writeoff", json=writeoff, headers=operator).json() == {"done": 6, "skipped": 0}
     after = client.get("/v1/recovery/triage", headers=viewer).json()["summary"]
-    assert after["decided"]["written_off"]["items"] == 7 and after["queues"]["specialist"]["done"]["items"] == 7
+    assert after["decided"]["written_off"]["items"] == 6 and after["queues"]["specialist"]["done"]["items"] == 6
     one = [{"claim_ref": n["limit-exhausted"], "item_seq": 1}]
     assert client.post("/v1/recovery/lines/writeoff", json={"lines": one}, headers=operator).json() == {"done": 0, "skipped": 1}
     assert client.post("/v1/recovery/lines/patient", json={"lines": one}, headers=operator).json()["done"] == 1
     assert client.post("/v1/recovery/lines/reopen", json={"lines": one}, headers=operator).json()["done"] == 1
     assert client.get("/v1/recovery/triage?view=patient", headers=viewer).json()["total"] == 1
 
-    small = {"filters": {"view": "ready", "small": True}}
+    small = {"filters": {"view": "ready"}}  # proposed corrections are not eligible for unattended batch approval
     prepared = client.post("/v1/recovery/batch/prepare", json=small, headers=operator).json()
     assert prepared["prepared"] > 0 and prepared["skipped"] == 0
     assert client.post("/v1/recovery/batch/prepare", json=small, headers=operator).json()["prepared"] == 0  # once
@@ -341,8 +342,13 @@ def test_payer_answers_come_back_in_a_sheet_and_only_they_make_money_recovered(c
     sent = [n["coding-specialty"], n["diagnosis-type"]]
     for ref in sent:
         pkg = client.post(f"/v1/recovery/claims/{ref}/prepare", headers=operator).json()
-        assert client.post(f"/v1/recovery/packages/{pkg['id']}/approve", headers=operator).status_code == 200
-        assert client.post(f"/v1/recovery/packages/{pkg['id']}/sent", headers=operator).status_code == 200
+        reviews = [{"item_seq": a["item_seq"], "source_reference": "synthetic-HIS-record",
+                    "change": "Correct the field against the documented source", "confirmed": True}
+                   for a in pkg["actions"] if a["action"] == "correct"]
+        approved = client.post(f"/v1/recovery/packages/{pkg['id']}/approve",
+                               json={"version": pkg["version"], "correction_reviews": reviews}, headers=operator)
+        assert approved.status_code == 200, approved.text
+        assert client.post(f"/v1/recovery/packages/{pkg['id']}/sent", json={"version": approved.json()["version"]}, headers=operator).status_code == 200
     money = client.get("/v1/recovery/triage", headers=viewer).json()["summary"]["money"]
     assert money["submitted"] == {"lines": 2, "amount": 380.0} and money["recovered"]["lines"] == 0
 
@@ -378,7 +384,7 @@ def test_a_closed_month_backtest_shows_what_was_actionable_and_stores_nothing(cl
     summary = dict(zip(book.parse("Summary")["What was left"], book.parse("Summary")["Lines"], strict=True))
     assert summary["Approval on file (or found near the date), not linked"] >= 1
     assert summary["A coding fix or a field to resend"] >= 1  # the coding fixes the team did not do
-    assert summary["Lines the triage would close that the team got paid"] == 1  # said, not hidden
+    assert summary.get("Lines the triage would close that the team got paid", 0) == 0  # date/code matching now requires review
     lines = book.parse("Lines")
     paid = lines[lines["Claim"] == n["coding-specialty"]]
     assert paid["Team recovered (SAR)"].tolist() == [300.0] and paid["What was left"].isna().all()

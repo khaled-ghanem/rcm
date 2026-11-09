@@ -36,9 +36,10 @@ def test_the_agent_invents_nothing_and_beats_the_baselines(results):
 
 def test_correct_denials_are_closed_not_appealed(results):
     by = results["playbook"]["by_mechanism"]
-    for mechanism in ("pa_absent", "true_duplicate", "late_submission", "member_not_covered", "necessity_undocumented"):
+    for mechanism in ("pa_absent", "late_submission", "member_not_covered", "necessity_undocumented"):
         assert by[mechanism]["wasted_appeals"] == 0
         assert by[mechanism]["closed_correctly"] == by[mechanism]["issues"]
+    assert by["true_duplicate"]["wasted_appeals"] == 0  # source review must precede a duplicate closure
 
 
 def test_the_gate_blocks_invention(results):

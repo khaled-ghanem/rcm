@@ -49,7 +49,14 @@ from rcm.recovery_agent import (
     workflow,
 )
 from rcm.recovery_agent.evaluation import bench
-from rcm.recovery_agent.service import FourEyes, NotFound, RecoveryError, RecoveryService, WrongDesk
+from rcm.recovery_agent.service import (
+    FourEyes,
+    NotFound,
+    RecoveryError,
+    RecoveryService,
+    ReplyBlocked,
+    WrongDesk,
+)
 from rcm.subscriptions.access import desks_of
 from rcm.world import kb
 
@@ -63,6 +70,14 @@ MAX_SHEET = 10_000_000  # a filled approvals sheet
 MAX_BACKTEST = 50_000_000  # a month's denial sheet
 
 
+class CorrectionReviewIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    item_seq: int = Field(ge=1)
+    source_reference: str = Field(min_length=3, max_length=200)
+    change: str = Field(min_length=10, max_length=2000)
+    confirmed: Literal[True]
+
+
 class ReviewIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version: int | None = Field(default=None, ge=1)
@@ -70,6 +85,7 @@ class ReviewIn(BaseModel):
     letter_en: str | None = Field(default=None, max_length=50_000)
     letter_ar: str | None = Field(default=None, max_length=50_000)
     sent_on: date | None = None
+    correction_reviews: list[CorrectionReviewIn] = Field(default_factory=list, max_length=1000)
 
 
 class AnswerItemIn(BaseModel):
@@ -200,6 +216,8 @@ def register_recovery_routes(app: FastAPI) -> None:
             raise ApiError(409, "four_eyes", str(exc)) from exc
         except WrongDesk as exc:  # the other desk decides it (C8)
             raise ApiError(403, "desk_role", str(exc)) from exc
+        except ReplyBlocked as exc:
+            raise ApiError(409, "reply_blocked", str(exc)) from exc
         except RecoveryError as exc:
             raise ApiError(409, "recovery_state", str(exc)) from exc
         except StaleDataError as exc:
@@ -211,12 +229,12 @@ def register_recovery_routes(app: FastAPI) -> None:
     def triage_service(request: Request) -> triage.TriageService:
         return request.app.state.triage
 
-    def triage_lines(request: Request, user: User, site: int | None) -> list[dict]:
+    def triage_lines(request: Request, user: User, site: int | None, *, refresh: bool = False) -> list[dict]:
         """Every denied line in reach, its doctor question as it stands this hour; in a validation month (C49) only
         the month's payers."""
         sites = branches.narrow(branches.scope_of(request, user, ("recovery",)), site)
         try:
-            lines = triage_service(request).items(user.tenant_id, sites)
+            lines = triage_service(request).items(user.tenant_id, sites, refresh=refresh)
         except MissingKey as exc:
             raise ApiError(503, "data_key", str(exc)) from exc
         with request.app.state.sessions() as db:
@@ -253,7 +271,7 @@ def register_recovery_routes(app: FastAPI) -> None:
 
     def chosen(request: Request, user: User, body: LinesIn, site: int | None) -> list[dict]:
         """The triage rows a batch acts on: the listed lines (only those in reach), else all that match the filters."""
-        lines = triage_lines(request, user, site)
+        lines = triage_lines(request, user, site, refresh=True)
         f = body.filters
         if body.lines is not None:
             wanted = {(x.claim_ref, x.item_seq) for x in body.lines}
@@ -994,7 +1012,9 @@ def register_recovery_routes(app: FastAPI) -> None:
         mine = desks_of(request.app.state.sessions, user)
         result = guarded(lambda: service(request).review(user.tenant_id, package_id, action, user.user_id, b.note,
                                                         b.letter_en, b.letter_ar, b.sent_on, four_eyes=four_eyes,
-                                                        desks=mine, expected_version=b.version))
+                                                        desks=mine, expected_version=b.version,
+                                                        correction_reviews=[c.model_dump() for c in b.correction_reviews],
+                                                        require_version=True))
         return result
 
     @app.post("/v1/recovery/claims/{claim_ref}/responses", status_code=201)

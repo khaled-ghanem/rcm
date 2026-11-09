@@ -14,9 +14,11 @@ The same token rule is what the evaluation uses to count invented content.
 from __future__ import annotations
 
 import re
+from dataclasses import replace
 
 from rcm.recovery_agent.intake import DeniedItem
 from rcm.recovery_agent.playbooks import Finding
+from rcm.recovery_agent.sheet import action_sheet
 from rcm.recovery_agent.tools import CaseView, Evidence
 from rcm.recovery_agent.types import ACTION_APPEAL, ACTION_REVIEW, Package
 from rcm.world.mechanisms import ASSERTIONS, ROUTE_CORRECTED
@@ -90,8 +92,15 @@ def verify(package: Package, entries: list[tuple[DeniedItem, Finding]], extra: l
                                   "text_ar": f"حُذف {dropped} سطر من الخطاب {language}: أرقام أو رموز غير مدعومة."})
     package.citations = [c for c in package.citations if c in known]
     used = set(package.citations) | {e for a in package.actions for x in a.assertions for e in x.evidence}
+    used |= {e.id for _d, finding in entries if finding.action == ACTION_REVIEW for e in finding.evidence}
     package.evidence = [{"id": e.id, "kind": e.kind, "summary": e.summary, "data": dict(e.data)}
                         for e in {x.id: x for x in evidence if x.id in used}.values()]
+    # Routes must describe the verified actions, including any item held back above.
+    verified = {a.item_seq: a for a in package.actions}
+    package.sheet = action_sheet(case, [(d, replace(f, action=verified[d.item.seq].action,
+                                                   route=verified[d.item.seq].route,
+                                                   assertions=verified[d.item.seq].assertions))
+                                       for d, f in entries if d.item.seq in verified])
     package.usage["verified"] = True
     return package
 

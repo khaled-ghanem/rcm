@@ -90,7 +90,7 @@ describe("TriagePanel", () => {
     expect(screen.getByTestId("tri-queue-specialist")).toHaveTextContent("Administrative and technical");
     expect(screen.getByTestId("tri-queue-physician")).toHaveTextContent("Clinical");
     const tabs = screen.getByTestId("tri-tabs");
-    expect(within(tabs).getAllByRole("button").map((x) => x.textContent)).toEqual(["Ready now1", "Write-off basket3"]);  // empty views hidden
+    expect(within(tabs).getAllByRole("button").map((x) => x.textContent)).toEqual(["Ready to draft1", "Write-off basket3"]);  // empty views hidden
     expect(screen.getByTestId("tri-tab-ready")).toHaveAttribute("aria-current", "page");
     expect(screen.queryByTestId("tri-intake")).toBeNull();  // with data loaded the intake is behind "New file"
     expect(screen.getByTestId("tri-ribbon")).toHaveTextContent("New file");  // the page's actions (in the page header when there is one)

@@ -29,7 +29,7 @@ const PAGE_SIZE = 25;
 const VIEWS_OF: Record<Queue, View[]> = {
   specialist: ["ready", "document", "writeoff", "patient", "review", "done"],
   // the claims physician's three lanes (C41): approve in ten seconds, the doctors' questions, the escalation bar
-  physician: ["ready", "document", "escalation", "done"],
+  physician: ["ready", "document", "review", "escalation", "done"],
 };
 /** Views whose lines are decided, not answered: they show where the denial started instead of a deadline (#13). */
 const DECIDING: View[] = ["writeoff", "patient", "done"];
@@ -43,9 +43,12 @@ function writePref(key: string, value: string) {
 }
 
 const sameLine = (a: TriageLine, b: TriageLine) => a.claim_ref === b.claim_ref && a.item_seq === b.item_seq;
+const opensReply = (line: TriageLine) => line.queue === "specialist" && (line.bucket === "ready" || line.action === "correct");
 
 /** The claim's package as the package drawer needs it, from one of its lines. */
 const packageRow = (l: TriageLine): DrawerRow => ({
+  focus_item: l.item_seq,
+  denial_meaning: { en: l.meaning_en, ar: l.meaning_ar },
   claim_ref: l.claim_ref, payer: l.payer, payer_ar: l.payer_ar, denied_items: l.claim_lines, at_stake: l.claim_at_stake,
   deadline: l.deadline, deadline_info: l.deadline_info, payer_due: l.payer_due, package: l.package ? { id: l.package.id } : null,
 });
@@ -154,7 +157,7 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
       } else if (e.key === "Enter" && !open && !pkg && pane === "lines" && !el?.closest("button, a")) {
         e.preventDefault();
         const line = data.lines[Math.min(cursor, n - 1)];
-        if (line.bucket === "ready" && line.queue === "specialist") setPkg(packageRow(line));
+        if (opensReply(line)) setPkg(packageRow(line));
         else setOpen({ line, paper: line.bucket === "document" });
       }
     };
@@ -390,6 +393,10 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
             return slot ? createPortal(actions, slot) : actions;
           })()}
           <div className="tri-main">
+            <section className="recovery-work-guide" aria-label={t("quality.work.steps")}>
+              <ol>{(["quality.work.step1", "quality.work.step2", "quality.work.step3"] as const).map((key) => <li key={key}>{t(key)}</li>)}</ol>
+              <p>{t("quality.work.hint")}</p>
+            </section>
             {pane === "lines" && (
               <>
                 <div className="tri-toolbar" data-testid="tri-filters">
@@ -459,9 +466,9 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
                   {data.lines.map((l, i) => (
                     <tr key={`${l.claim_ref}|${l.item_seq}`} data-line={`${l.claim_ref}|${l.item_seq}`} data-testid="tri-row"
                       className={[open && sameLine(open.line, l) ? "is-current" : "", i === cursor ? "is-cursor" : ""].join(" ").trim() || undefined}
-                      onClick={(e) => { if (!(e.target as HTMLElement).closest("button, a, input, select, details")) { setCursor(i); if (l.bucket === "ready" && l.queue === "specialist") setPkg(packageRow(l)); else setOpen({ line: l, paper: l.bucket === "document" }); } }}>
+                      onClick={(e) => { if (!(e.target as HTMLElement).closest("button, a, input, select, details")) { setCursor(i); if (opensReply(l)) setPkg(packageRow(l)); else setOpen({ line: l, paper: l.bucket === "document" }); } }}>
                       <td data-label={t("tri.col.line")}>
-                        <button type="button" className="link-btn" onClick={() => { setCursor(i); if (l.bucket === "ready" && l.queue === "specialist") setPkg(packageRow(l)); else setOpen({ line: l, paper: false }); }}><Ltr>{l.claim_ref} · {l.item_seq}</Ltr></button>
+                        <button type="button" className="link-btn" onClick={() => { setCursor(i); if (opensReply(l)) setPkg(packageRow(l)); else setOpen({ line: l, paper: false }); }}><Ltr>{l.claim_ref} · {l.item_seq}</Ltr></button>
                         {l.partly_paid && <span className="badge small" title={t("tri.partlyPaidHint")}>{t("tri.partlyPaid")}</span>}
                         <span className="tri-service" dir="auto" title={l.service_name || l.service_code}>{l.service_name || l.service_code}</span>
                       </td>
@@ -483,7 +490,7 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
                       <td data-label={t("tri.col.next")}><span className={`tri-next tri-${l.bucket}${l.query?.overdue ? " is-overdue" : ""}`} dir="auto">{nextStep(l)}</span></td>
                       <td className="tri-act-col">
                         <RowAction line={l} canEdit={canEdit} canApprove={decides(l.queue)} busy={busy != null}
-                          onOpen={(paper) => { setCursor(i); if (l.bucket === "ready" && l.queue === "specialist") setPkg(packageRow(l)); else setOpen({ line: l, paper }); }} onPackage={() => { setPkg(packageRow(l)); }}
+                          onOpen={(paper) => { setCursor(i); if (opensReply(l)) setPkg(packageRow(l)); else setOpen({ line: l, paper }); }} onPackage={() => { setPkg(packageRow(l)); }}
                           onReopen={() => token && void run("reopen", () => decideLines(token, "reopen", { lines: [{ claim_ref: l.claim_ref, item_seq: l.item_seq }] }))} />
                       </td>
                     </tr>
@@ -545,7 +552,8 @@ export function TriagePanel({ canEdit, canApprove = canEdit }: { canEdit: boolea
           onChanged={load} decides={decides(open.line.queue)}
           onOpenPackage={(l) => { setPkg(packageRow(l)); }} />
       )}
-      {pkg && <PackageDrawer row={pkg} canEdit={canEdit} canApprove={Boolean(data?.desks?.length ?? canApprove)} fourEyes={data?.settings.four_eyes} autoPrepare
+      {pkg && <PackageDrawer key={pkg.claim_ref} row={pkg} canEdit={canEdit} canApprove={Boolean(data?.desks?.length ?? canApprove)} fourEyes={data?.settings.four_eyes} autoPrepare
+        onReviewLine={() => { const line = data?.lines.find((l) => l.claim_ref === pkg.claim_ref && l.item_seq === pkg.focus_item); if (line) { setPkg(null); setOpen({ line, paper: false }); } }}
         onApproved={() => { setPkg(null); setOpen(null); setNotice(t("reply.handoff")); load(); }}
         onChanged={load} onClose={() => { setPkg(null); setOpen(null); }} />}
     </section>
@@ -654,6 +662,9 @@ function RowAction({ line, canEdit, canApprove, busy, onOpen, onPackage, onReope
         <Icon name="letter" size={15} />{t("tri.act.ready")}
       </button>
     );
+  }
+  if (line.action === "correct" && canEdit) {
+    return <button type="button" className="btn btn-sm" onClick={onPackage} aria-label={`${t("quality.correction.open")}: ${label}`} data-testid="tri-act"><Icon name="review" size={15} />{t("quality.correction.open")}</button>;
   }
   if (line.bucket === "document" && canEdit && !line.resolution?.sufficient) {
     return (

@@ -149,6 +149,7 @@ export interface AgentTask {
 }
 
 export interface PackageRow {
+  readiness?: ReplyReadiness;
   version?: number;
   id: number;
   claim_ref: string;
@@ -179,6 +180,22 @@ export interface PackageEvidence {
   summary: string;
 }
 
+export interface ReplyReadiness {
+  state: string;
+  blockers: string[];
+  sending_items: number[];
+  correction_items: number[];
+  can_approve: boolean;
+  can_mark_sent: boolean;
+}
+
+export interface CorrectionReview {
+  item_seq: number;
+  source_reference: string;
+  change: string;
+  confirmed: boolean;
+}
+
 /** One step of the action sheet: what to key in NPHIES (or send outside it) for some of the package's items. */
 export interface SheetStep {
   kind: "resubmission" | "re_adjudication" | "communication" | "dispute" | "settlement" | "ask_reason";
@@ -190,6 +207,7 @@ export interface SheetStep {
 
 export interface PackageDetail extends PackageRow {
   body: {
+    correction_reviews?: (CorrectionReview & { reviewed_by: string; reviewed_at: string })[];
     /** absent on packages made before the sheet existed */
     sheet?: SheetStep[];
     letter_en: string;
@@ -208,6 +226,8 @@ export interface DeadlineInfo {
   source: string; reference: string; estimated: boolean; synthetic: boolean; overdue: boolean; age_days: number;
 }
 export interface DrawerRow {
+  focus_item?: number;
+  denial_meaning?: { en: string | null; ar: string | null };
   deadline_info?: DeadlineInfo;
 
   claim_ref: string;
@@ -353,7 +373,8 @@ export const preparePackage = (token: string, claimRef: string) =>
 export const getPackage = (token: string, id: number) => json<PackageDetail>(`/v1/recovery/packages/${id}`, ...auth(token));
 export const reviewPackage = (
   token: string, id: number, action: "approve" | "reject" | "sent",
-  body: { version?: number; note?: string; letter_en?: string; letter_ar?: string; sent_on?: string } = {},
+  body: { version?: number; note?: string; letter_en?: string; letter_ar?: string; sent_on?: string;
+    correction_reviews?: CorrectionReview[] } = {},
 ) => json<PackageRow>(`/v1/recovery/packages/${id}/${action}`, ...auth(token, post(body)));
 export const recordAnswer = (token: string, claimRef: string, decidedOn: string, items: AnswerItem[], receivedOn?: string) =>
   json<{ claim_ref: string; round: number; items: number }>(

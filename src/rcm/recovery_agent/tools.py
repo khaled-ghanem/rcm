@@ -15,7 +15,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from rcm.admin import branches
@@ -329,7 +329,7 @@ class Toolbox:
 
     # ---- history ---------------------------------------------------------------------------------------------------
     def claim_history(self, member_key: str, payer: str, service_code: str, exclude: str | None = None) -> list[Evidence]:
-        """Earlier and later claims of this member with the same service, with their first decision."""
+        """Earlier and later claims of this member with the same service and their latest adjudication."""
         with self.sessions() as db:
             rows = db.execute(select(Claim, ClaimItem).join(ClaimItem, ClaimItem.claim_id == Claim.id).where(
                 Claim.tenant_id == self.tenant, Claim.member_key == member_key, Claim.payer == payer,
@@ -340,12 +340,14 @@ class Toolbox:
 
     def paid_items(self, payer: str, service_code: str, since: date | None = None, unit_price: float | None = None,
                    exclude: str | None = None, limit: int = 3) -> list[Evidence]:
-        """Items of this service the payer paid in full (any member), newest first: the payer's own practice."""
+        """Items currently accepted in full (any member), newest first. This does not prove cash collection."""
         with self.sessions() as db:
+            latest = (select(func.max(ClaimDecision.round)).where(ClaimDecision.claim_id == Claim.id,
+                       ClaimDecision.item_seq == ClaimItem.seq).correlate(Claim, ClaimItem).scalar_subquery())
             query = (select(Claim, ClaimItem).join(ClaimItem, ClaimItem.claim_id == Claim.id)
                      .join(ClaimDecision, (ClaimDecision.claim_id == Claim.id) & (ClaimDecision.item_seq == ClaimItem.seq))
                      .where(Claim.tenant_id == self.tenant, Claim.payer == payer, ClaimItem.service_code == service_code,
-                            ClaimDecision.outcome == "approved"))
+                            ClaimDecision.outcome == "approved", ClaimDecision.round == latest))
             if since is not None:
                 query = query.where(Claim.service_date >= since)
             rows = db.execute(query.order_by(Claim.service_date.desc()).limit(200)).all()
@@ -368,14 +370,15 @@ class Toolbox:
         return out
 
     def service_stats(self, payer: str, service_code: str, exclude: str | None = None) -> dict:
-        """How this payer decided this service on first review (other claims than `exclude`): items paid in full, and
-        items refused as not covered."""
+        """Latest adjudications of other service lines, without counting superseded approvals as current coverage."""
         with self.sessions() as db:
+            latest = (select(func.max(ClaimDecision.round)).where(ClaimDecision.claim_id == Claim.id,
+                       ClaimDecision.item_seq == ClaimItem.seq).correlate(Claim, ClaimItem).scalar_subquery())
             query = (select(ClaimDecision.outcome, ClaimDecision.reason_codes)
                      .join(Claim, Claim.id == ClaimDecision.claim_id)
                      .join(ClaimItem, (ClaimItem.claim_id == Claim.id) & (ClaimItem.seq == ClaimDecision.item_seq))
                      .where(Claim.tenant_id == self.tenant, Claim.payer == payer, ClaimItem.service_code == service_code,
-                            ClaimDecision.round == 1))
+                            ClaimDecision.round == latest))
             if exclude is not None:
                 query = query.where(Claim.claim_ref != exclude)
             rows = db.execute(query).all()
@@ -387,7 +390,7 @@ class Toolbox:
     @staticmethod
     def _item_evidence(db: Session, claim: Claim, item: ClaimItem) -> Evidence:
         decision = db.scalar(select(ClaimDecision).where(ClaimDecision.claim_id == claim.id, ClaimDecision.item_seq == item.seq)
-                             .order_by(ClaimDecision.round).limit(1))
+                             .order_by(ClaimDecision.round.desc()).limit(1))
         outcome = decision.outcome if decision else "pending"
         paid = decision.approved_amount if decision else 0.0
         return Evidence(ev.item_id(claim.claim_ref, item.seq), "item",

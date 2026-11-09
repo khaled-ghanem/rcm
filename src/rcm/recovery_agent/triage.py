@@ -4,9 +4,8 @@ the one paper a line needs read when a person uploads it.
 Stage 1 runs the agent's own investigation (the playbooks over the claim, its approvals, coverage, contract and
 history) on every denied item and puts each in one bucket:
 
-* **ready**, no paper needed: the agent answers from what is on file (an approval, the contract, the payer's own
-  payments, the coverage dates, the filing date), or the claim is corrected and sent again (cancel with reason WI and a
-  new claim), or a technical NPHIES error is fixed and the claim resent, or the payer is asked for its reason;
+* **ready**: a reply can be drafted from the available evidence, or the payer is asked for its reason. Proposed
+  coding/field corrections and unresolved clinical judgements stay in review until a qualified person checks them;
 * **document**: one named paper answers it (rcm.recovery_agent.router): from the clinicians (a note, a report, an
   addendum), the approval notice, or the contract for the administrator;
 * **close**: the denial is right (a true duplicate, filed late, not covered, the approval expired ...): no time is spent
@@ -23,9 +22,11 @@ from __future__ import annotations
 
 import io
 import re
+import time
 from collections import OrderedDict
 from collections.abc import Callable
 from contextlib import suppress
+from copy import deepcopy
 from datetime import date, timedelta
 from pathlib import Path
 from threading import Lock
@@ -77,7 +78,7 @@ from rcm.recovery_agent import (
     sufficiency,
 )
 from rcm.recovery_agent import days as stay
-from rcm.recovery_agent.deadlines import for_item
+from rcm.recovery_agent.deadlines import for_item, today
 from rcm.recovery_agent.intake import DeniedItem, denied_items
 from rcm.recovery_agent.playbooks import CODING, Finding, Investigator
 from rcm.recovery_agent.tools import CaseView, DocView, ItemView, Toolbox
@@ -125,6 +126,7 @@ OWNER_BY_CODE = {"BE-1-4": "approvals", "BE-1-5": "approvals", "AD-2-6": "approv
                  "CV-1-1": "registration"}
 OWNER_BY_FAMILY = {"MN": "documentation", "SE": "documentation", "CV": "coverage", "AD": "billing", "BE": "billing"}
 CACHE_SIZE = 32  # triages kept (tenant x branches x revision)
+CACHE_TTL_SECONDS = 15  # bound in-place edits and time-based urgency even when aggregate row IDs do not change
 REFERENCE = re.compile(r"(?=[A-Z0-9\-_/]*\d)[A-Z0-9][A-Z0-9\-_/]{3,}")  # an approval reference: has a digit
 SHEET_COLUMNS = ("claim", "item", "payer", "service", "code", "meaning", "amount", "expected", "deadline", "queue",
                  "bucket", "pathway", "action", "paper", "why", "look_for", "owner", "status")
@@ -207,10 +209,13 @@ def classify(case: CaseView, d: DeniedItem, f: Finding) -> dict[str, Any]:
     if f.action == ACTION_CORRECT:  # the claim's own information: fixed and sent again, never a letter
         pathway = FIX_RESEND if f.corrections.get("kind") == "fix_resend" else routes.get(
             f.route or "", RE_ADJUDICATION if case.paid_items else CANCEL_REISSUE)
-        out.update(bucket=READY, pathway=pathway, fix_en=f.note, fix_ar=f.note_ar)
+        # A proposed field/coding correction is work for a qualified reviewer, not an already justified reply.
+        out.update(bucket=REVIEW, pathway=pathway, fix_en=f.note, fix_ar=f.note_ar)
         return out
     if f.action == ACTION_APPEAL:
         out.update(bucket=READY, pathway=routes.get(f.route or "", RE_ADJUDICATION))
+        if any(t.get("kind") in ("review", TASK_EMERGENCY_CARE) for t in f.tasks):
+            out["bucket"] = REVIEW
         refs = ", ".join(f.corrections.get("pa_refs", []))
         if f.route == ROUTE_CORRECTED and refs and not case.paid_items:
             out.update(fix_en=f"Cancel claim {case.claim_ref} (reason: wrong information), then send it again with "
@@ -220,7 +225,7 @@ def classify(case: CaseView, d: DeniedItem, f: Finding) -> dict[str, Any]:
         elif refs and (f.corrections.get("no_cancel") or case.paid_items):
             out.update(fix_en=f"Do not cancel claim {case.claim_ref}: the payer paid part of it. Send a re-adjudication "
                               f"Communication for item {item.seq} stating approval {refs}, with the approval notice.",
-                       fix_ar=f"لا تُلغِ المطالبة {case.claim_ref}: دفعت شركة التأمين جزءًا منها. أرسل رسالة Communication "
+                       fix_ar=f"لا تُلغِ المطالبة {case.claim_ref}: قبلت شركة التأمين جزءًا منها. أرسل رسالة Communication "
                               f"لإعادة التقييم للبند {item.seq} تذكر الموافقة {refs} مع إشعار الموافقة.")
         return out
     if f.action == ACTION_NOT_RECOVERABLE:
@@ -265,9 +270,9 @@ def _deadline(windows: Callable[[str, date], int], case: CaseView, item, waiting
 def queue_of(code: str | None, bucket: str, action: str, tasks: list[dict] | None = None) -> str:
     """The claims physician takes the clinical lines that are still to be argued, and a line whose finding leaves a
     clinical judgement to him (TASK_EMERGENCY_CARE); the specialist everything else."""
-    if bucket in (READY, DOCUMENT) and (code or "")[:2] in CLINICAL_FAMILIES and action != ACTION_CORRECT:
+    if bucket in (READY, DOCUMENT, REVIEW) and (code or "")[:2] in CLINICAL_FAMILIES and action != ACTION_CORRECT:
         return PHYSICIAN
-    if bucket in (READY, DOCUMENT) and any(t.get("kind") == TASK_EMERGENCY_CARE for t in tasks or ()):
+    if bucket in (READY, DOCUMENT, REVIEW) and any(t.get("kind") == TASK_EMERGENCY_CARE for t in tasks or ()):
         return PHYSICIAN
     return SPECIALIST
 
@@ -306,7 +311,7 @@ def triage_case(tools: Toolbox, case: CaseView, windows: Callable[[str, date], i
         request: router.DocRequest | None = c.pop("request")
         on_file = router.on_file(request, case) if request is not None and request.doc_type != "contract" else []
         resolution = resolutions.get((case.claim_ref, item.seq))
-        if resolution is not None and c["bucket"] == DOCUMENT and resolution.get("sufficient"):
+        if resolution is not None and c["bucket"] == DOCUMENT and resolution.get("sufficient") and f.action == ACTION_APPEAL:
             c["bucket"] = READY  # the paper a person uploaded answers the payer: the justification is ready
         out.append({
             "claim_ref": case.claim_ref, "payer": case.payer, "payer_ar": arabic_name(case.payer),
@@ -320,6 +325,7 @@ def triage_case(tools: Toolbox, case: CaseView, windows: Callable[[str, date], i
             "deadline_info": for_item(windows, case.payer, case.service_date, item.last),
             "payer_due": payer_due if waiting else None, "package": package, "in_followup": in_followup,
             "ready_reason_en": f.note, "ready_reason_ar": f.note_ar,
+            "work_kind": "correction" if f.action == ACTION_CORRECT else "reply" if c["bucket"] == READY else c["bucket"],
             "request": request.as_dict() if request is not None else None,
             "on_file": [{"doc_ref": doc.doc_ref, "doc_type": doc.doc_type, "title": doc.title} for doc in on_file],
             "resolution": resolution, "queue": queue_of(d.code, c["bucket"], f.action, f.tasks),
@@ -544,16 +550,16 @@ class TriageService:
         self.sessions, self.client, self.reviewer_client = sessions, client, reviewer_client
         self.secret = secret  # the per-case date shift of the patient-data scrubber (rcm.recovery_agent.phi)
         self.data_dir = Path(data_dir if data_dir is not None else get_settings().data_dir)  # the papers' own files
-        self._cache: OrderedDict[tuple, list[dict]] = OrderedDict()
+        self._cache: OrderedDict[tuple, tuple[float, list[dict]]] = OrderedDict()
         self._lock = Lock()
 
-    def items(self, tenant: str, sites: frozenset[int] | None = None) -> list[dict]:
+    def items(self, tenant: str, sites: frozenset[int] | None = None, *, refresh: bool = False) -> list[dict]:
         with self.sessions() as db:
-            key = (tenant, tuple(sorted(sites)) if sites is not None else None, revision(db, tenant))
+            key = (tenant, tuple(sorted(sites)) if sites is not None else None, today(), revision(db, tenant))
             with self._lock:
-                if key in self._cache:
+                if not refresh and key in self._cache and time.monotonic() - self._cache[key][0] < CACHE_TTL_SECONDS:
                     self._cache.move_to_end(key)
-                    return self._cache[key]
+                    return deepcopy(self._cache[key][1])
             refs = _cut_claims(db, tenant, sites)
             resolutions = stored_resolutions(db, tenant)
             packages = _packages(db, tenant)
@@ -571,7 +577,7 @@ class TriageService:
         priority.annotate(out, learned=lambda payer, code: rates.get((payer, code)))
         out = priority.order(out)
         with self._lock:
-            self._cache[key] = out
+            self._cache[key] = (time.monotonic(), deepcopy(out))
             while len(self._cache) > CACHE_SIZE:
                 self._cache.popitem(last=False)
         return out

@@ -212,6 +212,67 @@ proposed shape (section 7). Agree the shape before building items one by one.
 - **Model:** build on the local Qwen now (`services/llm_engine.py`); the owner will change the model later. Slow on CPU
   for rewording (~2 tokens/s on the dev server), so the model-free commands come first.
 
+### 17. The owner's walk-through of the redesigned screens (2026-11-05) — NOT BUILT, wait for the owner's go
+
+The owner is going through every screen and asked to collect the changes first and build them together.
+
+- **Rename the two queues, nothing else (owner's decision 2026-11-05).** "Rejections & coding specialist" becomes
+  "Administrative & technical" (إداري وفني), "Claims physician" becomes "Clinical" (سريري). The split and the deciders
+  stay exactly as they are (C8); only the labels change (i18n `tri.queue.*`, the artifact's guide).
+- **Explain "Ready now".** It means: the agent can answer from what is already on file (an approval in the approvals
+  file, a coding or field fix, a contract price, the payer's own words, or asking the payer for the reason), so no paper
+  is needed; it does not mean the reply is done. Show this in the list (the view's hint says it; make it plainer) and in
+  the line drawer ("what makes it ready: approval PA-S005 was found in your approvals file").
+- **The reply, not "packages" (accepted by the owner 2026-11-05).** Every claim with a denied line gets a package, also
+  a one-line claim; the person works by line and never meets the word "package". Opening a ready line shows the claim's
+  reply in the same panel (letter, chat, the decision in the footer). When the claim has other denied lines the reply
+  covers them by itself and says so ("this reply also covers line 2 (CV-1-3) and line 4"), one approval covers all, and
+  the lines move together. When one line still needs a paper, the panel says what can go now and what waits, and
+  recommends by the deadline (a cancel-and-resend must carry every service, NPHIES IG).
+- **Two places, one hand-off (the owner's flow, 2026-11-05).** "Denied lines" ends at prepare + approve: once approved
+  the line leaves the work list with a notice "moved to Follow-up". "Follow-up" (replaces "Packages") holds every later
+  step as a list by stage, not a board (the question there is what waits on whom and for how long; sorted by the next
+  due date, late ones marked): waiting for approval (only with four eyes on), to send (portal PDF / NPHIES steps,
+  "sent on" date), waiting for the payer (the payer's due date from the sent date, art. 90-13 / 90-14; overdue: ask or
+  escalate), answered (paid / partly paid / upheld: an upheld or partly paid line returns to Denied lines as the next
+  round, or goes to the settlement file), closed. Opening one shows its timeline (prepared, approved, sent, answer) and
+  the one next action in the footer. Payer answers in bulk (upload kind `responses`) land here.
+- **Lines that need a paper (owner's question 2026-11-05).** They are already split: a clinical paper (MN / SE: the
+  doctor's note, operative report, daily notes) goes to the Clinical queue's "Needs the treating doctor"; an
+  administrative paper (approval notice, contract) stays in the Administrative & technical queue's "Needs one paper"
+  (`triage.queue_of`). Make the names say it: "Needs an administrative paper" / "Needs a medical paper". In the clinical
+  view, group the lines by treating doctor (or department) so one question or one round sheet covers all of a doctor's
+  lines; the records office's pull list (Requests) already gathers the papers to pull by file number.
+- **Remove the demo-only tools from what the customer sees.** "Open a sample line that needs a paper", the sample papers
+  in the line drawer, and Settings > Test cases test the paper reading (text, OCR on scans, the sufficiency gate);
+  they are not the customer's work. Keep them only for Teriaq (owner console or a hidden internal page), never in the
+  customer's demo or tenant.
+- **Remove the small-lines batch (owner's decision 2026-11-05).** No "Prepare the small lines" / "Approve the ready
+  ones": every line is worked the same way, one reply each, and sorting by amount (SAR) already puts the small ones
+  together. Remove the toolbar menu and the web calls; the routes `/v1/recovery/batch/{prepare,approve}` and the
+  `small_sar` setting can go too (check the Report's "recovered from small lines" figure and the admin setting).
+- **Remove the "My payers" filter** (the owner: not needed). The server's my-payers / my-departments routes can stay.
+- **"A person decides" lines have no action in their panel (found 2026-11-05 while writing the full claim flow).** A
+  review line (no rule covers it, or an emergency visit that is never written off by a rule) opens with its facts but no
+  decision in the footer. Give it the three a person can take: prepare a reply with the agent, send to the write-off
+  basket, send to patient accounts.
+- **A summary so nobody gets lost (owner 2026-11-05).** (1) In the line panel, the claim at a glance: every denied line
+  of the claim with its state (ready / waits for a paper / in the reply / closed) and the one reply that covers them.
+  (2) At the top of Follow-up, one sentence of stages: "12 replies to approve · 30 to send · 41 waiting for the payer (6
+  late) · 18 answered". (3) On the work list, the papers still missing in one line, split medical / administrative
+  ("Waiting for a paper: 206 lines in 180 claims, 120 medical, 86 administrative"), each part a link to its list; and
+  the same in the Excel. The figures stay plain text (no number boxes, section 30).
+- **Settings, made understandable (owner's questions 2026-11-05).** Criteria cards: what the medical record must show
+  for a service to be medically necessary (e.g. knee MRI: duration of symptoms, failed conservative care, exam
+  findings); the clinical reader uses the active card as the checklist in the physician's panel; 30 library drafts,
+  none used until a named clinician approves and activates one. Show the page only to the claims physicians / medical
+  director, explain it in one sentence, and show per card where it is used and how many lines it decided. Letter
+  style: the hospital's fixed greeting and closing and the phrases its team always deletes, applied to every letter the
+  agent writes (sentences because they are inserted as written; no numbers, the verifier forbids unsupported figures).
+  Rename it "Letter template", show a live preview of a sample letter with the style applied, field examples, and the
+  team's suggested deletions as one-click chips. Test cases: Teriaq's own check of the agent (40 designed lines and 32
+  papers with the expected answer); remove from the customer (see above).
+
 ## Done
 
 Sprint 1 of [recovery_change_plan.md](recovery_change_plan.md) (2026-11-03): **#1** (one rule source: corrections made by

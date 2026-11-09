@@ -210,7 +210,8 @@ class PlaybookAgent:
             routed = sending or f.action == ACTION_CORRECT  # a correction keeps its way: resend, cancel and new, Communication
             actions.append(ItemAction(d.item.seq, f.action, f.route if routed else None, list(f.assertions) if sending else [],
                                       d.code, f.note, f.confidence if routed else 0.0, d.at_stake,
-                                      round(f.confidence * d.at_stake, 2) if routed else 0.0, note_ar=f.note_ar))
+                                      round(f.confidence * d.at_stake, 2) if routed else 0.0, note_ar=f.note_ar,
+                                      correction=f.corrections.get("kind") if f.action == ACTION_CORRECT else None))
             if sending:
                 attachments += [a for a in f.attachments if a not in attachments]
                 pa_refs += [r for r in f.corrections.get("pa_refs", []) if r not in pa_refs]

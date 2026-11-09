@@ -140,10 +140,10 @@ def action_sheet(case: CaseView, entries: list[tuple[DeniedItem, Finding]]) -> l
         lines = []
         if corrects:
             items = ", ".join(str(s) for s in paid)
-            lines.append(_line(f"Do not cancel claim {case.claim_ref}: the payer paid item(s) {items}, and a cancel reverses "
-                               "what was paid. The correction goes in this Communication, for the unpaid item only.",
-                               f"لا تُلغِ المطالبة {case.claim_ref}: دفعت شركة التأمين البند(ين) {items}، والإلغاء يعكس ما "
-                               "دُفع. يُرسل التصحيح في رسالة Communication هذه، للبند غير المدفوع فقط."))
+            lines.append(_line(f"Do not cancel claim {case.claim_ref}: the payer approved item(s) {items}, and a cancel reverses "
+                               "that adjudication. The correction goes in this Communication for the denied item only. Acceptance does not confirm cash collection.",
+                               f"لا تُلغِ المطالبة {case.claim_ref}: قبلت شركة التأمين البند(ين) {items}، والإلغاء يعكس قرار "
+                               "التقييم. يُرسل التصحيح في رسالة Communication للبند المرفوض فقط. القبول لا يؤكد التحصيل النقدي."))
         lines += [_line(f"Communication.reasonCode: re-adjudication; Communication.about: claim {case.claim_ref} (its "
                         "identifier).",
                         f"Communication.reasonCode: re-adjudication؛ Communication.about: المطالبة {case.claim_ref} (معرّفها)."),

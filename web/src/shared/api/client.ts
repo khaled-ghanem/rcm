@@ -865,6 +865,7 @@ type T = ((key: MsgKey, params?: Record<string, string | number>) => string) & {
 
 /** Server error codes whose message the interface says in its own language. */
 const API_CODE_KEYS: Record<string, MsgKey> = {
+  reply_blocked: "quality.reply.blockedError",
   unauthorized: "err.api.unauthorized", forbidden: "err.api.forbidden", not_found: "err.api.not_found", not_ready: "err.api.not_ready",
   no_reference: "err.api.no_reference", payload_too_large: "err.api.payload_too_large", rate_limited: "err.api.rate_limited",
   reload_failed: "err.api.reload_failed", model_unavailable: "err.api.model_unavailable", validation_error: "err.api.validation_error",

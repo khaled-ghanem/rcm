@@ -60,6 +60,7 @@ class ItemAction:
     at_stake: float = 0.0
     expected_value: float = 0.0
     note_ar: str = ""  # the same line in Arabic
+    correction: str | None = None  # a correction's kind (fix_resend, coding, ...): how it goes back through NPHIES
 
 
 @dataclass

@@ -143,8 +143,9 @@ class Investigator:
             return self._documents(denied, code)
         if family == "MN":
             return self._necessity(denied)
-        return Finding(ACTION_REVIEW, label=f"no playbook for {code}", note=f"No playbook covers {code} yet; a person decides.",
-                       note_ar=f"لا توجد خطة عمل للرمز {code} بعد: يقرر أحد الموظفين.")
+        return Finding(ACTION_REVIEW, label=f"no playbook for {code}",
+                       note=f"Reason {code} needs a specialist's review of the payer's reason and source record before choosing a correction, supported appeal or closure.",
+                       note_ar=f"السبب {code} يحتاج تقييم مختص: راجع سبب التأمين والسجل الأصلي قبل اختيار التصحيح أو الاعتراض المدعوم أو الإغلاق.")
 
     def _limit_exhausted(self, denied: DeniedItem) -> Finding:
         """The member's annual limit or sub-limit was used up: the payer will not pay whatever is written, so the amount
@@ -215,9 +216,9 @@ class Investigator:
         if f.action == ACTION_APPEAL and refs:
             f.note = f"Approval {refs} covers the service."
             f.note_ar = f"الموافقة {refs} تغطي الخدمة."
-        f.note += (f" The payer paid item(s) {items} of this claim, so it is not cancelled (a cancel reverses paid items): "
+        f.note += (f" The payer approved item(s) {items} of this claim, so it is not cancelled (a cancel reverses adjudication): "
                    f"{what_en} goes in a re-adjudication Communication for this item.")
-        f.note_ar += (f" دفعت شركة التأمين البند(ين) {items} من هذه المطالبة، فلا تُلغى (الإلغاء يعكس ما دُفع): يُرسل "
+        f.note_ar += (f" قبلت شركة التأمين البند(ين) {items} من هذه المطالبة، فلا تُلغى (الإلغاء يعكس قرار التقييم): يُرسل "
                       f"{what_ar} في رسالة Communication لإعادة التقييم لهذا البند.")
         return f
 
@@ -403,9 +404,9 @@ class Investigator:
             return Finding(ACTION_APPEAL, ROUTE_DISPUTE,
                            [Assertion("billed_at_contract_price", item.seq, ids), Assertion("contract_price_above_paid", item.seq, ids)],
                            proof + history, confidence=CONFIDENCE["price_contract"], label="payer applied a lower price",
-                           note=f"Contract price on {c.service_date}: SAR {row.data['price']:.2f}; the payer paid SAR {paid:.2f} "
+                           note=f"Contract price on {c.service_date}: SAR {row.data['price']:.2f}; the payer approved SAR {paid:.2f} "
                                 f"for {item.quantity:g} unit(s).",
-                           note_ar=f"سعر العقد في {c.service_date}: {row.data['price']:.2f} ريال، ودفعت شركة التأمين {paid:.2f} "
+                           note_ar=f"سعر العقد في {c.service_date}: {row.data['price']:.2f} ريال، وقبلت شركة التأمين {paid:.2f} "
                                    f"ريال عن {item.quantity:g} وحدة.")
         history = self.tools.paid_items(c.payer, item.service_code, unit_price=item.unit_price, exclude=c.claim_ref, limit=3)
         if history:  # paid at exactly this unit price: the payer's own price
@@ -496,8 +497,8 @@ class Investigator:
         if len(history) >= HISTORY_MIN_PAID and decided and stats["paid"] / decided >= HISTORY_MIN_SHARE:
             return Finding(ACTION_APPEAL, ROUTE_DISPUTE, [Assertion("service_covered", item.seq, [e.id for e in history])],
                            history, confidence=CONFIDENCE["coverage_history"], label="payer pays this service",
-                           note=f"No contract on file; {c.payer} paid {item.service_code} on {stats['paid']} of {decided} claims.",
-                           note_ar=f"لا يوجد عقد مسجل، ودفعت {c.payer} الخدمة {item.service_code} في {stats['paid']} من أصل "
+                           note=f"No contract on file; {c.payer} approved {item.service_code} on {stats['paid']} of {decided} claims.",
+                           note_ar=f"لا يوجد عقد مسجل، وقبلت {c.payer} الخدمة {item.service_code} في {stats['paid']} من أصل "
                                    f"{decided} مطالبة.")
         return self._missing_knowledge(
             (f"the {c.payer} contract (covered services and exclusions)", f"عقد {c.payer} (الخدمات المغطاة والاستثناءات)"),
@@ -509,18 +510,26 @@ class Investigator:
         history = self.tools.claim_history(c.member_key, c.payer, item.service_code, exclude=c.claim_ref)
         same_day = [h for h in history if h.data["service_date"] == c.service_date and h.data["outcome"] == "approved"]
         if same_day:
-            return Finding(ACTION_NOT_RECOVERABLE, evidence=same_day[:1], label="true duplicate",
-                           note=f"The same service on the same day was paid on {same_day[0].data['claim_ref']}.",
-                           note_ar=f"دُفعت الخدمة نفسها في اليوم نفسه ضمن المطالبة {same_day[0].data['claim_ref']}.")
+            en = (f"A matching service was approved on {same_day[0].data['claim_ref']} on the same date. This does not "
+                  "prove a duplicate. Compare encounter, order, time, units and laterality against the source record "
+                  "before choosing an appeal or write-off.")
+            ar = (f"خدمة مماثلة مقبولة في المطالبة {same_day[0].data['claim_ref']} بالتاريخ نفسه. هذا لا يثبت التكرار. "
+                  "قارن الزيارة وطلب الخدمة ووقتها وكميتها والجهة المعالجة بالسجل الأصلي قبل قرار الاعتراض أو الشطب.")
+            return Finding(ACTION_REVIEW, evidence=same_day[:1], label="possible duplicate needs source review",
+                           note=en, note_ar=ar, tasks=[{"kind": "review", "owner": "coder", "item_seq": item.seq,
+                                                       "text": en, "text_ar": ar}])
         other_day = [h for h in history if h.data["service_date"] != c.service_date]
         this = self.tools.item_evidence(c.claim_ref, item.seq)
         if other_day and this is not None:
             closest = min(other_day, key=lambda h: abs((h.data["service_date"] - c.service_date).days))
-            return Finding(ACTION_APPEAL, ROUTE_JUSTIFIED, [Assertion("services_distinct", item.seq, [this.id, closest.id])],
-                           [this, closest], confidence=CONFIDENCE["duplicate"], label="not a duplicate",
-                           note=f"The other {item.service_code} was on {closest.data['service_date']}, not {c.service_date}.",
-                           note_ar=f"الخدمة {item.service_code} الأخرى كانت في {closest.data['service_date']} وليس في "
-                                   f"{c.service_date}.")
+            en = (f"The other {item.service_code} has date {closest.data['service_date']} instead of {c.service_date}. "
+                  "Different dates alone do not prove distinct services. Check the source encounter and service order "
+                  "before asserting that this is not a duplicate.")
+            ar = (f"الخدمة {item.service_code} الأخرى بتاريخ {closest.data['service_date']} بدلًا من {c.service_date}. "
+                  "اختلاف التاريخين وحده لا يثبت اختلاف الخدمتين. راجع الزيارة وطلب الخدمة الأصلي قبل الاعتراض على التكرار.")
+            return Finding(ACTION_REVIEW, evidence=[this, closest], label="date difference needs source review",
+                           note=en, note_ar=ar, tasks=[{"kind": "review", "owner": "coder", "item_seq": item.seq,
+                                                       "text": en, "text_ar": ar}])
         return Finding(ACTION_ASK_REASON, label="duplicate not found",
                        note="No other claim of this service was found; ask the payer which claim it duplicates.",
                        note_ar="لم يُعثر على مطالبة أخرى لهذه الخدمة: اسأل شركة التأمين عن المطالبة التي تعدّها مكررة.")
@@ -567,6 +576,11 @@ class Investigator:
             evidence = []
             for q in found["quotes"]:
                 if q["section"] in refs:
+                    original = next(s["text"] for s in doc.sections if s["ref"] == q["section"])
+                    quote = re.sub(r"\s+", " ", str(q.get("quote", ""))).strip()
+                    if not quote or quote not in re.sub(r"\s+", " ", original).strip():
+                        # A prior reading cannot lend an old or invented quote to a changed document.
+                        return None
                     section = self.tools.section(doc, q["section"])
                     section.data["quote"] = q["quote"]
                     evidence.append(section)
