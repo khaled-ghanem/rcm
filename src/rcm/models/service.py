@@ -66,7 +66,7 @@ ALIAS_CHECK_SECONDS = 60.0  # how often a hospital's own-model alias is looked u
 
 
 def tenant_alias(tenant_id: str, base: str = "production") -> str:
-    """The registry alias of a hospital's own models (docs/platform.md): `production@<tenant>`."""
+    """The registry alias of a hospital's own models (docs/services/prior_auth.md): `production@<tenant>`."""
     return f"{base}@{tenant_id}"
 
 

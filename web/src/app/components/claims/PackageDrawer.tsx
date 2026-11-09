@@ -76,7 +76,7 @@ export function PackageDrawer({ row, canEdit, canApprove = canEdit, onChanged, o
   const [answers, setAnswers] = useState<Record<number, AnswerDraft>>({});
   const [corrections, setCorrections] = useState<Record<number, CorrectionReview>>({});
   const loadingId = useRef(0);
-  // the rules' package is shown at once; a language model may refine it in the background (docs/recovery_agent.md)
+  // the rules' package is shown at once; a language model may refine it in the background (docs/services/recovery.md)
   const [refining, setRefining] = useState(false);
   const [refinedReady, setRefinedReady] = useState(false);
   const refRef = useRef(row.claim_ref);

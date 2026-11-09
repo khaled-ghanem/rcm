@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="hard mode: 30%% of justifications in clinician shorthand, 30%% of unreferenced approvals not on file")
     ap.add_argument("--post-billing", action="store_true",
                     help="the after-billing mix: more billing, approval-link, price and document defects, less medical "
-                         "necessity (uncalibrated, docs/recovery_change_plan.md C1)")
+                         "necessity (uncalibrated, docs/services/recovery.md, C1)")
     ap.add_argument("--report-copy", default=str(s.reports_dir / "world_validation.md"),
                     help="also copy the validation report here ('' for none)")
     args = ap.parse_args(argv)

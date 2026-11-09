@@ -1,5 +1,5 @@
 /**
- * Each person's role in each service (docs/access_model.md; the server's rcm.subscriptions.roles): the app shows a
+ * Each person's role in each service (docs/ARCHITECTURE.md, "Access model"; the server's rcm.subscriptions.roles): the app shows a
  * button only when the role allows it (the server refuses anyway). Levels go from reading to the top role.
  */
 import type { Me, ServiceId } from "./api/client";
@@ -27,7 +27,7 @@ export const canChange = (me: Me | null | undefined, service: ServiceId) => leve
 export const canApprove = (me: Me | null | undefined, service: ServiceId) =>
   levelIn(me, service) === SERVICE_LEVELS[service].length - 1;
 
-/** The Denial Recovery desks whose lines and packages the person decides (docs/recovery_change_plan.md C8): the
+/** The Denial Recovery desks whose lines and packages the person decides (docs/services/recovery.md, C8): the
  * approver the specialist's, the claims physician the clinical one, an administrator both. The triage answers the same
  * from the server (`desks`), which is the one the screens use. */
 export function desksOf(me: Me | null | undefined): ("specialist" | "physician")[] {

@@ -11,7 +11,7 @@ import { useFmt } from "../../shared/i18n/format";
 import { isManager, useAuth } from "../auth";
 
 /**
- * An invitation link (docs/admin.md): the person sees which hospital and role it is for, chooses a user name and a
+ * An invitation link (docs/SECURITY.md, "Invitations"): the person sees which hospital and role it is for, chooses a user name and a
  * password (nobody else ever knows it), and is signed in. A used, revoked or expired link says so.
  */
 export function InvitePage() {

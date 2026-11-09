@@ -8,7 +8,7 @@ import { ErrorBanner, Ltr } from "../../../shared/components/Common";
 import { Icon } from "../../../shared/components/Icon";
 
 /**
- * What the rejections team needs from other departments (docs/recovery_change_plan.md C39): at most three cards, largest
+ * What the rejections team needs from other departments (docs/services/recovery.md, C39): at most three cards, largest
  * money first. The approvals desk gets a sheet to fill, the prices are typed for the denied services only, the medical
  * records office gets a pull list; the specialist sends them and loads the answers here.
  */

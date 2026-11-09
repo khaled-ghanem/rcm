@@ -1,4 +1,4 @@
-"""What a customer bought and how it is priced (docs/access_model.md).
+"""What a customer bought and how it is priced (docs/ARCHITECTURE.md, "Access model").
 
 | Method & path | Who | Notes |
 |---|---|---|

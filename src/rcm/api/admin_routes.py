@@ -1,4 +1,4 @@
-"""A hospital's administration (docs/admin.md): branches and network ranges, settings, invitations, support sessions,
+"""A hospital's administration (docs/ARCHITECTURE.md, "Owner console and organization admin"): branches and network ranges, settings, invitations, support sessions,
 the audit log and history uploads for its own model. Also the public side of invitations.
 
 | Method & path | Who | Notes |
@@ -75,7 +75,7 @@ class InvitationIn(BaseModel):
     role: Role = "operator"
     services: list[Service] | None = None
     sites: list[int] | None = None
-    service_roles: dict[str, str] | None = None  # the role in each service (docs/access_model.md)
+    service_roles: dict[str, str] | None = None  # the role in each service (docs/ARCHITECTURE.md)
     days: int = Field(default=invites.DAYS, ge=1, le=30)
 
 

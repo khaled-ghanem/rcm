@@ -1,9 +1,9 @@
-# Teriaq's demo (docs/platform.md, step 4) on one small instance (t4g.small: 2 vCPU, 2 GiB + 2 GiB swap).
+# Teriaq's demo (docs/OPERATIONS.md, "Stacks") on one small instance (t4g.small: 2 vCPU, 2 GiB + 2 GiB swap).
 # Synthetic data only: the demo tenant `sandbox` is rebuilt every night from a generated export (ml/reset_demo.py),
 # prospects sign in with a demo key the owner makes after the meeting, and dictation uses an external model (Gemini's
 # free tier by default, or Claude; set with `make demo-llm-key`; no local language or speech model: text dictation).
 # It is also Teriaq's public face, always on: the landing page at /, its booking service (Google Calendar + PayPal,
-# docs/booking.md) and the demo platform at /app/. The subscribers' platform runs on the dev server (docker/ec2).
+# docs/OPERATIONS.md, "Booking service (the landing site)") and the demo platform at /app/. The subscribers' platform runs on the dev server (docker/ec2).
 #
 #   ~/teriaq-demo/models           the prediction models from S3 (deploy.sh), read-only
 #   ~/teriaq-demo/reference_data   the code catalogues from S3, read-only

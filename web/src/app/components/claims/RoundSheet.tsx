@@ -10,7 +10,7 @@ import { Icon } from "../../../shared/components/Icon";
 const CHOICES: Choice[] = ["present", "absent", "not_assessed", "other"];
 
 /**
- * The printed round sheet (docs/recovery_change_plan.md C42): a sheet per treating doctor with their open questions,
+ * The printed round sheet (docs/services/recovery.md, C42): a sheet per treating doctor with their open questions,
  * printed from the browser; a photo of the signed sheet read for its ticks; the claims physician corrects what was read,
  * types the words the doctor wrote, and confirms question by question. Nothing counts until confirmed.
  */

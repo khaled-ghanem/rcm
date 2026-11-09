@@ -25,7 +25,7 @@ import { OwnerSsoCard } from "../../components/sso/Sso";
 import { endPilot, getPilot, purgePilot, setPilot, type Pilot } from "../../../shared/api/desk";
 
 /**
- * Teriaq's owner console (docs/admin.md): the platform's control plane, apart from any hospital's admin console. Only
+ * Teriaq's owner console (docs/ARCHITECTURE.md, "Owner console and organization admin"): the platform's control plane, apart from any hospital's admin console. Only
  * an admin of the platform tenant who came through the admin sign-in sees it.
  */
 export function OwnerLayout({ children }: { children: ReactNode }) {
@@ -165,7 +165,7 @@ function SupportPanel({ hospital, onChanged }: { hospital: OwnerHospital; onChan
 }
 
 /**
- * The validation month before a first contract (docs/recovery_change_plan.md C49; docs/decisions.md): the payers worked
+ * The validation month before a first contract (docs/services/recovery.md, C49; docs/DECISIONS.md): the payers worked
  * and the dates; at the end, unless the organization subscribes, everything it uploaded for Denial Recovery is deleted
  * (the agreement's promise), after typing the organization's id.
  */

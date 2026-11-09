@@ -1,4 +1,4 @@
-"""Two-step sign-in through the API (rcm.api.mfa_routes; docs/admin.md, phase 2)."""
+"""Two-step sign-in through the API (rcm.api.mfa_routes; docs/SECURITY.md, "Two-step sign-in")."""
 
 import time
 

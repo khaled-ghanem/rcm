@@ -318,7 +318,7 @@ def create_app(
                 and user.role == "admin" and user.console == "admin",
                 "support": _support_info(db, user.support) if user.support else None,
                 "mfa": _mfa_info(db, user, tenant, settings.mfa_required),
-                # the person's role in each service they see (docs/access_model.md): the app hides what it does not allow
+                # the person's role in each service they see (docs/ARCHITECTURE.md, "Access model"): the app hides what it does not allow
                 "service_roles": service_roles_of(request.app.state.sessions, user, shown),
                 "tenant_kind": tenant.kind if tenant is not None else "hospital"}
 

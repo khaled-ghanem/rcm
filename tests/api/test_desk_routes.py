@@ -1,4 +1,4 @@
-"""The claims physician's desk end to end (docs/recovery_change_plan.md, sprint 3): who decides what (C8), the treating
+"""The claims physician's desk end to end (docs/services/recovery.md, "The claims physician's desk"): who decides what (C8), the treating
 doctor's link and PIN (C9, C35, C43, C44), the escalation bar and the medical director's report (C41), the inpatient
 days (C27), the criteria cards (C31, C36), the reviewer's labels (C51), the scorecard (C47), the prevention report
 (C50) and the validation month (C49)."""

@@ -565,7 +565,7 @@ ul.plain, .notes { list-style: none; padding: 0; margin: 0; display: flex; flex-
 .candidates code, td code { font-size: .85rem; }
 .kpis + .filter-row { margin-top: var(--s-5); }
 
-/* the denied lines, sorted into buckets (TriagePanel, TriageDrawer; docs/recovery_two_stage.md) */
+/* the denied lines, sorted into buckets (TriagePanel, TriageDrawer; docs/services/recovery.md) */
 .tri-buckets { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: var(--s-3); margin: var(--s-4) 0 var(--s-5); }
 .tri-bucket { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: var(--s-1); text-align: start; font: inherit; color: var(--ink); cursor: pointer; padding: var(--s-4) var(--s-5); border-radius: 18px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-sm); transition: border-color .15s var(--ease), box-shadow .15s var(--ease); }
 .tri-bucket::before { content: ""; position: absolute; inset-block: var(--s-4); inset-inline-start: 0; width: 3px; border-radius: 0 3px 3px 0; background: var(--line-strong); }

@@ -1,6 +1,6 @@
 /**
  * The files each service reads, with the header a person can download and fill. Each service offers only its own
- * (docs/app.md: every service has its own intake; nothing is uploaded "for the platform").
+ * (docs/ARCHITECTURE.md: every service has its own intake; nothing is uploaded "for the platform").
  */
 export type FileType = "claims" | "approvals" | "coverage" | "requests" | "answers";
 

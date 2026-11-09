@@ -10,7 +10,7 @@ import { Icon } from "../../../shared/components/Icon";
 const OUTCOMES: CommitteeOutcome[] = ["agreed_paid", "agreed_closed", "to_chi"];
 
 /**
- * What is still denied after the appeals (docs/recovery_change_plan.md C24): per payer the lines, what the joint
+ * What is still denied after the appeals (docs/services/recovery.md, C24): per payer the lines, what the joint
  * committee agreed for each, the dossier for the CHI Conciliation and Settlement Center (printed to PDF from the
  * browser), and the finance approval it needs before it goes out.
  */

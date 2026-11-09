@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     env = Path(args.env)
     settings = Settings(_env_file=env if env.exists() else None)  # type: ignore[call-arg]
     if not (settings.google_client_id and settings.google_client_secret):
-        print("Set RCM_GOOGLE_CLIENT_ID and RCM_GOOGLE_CLIENT_SECRET in the .env first (docs/booking.md).", file=sys.stderr)
+        print("Set RCM_GOOGLE_CLIENT_ID and RCM_GOOGLE_CLIENT_SECRET in the .env first (docs/OPERATIONS.md).", file=sys.stderr)
         return 2
 
     holder: dict = {}

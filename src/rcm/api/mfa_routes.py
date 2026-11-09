@@ -1,4 +1,4 @@
-"""Two-step sign-in routes (rcm.admin.mfa; docs/admin.md, phase 2).
+"""Two-step sign-in routes (rcm.admin.mfa; docs/SECURITY.md, "Two-step sign-in").
 
 | Method & path | Who | Notes |
 |---|---|---|

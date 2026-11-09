@@ -1,4 +1,4 @@
-"""The inpatient days path (docs/recovery_change_plan.md C27): when a payer cuts days of a stay (ward or ICU days, the
+"""The inpatient days path (docs/services/recovery.md, C27): when a payer cuts days of a stay (ward or ICU days, the
 length of stay), the answer is day by day. Only the denied days' own notes are asked for (the progress notes, vital
 signs and medication record of those days: the one exception to "one paper per line"), and each denied day is argued
 with a sentence of that day that shows the patient still needed hospital care: an intravenous medicine, oxygen, a fever

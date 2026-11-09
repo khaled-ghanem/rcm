@@ -1,4 +1,4 @@
-"""Put the demo back to its first state (docs/platform.md, step 4): run nightly on the demo server.
+"""Put the demo back to its first state (docs/OPERATIONS.md, "Stacks"): run nightly on the demo server.
 
     python ml/reset_demo.py [--tenant sandbox] [--claims 3000] [--keep-visits]
 

@@ -1,4 +1,4 @@
-"""One PDF to upload in a payer's portal or the HIS screen (docs/recovery_change_plan.md, C11): a cover page with the
+"""One PDF to upload in a payer's portal or the HIS screen (docs/services/recovery.md, C11): a cover page with the
 justification and the quoted sentences, then the pages of the paper itself.
 
 Most rejections teams answer by pasting the justification into the clearinghouse or HIS screen and attaching one file;

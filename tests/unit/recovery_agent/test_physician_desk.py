@@ -1,4 +1,4 @@
-"""The claims physician's desk (docs/recovery_change_plan.md, sprint 3): the patient-data scrubber (C28), the inpatient
+"""The claims physician's desk (docs/services/recovery.md, "The claims physician's desk"): the patient-data scrubber (C28), the inpatient
 days path (C27), the treating doctor's question and addendum (C9, C35, C43), the criteria cards (C31, C32, C36) and the
 clinical reviewer (C33, C38)."""
 

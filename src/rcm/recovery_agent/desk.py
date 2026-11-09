@@ -1,4 +1,4 @@
-"""The claims physician's desk and the measures around it (docs/recovery_change_plan.md C8, C9, C41, C44, C47, C49,
+"""The claims physician's desk and the measures around it (docs/services/recovery.md, C8, C9, C41, C44, C47, C49,
 C50, C51).
 
 * **Questions to the treating doctors** (C9, C35, C43): a link and a PIN per question, the doctor's answer kept with the

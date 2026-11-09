@@ -1,5 +1,5 @@
 /**
- * Administration (docs/admin.md): branches and network ranges, invitations, support sessions, the audit log and a
+ * Administration (docs/ARCHITECTURE.md, "Owner console and organization admin"): branches and network ranges, invitations, support sessions, the audit log and a
  * hospital's history uploads. Each call exists twice where both consoles act: the hospital's admin on its own
  * hospital (/v1/admin/...) and Teriaq's owner on any hospital (/v1/owner/tenants/<id>/...). `Scope` picks one.
  */

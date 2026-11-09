@@ -1,4 +1,4 @@
-"""Each branch's own data (docs/admin.md, phase 3; docs/access_model.md).
+"""Each branch's own data (docs/ARCHITECTURE.md, "Tenants and branches").
 
 A file of requests and a file of claims belong to the branch they were uploaded for (`site_id`; none = the whole
 organization, the state of everything uploaded before branches). What is built on them follows: the Insights of the

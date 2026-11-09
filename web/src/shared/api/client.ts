@@ -2,7 +2,8 @@ import { withBranch } from "./branchState";
 import type { MsgKey } from "../i18n/en";
 import type { MadeInvitation } from "./admin";
 
-// Types mirror docs/openapi.json; endpoints without a declared schema are typed from the server code.
+// Types mirror the server's OpenAPI schema (`/openapi.json`, outside prod); endpoints without a declared
+// schema are typed from the server code.
 
 const BASE: string = import.meta.env.VITE_API_URL ?? "";
 /** A path of the API as the browser reaches it (beacons and links that do not go through json()). */
@@ -183,9 +184,9 @@ export interface Me {
   subscriptions?: SubscriptionState[];
   /** An admin of Teriaq's own tenant signed in through the admin console: the owner console is theirs. */
   platform_owner?: boolean;
-  /** A Teriaq support session in this hospital's console (docs/admin.md): when it ends and why it was opened. */
+  /** A Teriaq support session in this hospital's console (docs/SECURITY.md, "Support sessions"): when it ends and why it was opened. */
   support?: { session_id: number; ends_at: string; reason: string } | null;
-  /** Two-step sign-in (docs/admin.md): on for this person, and whether it is required of them; none for a demo. */
+  /** Two-step sign-in (docs/SECURITY.md, "Two-step sign-in"): on for this person, and whether it is required of them; none for a demo. */
   mfa?: { enabled: boolean; required: boolean } | null;
   /** The person's role in each service they see (the app hides what the role does not allow). */
   service_roles?: ServiceRoles;
@@ -231,7 +232,7 @@ export interface Account {
   sites?: number[] | null;
   /** Two-step sign-in is on for this account. */
   mfa?: boolean;
-  /** The person's role in each service (docs/access_model.md); null = an account from before service roles. */
+  /** The person's role in each service (docs/ARCHITECTURE.md, "Access model"); null = an account from before service roles. */
   service_roles?: ServiceRoles | null;
 }
 

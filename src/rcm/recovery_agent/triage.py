@@ -1,4 +1,4 @@
-"""The two-stage intake (docs/recovery_two_stage.md): every denied line sorted the way a denial specialist sorts it, then
+"""The two-stage intake (docs/services/recovery.md): every denied line sorted the way a denial specialist sorts it, then
 the one paper a line needs read when a person uploads it.
 
 Stage 1 runs the agent's own investigation (the playbooks over the claim, its approvals, coverage, contract and

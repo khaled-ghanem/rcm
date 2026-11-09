@@ -48,7 +48,7 @@ PROVENANCE = {h: "synthetic" for h in HEADS} | {"necessity": "synthetic + transf
 
 def trained_on_real_claims() -> bool:
     """Whether the heads learned from an organization's own answered claims. Until then (the synthetic world) the
-    check shows no risk number at all (docs/service_review.md: real numbers only), only the rules' problems."""
+    check shows no risk number at all (docs/DECISIONS.md: real numbers only), only the rules' problems."""
     return not any(p.startswith("synthetic") for p in PROVENANCE.values())
 MIN_POSITIVES = 20
 PARAMS: dict[str, Any] = {"n_estimators": 200, "learning_rate": 0.05, "num_leaves": 15, "min_child_samples": 20, "verbose": -1,

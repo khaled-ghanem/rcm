@@ -1,4 +1,4 @@
-"""The closed-month backtest from the command line (docs/recovery_change_plan.md C46), like the Denial X-ray:
+"""The closed-month backtest from the command line (docs/services/recovery.md, C46), like the Denial X-ray:
 
     python ml/backtest.py --claims month.xlsx --settlement remittance.xlsx [--approvals pa.xlsx] [--date-order DMY]
                           [--lang ar] --out backtest.xlsx

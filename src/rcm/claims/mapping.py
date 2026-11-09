@@ -1,4 +1,4 @@
-"""Any rejection sheet in, Teriaq's columns out: the column mapper (docs/recovery_change_plan.md, C2 / C29 / C40).
+"""Any rejection sheet in, Teriaq's columns out: the column mapper (docs/services/recovery.md, C2 / C29 / C40).
 
 A hospital's rejections team works the sheet its HIS or clearinghouse exports (Waseel, Oasis, TrakCare, Medica ...),
 each with its own headers, in English or Arabic, with day/month dates. Instead of asking for our template, the mapper:

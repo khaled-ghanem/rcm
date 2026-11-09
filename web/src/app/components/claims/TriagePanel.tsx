@@ -25,7 +25,7 @@ import { PackageDrawer } from "./PackageDrawer";
 import { TriageDrawer } from "./TriageDrawer";
 
 const PAGE_SIZE = 25;
-/** What each queue shows, in the order a person works it (docs/recovery_change_plan.md C22). */
+/** What each queue shows, in the order a person works it (docs/services/recovery.md, C22). */
 const VIEWS_OF: Record<Queue, View[]> = {
   specialist: ["ready", "document", "writeoff", "patient", "review", "done"],
   // the claims physician's three lanes (C41): approve in ten seconds, the doctors' questions, the escalation bar
@@ -54,7 +54,7 @@ const packageRow = (l: TriageLine): DrawerRow => ({
 });
 
 /**
- * Denial Recovery's workspace (docs/recovery_two_stage.md, docs/recovery_change_plan.md), in two steps. 1: the denied
+ * Denial Recovery's workspace (docs/services/recovery.md, docs/services/recovery.md), in two steps. 1: the denied
  * claims file. 2: two queues, the rejections & coding specialist's and the claims physician's; in each the lines by what
  * they need, most money likely back today first (or by any column), with the write-off basket, patient accounts and the
  * small lines worked in batch.

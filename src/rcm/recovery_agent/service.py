@@ -75,7 +75,7 @@ class NotFound(LookupError):
 
 
 class WrongDesk(RecoveryError):
-    """The package belongs to the other desk (docs/recovery_change_plan.md C8): a clinical appeal is the claims
+    """The package belongs to the other desk (docs/services/recovery.md, C8): a clinical appeal is the claims
     physician's to decide, the rest the approver's."""
 
 
@@ -178,7 +178,7 @@ class RecoveryService:
             db.commit()
             return self._row(row)
 
-    # ---- many lines at once (the queues' batches, docs/recovery_change_plan.md C5 / C15 / C16) ---------------------
+    # ---- many lines at once (the queues' batches, docs/services/recovery.md, C5 / C15 / C16) ---------------------
     def decide_lines(self, tenant: str, lines: list[dict], state: str | None, user: str) -> dict:
         """Record what people decided about lines the triage put in the write-off basket (`written_off`) or in
         patient accounts (`patient_collection`), or undo it (`state` None). `lines` are triage rows the caller already
@@ -330,7 +330,7 @@ class RecoveryService:
                four_eyes: bool = False, desks: frozenset[str] | None = None, expected_version: int | None = None,
                correction_reviews: list[dict] | None = None, require_version: bool = False) -> dict:
         """`four_eyes`: the organization requires that whoever prepared a package does not approve it
-        (docs/access_model.md). `desks`: the desks this person decides (C8); approving or rejecting a package of the
+        (docs/ARCHITECTURE.md, "Access model"). `desks`: the desks this person decides (C8); approving or rejecting a package of the
         other desk is refused."""
         with self.sessions() as db:
             row = db.get(RecoveryPackage, package_id)

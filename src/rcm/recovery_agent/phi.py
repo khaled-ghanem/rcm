@@ -1,4 +1,4 @@
-"""What leaves the server for a model is the clinical content, never the patient (docs/recovery_change_plan.md C28).
+"""What leaves the server for a model is the clinical content, never the patient (docs/services/recovery.md, C28).
 
 Before a clinical note is sent to a language model (the clinical reviewer, C33) this scrubber takes out what names a
 person: national ID and iqama numbers, phone numbers and e-mail addresses, the hospital's own patient and visit numbers,

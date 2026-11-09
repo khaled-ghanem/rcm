@@ -1,5 +1,5 @@
-"""administration (docs/admin.md): branches, invitations, support sessions, training runs; people and keys per
-branch; audit details
+"""administration (docs/ARCHITECTURE.md): branches, invitations, support sessions, training runs; people and
+keys per branch; audit details
 
 Revision ID: 0019
 Revises: 0018

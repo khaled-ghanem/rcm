@@ -1,4 +1,4 @@
-"""signing in with the hospital's own accounts (docs/admin.md, phase 3): the connection and the sign-ins under way
+"""signing in with the hospital's own accounts (docs/ARCHITECTURE.md, "Tenants and branches"): the connection and the sign-ins under way
 
 Revision ID: 0021
 Revises: 0020

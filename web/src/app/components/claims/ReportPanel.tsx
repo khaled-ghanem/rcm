@@ -12,7 +12,7 @@ import { SettlementPanel } from "./SettlementPanel";
 const CATEGORIES: Category[] = ["fast_cash", "clinical", "contract"];
 
 /**
- * What Denial Recovery did and where denials start (docs/recovery_change_plan.md C47, C50, C12, C45): only what Teriaq
+ * What Denial Recovery did and where denials start (docs/services/recovery.md, C47, C50, C12, C45): only what Teriaq
  * prepared and the hospital sent counts; only a payer's later answer makes money recovered. The prevention report by
  * team and department (by treating doctor for the claims physicians and the administrator).
  */

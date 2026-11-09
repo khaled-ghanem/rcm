@@ -13,7 +13,7 @@ import { Disclosure, ErrorBanner, Ltr, Spinner } from "../../../shared/component
 import { Icon } from "../../../shared/components/Icon";
 
 /*
- * The claims physician's desk inside the line drawer (docs/recovery_change_plan.md C34, C35, C41, C43, C51): the paper
+ * The claims physician's desk inside the line drawer (docs/services/recovery.md, C34, C35, C41, C43, C51): the paper
  * with what was quoted marked, beside the criteria card's checklist; the one approve; asking the treating doctor; the
  * doctor's answer and its late entry (taken only once copied into the medical record); the reviewer's trial verdict in
  * a supervised pilot; a payer's own condition.

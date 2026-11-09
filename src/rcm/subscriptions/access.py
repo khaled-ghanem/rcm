@@ -1,4 +1,4 @@
-"""Who may use which service: the tenant's subscriptions, then the person's own services (docs/platform.md).
+"""Who may use which service: the tenant's subscriptions, then each person's services (docs/ARCHITECTURE.md).
 
 Every API route belongs to a service (or to none: sign-in, `/v1/me`, the admin pages). `enforce` runs inside
 `current_user`, so every authenticated call is checked in one place, for people and for API keys alike:
@@ -6,7 +6,7 @@ Every API route belongs to a service (or to none: sign-in, `/v1/me`, the admin p
 * the tenant must have the service: active or trial; read-only (GET) during the grace days after the end date;
   nothing when scheduled, expired or suspended. A route shared by several services needs any one of them.
 * a person whose account lists services may use only those (the hospital admin's choice), and with their role in each
-  service high enough for the call (rcm.subscriptions.roles; docs/access_model.md).
+  service high enough for the call (rcm.subscriptions.roles; docs/ARCHITECTURE.md, "Access model").
 
 A tenant with no subscription rows is a legacy or development tenant: its services come from
 `tenants.config_json["products"]` (all of them when unset) and never expire. Lookups are cached for a minute, so a

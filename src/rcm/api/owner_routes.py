@@ -1,4 +1,4 @@
-"""Teriaq's owner console: the hospitals, the services each one subscribes to and until when (docs/platform.md).
+"""Teriaq's owner console: the hospitals, the services each one subscribes to and until when (docs/ARCHITECTURE.md, "Owner console and organization admin").
 
 | Method & path | Notes |
 |---|---|
@@ -84,7 +84,7 @@ class ServiceTerms(BaseModel):
     grace_days: int = Field(default=14, ge=0, le=90)
     suspended: bool = False
     note: str = Field(default="", max_length=300)
-    # docs/access_model.md: how many branches it covers (None = all), and the contract: price per month, how paid
+    # docs/ARCHITECTURE.md, "Access model": how many branches it covers (None = all), and the contract: price per month, how paid
     sites_limit: int | None = Field(default=None, ge=1, le=1000)
     monthly_price: float | None = Field(default=None, ge=0, le=10_000_000)
     billing: Literal["monthly", "annual"] | None = None

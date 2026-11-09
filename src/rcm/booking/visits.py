@@ -1,4 +1,4 @@
-"""The public site's page views, counted without cookies or personal data (docs/booking.md, "Visits").
+"""The public site's page views, counted without cookies or personal data (docs/OPERATIONS.md).
 
 The site sends one small beacon per page it shows: the page's path and where the visitor came from (the campaign's
 utm_source, else the referring site's host). Only daily totals per (day, path, source) are kept, in the booking

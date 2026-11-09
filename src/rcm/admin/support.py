@@ -1,4 +1,4 @@
-"""Support sessions: Teriaq's owner acting in a hospital's admin console (docs/admin.md).
+"""Support sessions: Teriaq's owner acting in a hospital's admin console (docs/SECURITY.md).
 
 Only while the hospital allows it (its admin turns support access on, optionally until a date), for a stated reason,
 for 15 to 120 minutes. The session's token is an admin token of the hospital with a `support` claim; it reaches the

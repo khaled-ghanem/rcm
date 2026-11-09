@@ -127,7 +127,7 @@ function Claims() {
   return <ServicePage service="claims" actions={null}><CheckPanel /></ServicePage>;
 }
 
-/** Teriaq's owner console (docs/admin.md): hospitals, each hospital's page, demo keys, the console's own activity. */
+/** Teriaq's owner console (docs/ARCHITECTURE.md, "Owner console and organization admin"): hospitals, each hospital's page, demo keys, the console's own activity. */
 export function OwnerRoutes() {
   return (
     <OwnerLayout>

@@ -381,13 +381,13 @@ export const recordAnswer = (token: string, claimRef: string, decidedOn: string,
     `/v1/recovery/claims/${ref(claimRef)}/responses`, ...auth(token, post({ decided_on: decidedOn, received_on: receivedOn || null, items })),
   );
 
-// ---- the two-stage intake (docs/recovery_two_stage.md) ------------------------------------------------------------------
+// ---- the two-stage intake (docs/services/recovery.md) ------------------------------------------------------------------
 export const BUCKETS = ["ready", "document", "close", "review"] as const;
 export type Bucket = (typeof BUCKETS)[number];
 export type Pathway =
   | "re_adjudication" | "cancel_reissue" | "information_submission" | "dispute" | "settlement" | "ask_reason" | "fix_resend"
   | "none" | "patient_collection";
-/** the two queues (docs/recovery_change_plan.md C22): the rejections & coding specialist, and the claims physician */
+/** the two queues (docs/services/recovery.md, C22): the rejections & coding specialist, and the claims physician */
 export const QUEUES = ["specialist", "physician"] as const;
 export type Queue = (typeof QUEUES)[number];
 /** where a line sits in its queue: open lines by what they need, the write-off basket, patient accounts, decided */

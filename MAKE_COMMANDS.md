@@ -30,7 +30,7 @@ with synthetic data at `/app/`), or on both servers at once (`cloud-*`).
 | `make local-docker-stop` | Stops the Docker stack |
 | `make local-demo-data` | Replaces the local `sandbox` tenant with the demo's synthetic world (and its two sample files when the API runs) |
 | `make local-llm-key` | Sets the external model in the local .env: asks for gemini or anthropic and the key (the key is not shown) |
-| `make local-booking-google` | Connects your Google Calendar to the site's booking once: opens Google's consent page and saves the token in .env (not shown). docs/booking.md |
+| `make local-booking-google` | Connects your Google Calendar to the site's booking once: opens Google's consent page and saves the token in .env (not shown). docs/OPERATIONS.md, "Booking service (the landing site)" |
 
 ## The dev server (`server-*`) and the demo server (`demo-*`)
 
@@ -74,7 +74,7 @@ Every command exists for both: write `server-` for the dev server or `demo-` for
   with `make cloud-stop` (or one of them with `server-stop` / `demo-stop`).
 * Keep the demo server on: it is the public face. The landing page, its booking (its own small `booking` container)
   and the demo all live there, so stopping the dev server never takes them down. Set the booking up once with
-  docs/booking.md.
+  docs/OPERATIONS.md, "Booking service (the landing site)".
 * Public links: the landing page + demo at https://teriaqhealth.com, the subscribers' platform at
   https://app.teriaqhealth.com/app. Both are set in the Makefile (`SITE_LINK`, `APP_LINK`).
 * SSH is allowed only from your current internet address (security group `teriaq-dev-ssh`). If `server-*` says SSH

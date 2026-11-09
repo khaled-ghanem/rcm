@@ -29,7 +29,7 @@ export function Phase({ state }: { state: SubscriptionPhase }) {
 
 /**
  * The smart price of this service in the customer's selection (the price book with its branch, bundle and annual
- * discounts; docs/access_model.md), to start the contract price from.
+ * discounts; docs/ARCHITECTURE.md, "Access model"), to start the contract price from.
  */
 function PriceHint({ service, branches, billing, others, onUse }: {
   service: ServiceId; branches: number; billing: "monthly" | "annual"; others: Partial<Record<ServiceId, number>>;

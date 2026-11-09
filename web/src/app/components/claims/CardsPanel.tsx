@@ -8,7 +8,7 @@ import { ErrorBanner, Ltr, Spinner } from "../../../shared/components/Common";
 import { Icon } from "../../../shared/components/Icon";
 
 /**
- * The criteria cards (docs/recovery_change_plan.md C31, C36): for each service family, what shows a service of it was
+ * The criteria cards (docs/services/recovery.md, C31, C36): for each service family, what shows a service of it was
  * needed, criterion by criterion. The shared library's cards are drafts until Teriaq's clinician approves them with
  * their sources; an organization's own card is approved and activated by its claims physician. Only an active card is
  * the standard a paper is read against; until then the generic triangle is. A payer's own conditions ride on a card.

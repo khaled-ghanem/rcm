@@ -12,7 +12,7 @@ import { useFmt } from "../../shared/i18n/format";
 type Entry = { choice: Choice | ""; words: string; value: string };
 
 /**
- * The treating doctor's question (docs/recovery_change_plan.md C9, C35, C43): opened from a link with the PIN, no
+ * The treating doctor's question (docs/services/recovery.md, C9, C35, C43): opened from a link with the PIN, no
  * sign-in, on a phone. The minimum of the visit, the doctor's own short note, and one question with balanced choices
  * (present, absent, not assessed at the visit, other): never findings to agree to. The answer is written into a late
  * entry the claims physician reviews and copies into the medical record before anything reaches the payer.

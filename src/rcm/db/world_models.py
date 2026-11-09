@@ -265,7 +265,7 @@ class RecoveryLineState(Base):
 
 class ApprovalLink(Base):
     """A person's confirmation that an approval found near the service date (issued up to two days after it, e.g. after
-    midnight for an emergency visit) belongs to this denied line (docs/recovery_change_plan.md C7). The agent never links
+    midnight for an emergency visit) belongs to this denied line (docs/services/recovery.md, C7). The agent never links
     such an approval by itself."""
 
     __tablename__ = "approval_links"
@@ -297,7 +297,7 @@ class UploadProfile(Base):
 
 
 class Clinician(Base):
-    """A treating doctor the claims physician sends questions to (docs/recovery_change_plan.md C44), added the first time
+    """A treating doctor the claims physician sends questions to (docs/services/recovery.md, C44), added the first time
     a link is sent for them. The contact is encrypted; nothing about a patient is kept here."""
 
     __tablename__ = "clinicians"

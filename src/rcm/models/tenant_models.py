@@ -1,4 +1,4 @@
-"""A hospital's own models (docs/platform.md): a candidate trained on the hospital's history, compared with the general
+"""A hospital's own models (docs/services/prior_auth.md, "Per-hospital models"): a candidate trained on the hospital's history, compared with the general
 model on the hospital's own latest months, and served only if it is better.
 
 Aliases per model (full, no_clinical, reason): `candidate@<tenant>` (the last one trained), `production@<tenant>`

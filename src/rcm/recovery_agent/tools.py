@@ -195,7 +195,7 @@ class Toolbox:
         return out
 
     def recovery_setting(self, key: str, default: float) -> float:
-        """The organization's own recovery setting (docs/recovery_change_plan.md: e.g. the MN floor), else the default."""
+        """The organization's own recovery setting (docs/services/recovery.md: e.g. the MN floor), else the default."""
         with self.sessions() as db:
             tenant = db.get(Tenant, self.tenant)
             value = (((tenant.config_json or {}).get("recovery") or {}) if tenant is not None else {}).get(key)

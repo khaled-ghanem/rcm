@@ -1,4 +1,4 @@
-"""The closed-month backtest (docs/recovery_change_plan.md, C46): a month the team already worked, run through the triage
+"""The closed-month backtest (docs/services/recovery.md, C46): a month the team already worked, run through the triage
 blind, beside what the team actually got back.
 
 Inputs: the month's denial sheet (claims with the payer's first answer, any layout the column mapper reads), its final

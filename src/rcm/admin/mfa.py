@@ -1,4 +1,4 @@
-"""Two-step sign-in with an authenticator app (docs/admin.md, phase 2).
+"""Two-step sign-in with an authenticator app (docs/SECURITY.md, "Two-step sign-in").
 
 A time-based one-time password (TOTP, RFC 6238: HMAC-SHA1, 6 digits, 30-second steps) from an app such as Microsoft or
 Google Authenticator, on top of the password. The choices follow NIST SP 800-63B and common practice:

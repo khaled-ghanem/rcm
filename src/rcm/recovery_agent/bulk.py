@@ -1,4 +1,4 @@
-"""A folder of papers dropped at once (docs/recovery_change_plan.md C10): each paper is matched to the denied line that
+"""A folder of papers dropped at once (docs/services/recovery.md, C10): each paper is matched to the denied line that
 waits for it, and the sure matches are read through the normal stage 2 (rcm.recovery_agent.triage.evaluate).
 
 A records clerk pulls fifty papers from the hospital system and drops them together, as files or one zip. Each paper is

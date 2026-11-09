@@ -35,7 +35,7 @@ class Tenant(Base):
     name: Mapped[str] = mapped_column(String(200))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
     config_json: Mapped[dict] = mapped_column(JSON, default=dict)
-    # the kind of organization (docs/access_model.md): hospital | medical_complex | clinic | lab | radiology | group | other
+    # the kind of organization (docs/ARCHITECTURE.md, "Access model"): hospital | medical_complex | clinic | lab | radiology | group | other
     kind: Mapped[str] = mapped_column(String(24), default="hospital", server_default="hospital")
 
 
@@ -283,7 +283,7 @@ class UserAccount(Base):
     services: Mapped[list | None] = mapped_column(JSON, nullable=True)
     # the hospital's branches (Site ids) this person works at; None = all of them (their network ranges apply)
     sites: Mapped[list | None] = mapped_column(JSON, nullable=True)
-    # the person's role in each service (docs/access_model.md), e.g. {"recovery": "preparer"}; a service missing from
+    # the person's role in each service (docs/ARCHITECTURE.md, "Access model"), e.g. {"recovery": "preparer"}; a service missing from
     # the map is not theirs. None: the account predates service roles (its `role` and `services` decide)
     service_roles: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     # the payers this person works in Denial Recovery (a payer desk); None = all of them, a filter, not a permission
@@ -300,7 +300,7 @@ class UserAccount(Base):
 
 
 class Subscription(Base):
-    """One service a tenant pays for, between two dates (Teriaq's owner console sets it; docs/platform.md).
+    """One service a tenant pays for, between two dates (set in the owner console; docs/ARCHITECTURE.md).
 
     A tenant with no rows here is a legacy / development tenant: its services come from `tenants.config_json`. Once it
     has rows, only these count: scheduled before `starts_on`, active (or trial) to `ends_on`, read-only for
@@ -320,7 +320,7 @@ class Subscription(Base):
     note: Mapped[str] = mapped_column(String(300), default="")  # the contract or invoice reference
     updated_by: Mapped[str] = mapped_column(String(100), default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
-    # how many branches it covers (None = all of them) and which, as the customer's admin chose (docs/access_model.md)
+    # how many branches it covers (None = all of them) and which, as the customer's admin chose (docs/ARCHITECTURE.md, "Access model")
     sites_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
     site_ids: Mapped[list | None] = mapped_column(JSON, nullable=True)
     # the contract: the agreed price per month for this service (all its branches), and how it is paid
@@ -386,7 +386,7 @@ class ApiKey(Base):
 
 class Site(Base):
     """A hospital's branch (FHIR Location): where people work and, when the hospital turns network checks on, the
-    address ranges its people and keys may come from (docs/admin.md)."""
+    address ranges its people and keys may come from (docs/SECURITY.md, "Network ranges")."""
 
     __tablename__ = "sites"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -402,7 +402,7 @@ class Site(Base):
 
 class Invitation(Base):
     """A one-time link that lets a person join a hospital with the role, services and branches chosen for them; they
-    set their own password. Only an HMAC of the link's token is kept (docs/admin.md)."""
+    set their own password. Only an HMAC of the link's token is kept (docs/SECURITY.md, "Invitations")."""
 
     __tablename__ = "invitations"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -452,7 +452,7 @@ class AuthGrant(Base):
 
 class SupportSession(Base):
     """Teriaq's owner acting in a hospital's admin console: only while the hospital allows it, for a stated reason, for
-    a limited time; every change it makes is in the hospital's audit log (docs/admin.md)."""
+    a limited time; every change it makes is in the hospital's audit log (docs/SECURITY.md)."""
 
     __tablename__ = "support_sessions"
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)

@@ -3,7 +3,7 @@
 A synthetic tenant's payer answers are drawn at random per payer and category (ml/make_demo_export.py), so how many of
 them the model "caught" says nothing about it: every demo showed about one rejection in ten caught, against 46%
 measured. The hold-out of the general model (months it never saw, with a real hospital's answers) is what such a
-number means, so a synthetic tenant gets that instead (docs/service_review.md: real numbers only, with their source).
+number means, so a synthetic tenant gets that instead (docs/DECISIONS.md: real numbers only, with their source).
 """
 
 from __future__ import annotations

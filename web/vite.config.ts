@@ -31,7 +31,7 @@ function shareTags(siteUrl: string): Plugin {
   };
 }
 
-// Two builds from one project (docs/platform.md): `vite build --mode app` -> dist/app (the platform, also the demo),
+// Two builds from one project (docs/ARCHITECTURE.md, "Web app"): `vite build --mode app` -> dist/app (the platform, also the demo),
 // `vite build --mode site` -> dist/site (the marketing site, static). `.env.app` / `.env.site` set VITE_TARGET.
 // APP_BASE serves the platform under a path (one address for both, e.g. the dev server: the site at /, the platform
 // at /app/); on its own domain it stays "/".

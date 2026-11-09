@@ -1,4 +1,4 @@
-"""The settlement dossier (docs/recovery_change_plan.md C24): what is still denied after the appeals, taken first to the
+"""The settlement dossier (docs/services/recovery.md, C24): what is still denied after the appeals, taken first to the
 joint reconciliation committee with the payer and then, for what remains, to the CHI Conciliation and Settlement Center.
 
 - **The joint committee.** Each line can carry what the committee agreed: paid (the payer pays it), closed (the

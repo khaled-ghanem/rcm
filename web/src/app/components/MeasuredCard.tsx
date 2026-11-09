@@ -3,11 +3,11 @@ import { Icon } from "../../shared/components/Icon";
 import { useT } from "../../shared/i18n";
 import { useFmt } from "../../shared/i18n/format";
 
-const HOLDOUT_MONTHS = 3; // the model's hold-out is the last three healthy months of its history (docs/claims.md)
+const HOLDOUT_MONTHS = 3; // the model's hold-out is the last three healthy months of its history (docs/services/prior_auth.md)
 
 /**
  * The model's real hold-out, shown in a synthetic tenant where comparing the model with drawn-at-random payer answers
- * would say nothing (docs/service_review.md: real numbers only, with their source).
+ * would say nothing (docs/DECISIONS.md: real numbers only, with their source).
  */
 export function MeasuredCard({ m, testId = "measured" }: { m: Measured; testId?: string }) {
   const t = useT();

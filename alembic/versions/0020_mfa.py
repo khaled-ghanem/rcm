@@ -1,4 +1,4 @@
-"""two-step sign-in (docs/admin.md, phase 2): the authenticator secret, set-up, replay guard and recovery codes
+"""two-step sign-in (docs/SECURITY.md, "Two-step sign-in"): the authenticator secret, set-up, replay guard and recovery codes
 
 Revision ID: 0020
 Revises: 0019

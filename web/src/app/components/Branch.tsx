@@ -21,7 +21,7 @@ export const useBranch = () => useContext(BranchContext);
 const storageKey = (tenant: string) => `rcm.branch.${tenant}`;
 
 /**
- * Which branch the services show (docs/admin.md, phase 3). A person limited to one branch has it, without a choice;
+ * Which branch the services show (docs/ARCHITECTURE.md, "Tenants and branches"). A person limited to one branch has it, without a choice;
  * otherwise the choice is remembered per hospital in this browser, and the page below starts again when it changes.
  */
 export function BranchProvider({ children }: { children: ReactNode }) {
