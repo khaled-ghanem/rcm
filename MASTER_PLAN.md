@@ -106,7 +106,7 @@ Status: `todo` / `prompt sent` / `in review` / `accepted` / `blocked`.
 ### Phase 1: token diet and cleanup
 | Step | Work | Executor | Status |
 |---|---|---|---|
-| 1.1 | One instruction file for all three executors: AGENTS.md (at most 200 lines of verified current truth; Codex and Copilot read it), CLAUDE.md a few lines that import it; history stays in Git | Opus | prompt sent |
+| 1.1 | One instruction file for all three executors: AGENTS.md (at most 200 lines of verified current truth; Codex and Copilot read it), CLAUDE.md a few lines that import it; history stays in Git | Opus, review fixes by Claude | accepted: AGENTS.md 199 lines, CLAUDE.md 12, 100 references checked |
 | 1.2 | Docs: about 10 living files (README, ARCHITECTURE, SERVICES per service, OPERATIONS, SECURITY, DECISIONS, DOMAIN glossary, DATA_REQUESTS, reports/); delete the rest after their live facts move | Opus | todo |
 | 1.3 | marketing/ to the parent folder; root leftovers to `~/Desktop/teriaq_archive/`; remove from the Git tree; empty packages; a pre-push hook that refuses direct pushes to `main` | Sol | todo |
 | 1.4 | Purge marketing/ and other large blobs from Git history (git filter-repo), force push all branches and tags; owner confirms first | Sol, owner confirms | todo |

@@ -9,16 +9,14 @@ today. History lives in Git (the old notes: `git show baseline-2026-11-09:CLAUDE
 Teriaq (ترياق) is revenue-cycle software for Saudi hospitals: one Python backend, one React web app, five
 services.
 
-1. Denial Recovery: sorts denied claim lines, asks for one paper per denial, drafts appeals; a person
-   approves.
+1. Denial Recovery: sorts denied lines, asks for one paper per denial, drafts appeals; a person approves.
 2. Denial Insights and the Denial X-ray: where and why money is lost, from the payers' answer files.
-3. Prior-auth denial prediction (the Auditor): per service line, will the payer approve, cut or reject, and
-   why.
+3. Prior-auth prediction (the Auditor): per service line, will the payer approve, cut or reject, and why.
 4. Claim Check: the hospital's claims checked before sending (scrubber and risk model).
-5. Documentation and coding: a dictation becomes a clinical form, then ICD-10-AM and SBS suggestions a doctor
-   ticks.
+5. Documentation and coding: a dictation becomes a clinical form, then ICD-10-AM and SBS codes a doctor ticks.
 
-Control is the operator's own application (organizations, subscriptions, keys); it holds no clinical data. The
+Control is the operator's own application (deployments, heartbeats, usage, finance ledger); it holds no
+clinical data. Issuing subscriptions and keys from Control is planned (`MASTER_PLAN.md` step 2.3). The
 demo is the `suite` profile on synthetic data only. Today: the subscribers' platform and the demo run the
 `suite` profile on two EC2 servers; Control runs on its own at control.teriaqhealth.com. The target (one
 deployment per service, one server) is in `MASTER_PLAN.md`.
@@ -126,6 +124,8 @@ parity; `synth.py`, `helpers.py`, `conftest.py`).
 - A person approves every package; every sent statement is an assertion backed by evidence ids; edited letters
   are re-verified; keep the four-eyes policy and preserve partially paid claims.
 - Never cancel a claim that has a paid item: partial approvals are answered by a Communication per item.
+- A recovery agent change ships only with zero invented statements and no less money recovered than the
+  version it replaces (`ml/evaluate_agent.py`).
 - A payer's acceptance is not cash collected; keep the money states apart.
 - Every model output passes a verifier and has a template or empty fallback. Every agent note and task has an
   Arabic twin. ICD-10-AM and SBS codes are suggestions a doctor ticks; nothing unapproved is used.
@@ -147,7 +147,10 @@ parity; `synth.py`, `helpers.py`, `conftest.py`).
   processing.
 - Logs use route templates and exception type names, never messages with data, doctor links or claim
   references.
-- Keep the demo on `suite` with synthetic data; it is never staging for real patient data.
+- Each service deployment has its own database, file store, secrets and domain. Keep the demo on `suite`
+  with synthetic data; it is never staging for real patient data.
+- Before a release, review authorization, isolation, sensitive data and migration impact; test approvals,
+  outcomes and financial reconciliation when those flows change.
 - Do not claim backups, restores, staging, monitoring, Saudi hosting or compliance without operational
   evidence.
 - Routine changes go through audited administration flows; emergency access needs a recorded reason, minimal
@@ -183,8 +186,6 @@ parity; `synth.py`, `helpers.py`, `conftest.py`).
 - React effects use block bodies: `window.scrollTo` returns a Promise in new Chrome and React calls it as a
   cleanup.
 - Regex written through a shell heredoc needs raw strings; a plain `\b` becomes a backspace character.
-- Whisper device `auto` falls back to the CPU when CUDA 12 libraries are missing
-  (`src/rcm/dictation/engine.py`).
 
 ## Read more
 
