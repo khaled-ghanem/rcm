@@ -50,7 +50,7 @@ def test_a_hospital_gets_only_the_services_it_subscribes_to(client, settings, ow
     assert [(s["service"], s["state"]) for s in made["services"]] == [("claims", "active"), ("documentation", "scheduled")]
     assert [{k: a[k] for k in ("username", "display_name", "has_email", "mfa")} for a in made["admins"]] == [
         {"username": "doha.admin", "display_name": "Dr. Admin", "has_email": True, "mfa": False}]
-    staff = bearer(settings, "doha.admin", "doha-clinic", role="operator")
+    staff = bearer(settings, "doha.admin", "doha-clinic", role="admin")
     me = client.get("/v1/me", headers=staff).json()
     assert me["products"] == ["claims"]
     assert {s["service"]: s["state"] for s in me["subscriptions"]} == {"claims": "active", "documentation": "scheduled"}
@@ -63,7 +63,7 @@ def test_a_hospital_gets_only_the_services_it_subscribes_to(client, settings, ow
 
 def test_after_the_end_date_the_service_is_read_only_then_closed(client, settings, owner):
     new_hospital(client, owner, [{"service": "claims", "starts_on": days(-400), "ends_on": days(-3), "grace_days": 14}])
-    staff = bearer(settings, "doha.admin", "doha-clinic", role="operator")
+    staff = bearer(settings, "doha.admin", "doha-clinic", role="admin")
     assert client.get("/v1/claims", headers=staff).status_code == 200  # grace: still visible
     res = client.post("/v1/claims/check", json={"claim_ref": "x", "items": []}, headers=staff)
     assert res.json()["error"]["code"] == "subscription_read_only"

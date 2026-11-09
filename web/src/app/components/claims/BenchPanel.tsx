@@ -8,7 +8,9 @@ import { Disclosure, ErrorBanner, Ltr, Spinner } from "../../../shared/component
 
 /** The two-stage intake's test cases in a demonstration organization: what a denial specialist would do with each
  * line and each sample paper, and, once run, what the agent did (rcm/recovery_agent/evaluation/bench.py). */
-export function BenchPanel({ onCases, onShow }: { onCases: (cases: BenchCase[]) => void; onShow: (claimRef: string) => void }) {
+export function BenchPanel({ onCases, onShow, plain = false }: { onCases: (cases: BenchCase[]) => void; onShow: (claimRef: string) => void;
+  /** a page of its own (Recovery settings) rather than a closed section */
+  plain?: boolean }) {
   const { token } = useAuth();
   const { lang } = useLang();
   const t = useT();
@@ -45,8 +47,8 @@ export function BenchPanel({ onCases, onShow }: { onCases: (cases: BenchCase[]) 
   };
   const s = bench.summary;
 
-  return (
-    <Disclosure title={t("bench.title")} icon="check" testId="tri-bench">
+  const body = (
+    <>
       <p className="muted small">{t("bench.lede")}</p>
       <ErrorBanner message={error == null ? null : errorMessage(error, t)} />
       {!bench.written ? <p className="muted">{t("bench.notWritten")}</p> : (
@@ -93,6 +95,12 @@ export function BenchPanel({ onCases, onShow }: { onCases: (cases: BenchCase[]) 
           </div>
         </>
       )}
-    </Disclosure>
+    </>
   );
+  return plain ? (
+    <section className="settings-section" aria-labelledby="bench-h" data-testid="tri-bench">
+      <h3 id="bench-h" className="sr-only">{t("bench.title")}</h3>
+      {body}
+    </section>
+  ) : <Disclosure title={t("bench.title")} icon="check" testId="tri-bench">{body}</Disclosure>;
 }

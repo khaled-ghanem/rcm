@@ -14,8 +14,11 @@ denials and a specialist's labels).
 from __future__ import annotations
 
 import argparse
+import csv
 import io
+import struct
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from pathlib import Path
@@ -40,19 +43,20 @@ from rcm.localize.glossary import document_name
 from rcm.recovery_agent import extract
 from rcm.recovery_agent.triage import TriageService
 from rcm.world.kb import SANDBOX_NAME, SandboxConflict, origins
+from rcm.world.official import RESPONSE_DAYS
 
 PREFIX = "SAMPLE-"
 ENOUGH, NOT_ENOUGH, UNREADABLE = "enough", "not_enough", "unreadable"
-PDF, DOCX, TXT, SCAN = "pdf", "docx", "txt", "scan"
+PDF, DOCX, TXT, SCAN, PHOTO = "pdf", "docx", "txt", "scan", "photo"
 CONTENT_TYPES = {PDF: "application/pdf", SCAN: "application/pdf", TXT: "text/plain; charset=utf-8",
-                 DOCX: "application/vnd.openxmlformats-officedocument.wordprocessingml.document"}
-SUFFIX = {PDF: ".pdf", SCAN: ".pdf", TXT: ".txt", DOCX: ".docx"}
+                 DOCX: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", PHOTO: "image/png"}
+SUFFIX = {PDF: ".pdf", SCAN: ".pdf", TXT: ".txt", DOCX: ".docx", PHOTO: ".png"}
 
 
 @dataclass(frozen=True)
 class Paper:
     key: str
-    kind: str  # pdf | docx | txt | scan
+    kind: str  # pdf | docx | txt | scan | photo
     title_en: str
     title_ar: str
     text: str
@@ -71,7 +75,8 @@ class Line:
     category: str
     price: float
     quantity: float = 1
-    outcome: str = "denied"  # denied | approved
+    outcome: str = "denied"  # denied | partial | approved
+    paid: float = 0.0  # the quantity the payer paid on a partial approval
     reasons: tuple[str, ...] = ()
     remark: str = ""
 
@@ -108,25 +113,25 @@ CASES: tuple[Case, ...] = (
          "مستبعدة ولم تُقيَّم: أكمل التشخيص الناقص وأعد الإرسال، دون اعتراض.",
          "BUPA", "outpatient", "FAMILY MEDICINE", (Line("SMP-CON1", "CONSULTATION GENERAL PRACTITIONER", "CONSULTATION",
                                                          150, reasons=("273",)),),
-         "ready", "fix_resend"),
+         "review", "fix_resend"),
     Case("coding-specialty", "Diagnosis does not fit the specialty (AD-1-2)", "التشخيص لا يناسب التخصص (AD-1-2)",
          "A coding fix: the coder puts first the diagnosis that explains the visit, then cancel (WI) and resend.",
          "تصحيح ترميز: يضع المرمّز التشخيص المفسّر للزيارة أولًا، ثم إلغاء (WI) وإعادة إرسال.",
          "TAWUNIYA", "outpatient", "ORTHOPEDICS", (Line("SMP-CON2", "CONSULTATION ORTHOPEDIC", "CONSULTATION", 300,
                                                        reasons=("AD-1-2",)),),
-         "ready", "cancel_reissue", diagnoses=("J02.9",)),
+         "review", "cancel_reissue", diagnoses=("J02.9",)),
     Case("diagnosis-type", "Type of diagnosis missing (SE-1-7)", "نوع التشخيص ناقص (SE-1-7)",
          "Mark principal and secondary diagnoses, then cancel (WI) and resend.",
          "حدّد التشخيص الرئيسي والثانوي، ثم إلغاء (WI) وإعادة إرسال.",
          "MEDGULF", "outpatient", "INTERNAL MEDICINE", (Line("SMP-LAB1", "COMPLETE BLOOD COUNT", "LABORATORY", 80,
                                                              reasons=("SE-1-7",)),),
-         "ready", "cancel_reissue"),
+         "review", "cancel_reissue"),
     Case("diagnosis-not-covered", "Diagnosis not covered (CV-1-3)", "التشخيص غير مغطى (CV-1-3)",
          "Check whether a covered diagnosis recorded for the visit explains the service; if not, the denial stands.",
          "تحقق من وجود تشخيص مغطى مسجل للزيارة يفسّر الخدمة؛ وإلا فالرفض قائم.",
          "BUPA", "outpatient", "DERMATOLOGY", (Line("SMP-PRC1", "CRYOTHERAPY SKIN LESION", "PROCEDURES", 450,
                                                     reasons=("CV-1-3",)),),
-         "ready", "cancel_reissue", diagnoses=("L82",)),
+         "review", "cancel_reissue", diagnoses=("L82",)),
     Case("approval-not-linked", "Approval exists but is not on the claim (BE-1-4)",
          "الموافقة موجودة لكنها غير مذكورة في المطالبة (BE-1-4)",
          "The approval on file covers the service: cancel (WI) and resend with its number in preAuthRef.",
@@ -169,7 +174,9 @@ CASES: tuple[Case, ...] = (
                    "Back pain for 1 week. No red flags: no numbness, no weakness, no weight loss, no fever. MRI LUMBAR SPINE "
                    "requested to rule out pathology. O/E: mild paraspinal tenderness.", NOT_ENOUGH),
              Paper("mn-scan-clinic-scan", SCAN, "A scanned page (image only)", "صفحة ممسوحة ضوئيًا (صورة فقط)", "",
-                   UNREADABLE))),
+                   UNREADABLE),
+             Paper("mn-scan-clinic-photo", PHOTO, "A blurred phone photo of the note", "صورة مهزوزة للملاحظة بالهاتف",
+                   "", UNREADABLE))),
     Case("mn-lab", "Lab test not justified (MN-1-1)", "تحليل غير مبرر (MN-1-1)",
          "The note must link the test to a reason (an out-of-range result to follow, a treatment to adjust).",
          "يجب أن تربط الملاحظة التحليل بسبب (نتيجة خارج المدى تُتابع، أو علاج يُعدَّل).",
@@ -180,6 +187,32 @@ CASES: tuple[Case, ...] = (
                    "is repeated to adjust treatment.", ENOUGH),
              Paper("mn-lab-vague", TXT, "\"Requested by the patient\"", "«بطلب من المريض»",
                    "Routine check requested by the patient. HBA1C requested.", NOT_ENOUGH))),
+    Case("mn-dental", "Root canal not justified (MN-1-1)", "علاج عصب غير مبرر (MN-1-1)",
+         "A dental line is answered by the tooth and what was found on it (C26), from the dental chart; a chart that "
+         "names the tooth but finds nothing wrong with it is not an answer.",
+         "يُرد على بند الأسنان برقم السن وما وُجد فيه (C26)، من سجل الأسنان؛ والسجل الذي يذكر السن ولا يجد فيه علة ليس ردًا.",
+         "BUPA", "outpatient", "DENTAL", (Line("SMP-DEN1", "ROOT CANAL TREATMENT - MOLAR", "DENTAL", 950,
+                                              reasons=("MN-1-1",)),),
+         "document", "re_adjudication", "dental_chart", diagnoses=("K04.0",), papers=(
+             Paper("mn-dental-enough", TXT, "Dental chart with the tooth and the finding", "سجل أسنان بالسن والموجود",
+                   "Tooth 36 MOD: deep caries reaching the pulp, lingering pain to cold, tender to percussion. Periapical "
+                   "X-ray: widened PDL space at the mesial root. Plan: root canal treatment.", ENOUGH),
+             Paper("mn-dental-nothing", TXT, "A chart that finds nothing wrong", "سجل لا يجد علة",
+                   "Tooth 36 examined: no caries, not tender to percussion, no swelling. Patient asks for root canal "
+                   "treatment.", NOT_ENOUGH))),
+    Case("mn-reserve-antibiotic", "Reserve antibiotic not justified (MN-1-1)", "مضاد حيوي مقيَّد غير مبرر (MN-1-1)",
+         "A reserve antibiotic is paid on proof of a bacterial infection (C25): the culture, or raised infection "
+         "markers; a fever alone and an empirical start are not proof.",
+         "يُدفع المضاد الحيوي المقيَّد عند ثبوت العدوى البكتيرية (C25): المزرعة أو ارتفاع مؤشرات الالتهاب؛ والحمى وحدها "
+         "والبدء التجريبي ليسا دليلًا.",
+         "TAWUNIYA", "emergency", "INTERNAL MEDICINE", (Line("SMP-MED9", "MEROPENEM 1 GM VIAL", "PHARMACY", 420,
+                                                           quantity=3, reasons=("MN-1-1",)),),
+         "document", "re_adjudication", "lab_result", diagnoses=("N10",), papers=(
+             Paper("mn-reserve-culture", PDF, "Culture with its sensitivities", "مزرعة مع حساسيتها",
+                   "Urine culture grew Escherichia coli (ESBL producer), resistant to ceftriaxone and ciprofloxacin, "
+                   "sensitive to meropenem.", ENOUGH),
+             Paper("mn-reserve-fever", TXT, "Fever and an empirical start", "حمى وبدء تجريبي",
+                   "Temperature 38.6 C, dysuria. Started meropenem empirically.", NOT_ENOUGH))),
     Case("mn-medicine", "Medicine not justified (MN-1-1)", "دواء غير مبرر (MN-1-1)",
          "A second-line medicine needs the first line that failed; a reason written for another service on the same claim "
          "does not count.",
@@ -305,11 +338,11 @@ CASES: tuple[Case, ...] = (
                                                        reasons=("BE-1-3",)),),
          "document", "dispute", "contract"),
     # ---- close: the denial is right ------------------------------------------------------------------------------------
-    Case("true-duplicate", "A true duplicate (AD-2-4)", "تكرار حقيقي (AD-2-4)",
-         "The same service on the same day was already paid: close it and tell billing.",
-         "الخدمة نفسها في اليوم نفسه دُفعت من قبل: أغلقه وأبلغ الفوترة.",
+    Case("true-duplicate", "Matching service needs source review (AD-2-4)", "خدمة مماثلة تحتاج تحققًا من التكرار (AD-2-4)",
+         "The same service/date is a duplicate candidate, not proof: compare the source encounter and order before deciding.",
+         "تشابه الخدمة والتاريخ لا يثبت التكرار: قارن الزيارة وطلب الخدمة الأصلي قبل اتخاذ القرار.",
          "BUPA", "outpatient", "RADIOLOGY", (Line("SMP-RAD7", "X-RAY CHEST PA VIEW", "RADIOLOGY", 160, reasons=("AD-2-4",)),),
-         "close", "none", twin=True),
+         "review", "none", twin=True),
     Case("member-not-covered", "Coverage had ended (CV-2-1)", "التغطية كانت منتهية (CV-2-1)",
          "The policy ended before the visit: close it and tell registration.",
          "انتهت الوثيقة قبل الزيارة: أغلقه وأبلغ التسجيل.",
@@ -323,25 +356,119 @@ CASES: tuple[Case, ...] = (
                                                       reasons=("AD-2-6",)),),
          "close", "none", approval=(-60, -30, 1)),
     Case("over-approval", "More than the approval allowed (BE-1-5)", "أكثر مما سمحت به الموافقة (BE-1-5)",
-         "Three were billed and one approved: the excess is not payable.",
-         "فُوتر ثلاث ووُوفق على واحدة: الزيادة غير مستحقة.",
+         "Three sessions billed, one approved and paid (a partial approval, as payers answer it): the two over the "
+         "approval are not payable.",
+         "فُوترت ثلاث جلسات، وُوفق على واحدة ودُفعت (قبول جزئي كما ترد شركات التأمين): الجلستان الزائدتان غير مستحقتين.",
          "BUPA", "outpatient", "PHYSIOTHERAPY", (Line("SMP-PT2", "PHYSIOTHERAPY SESSION", "PHYSIOTHERAPY", 250, quantity=3,
-                                                     reasons=("BE-1-5",)),),
+                                                     outcome="partial", paid=1, reasons=("BE-1-5",)),),
          "close", "none", approval=(-5, 25, 1)),
     # ---- a person decides ----------------------------------------------------------------------------------------------
     Case("too-frequent", "Too frequent (CV-3-2)", "تكرار أكثر من المسموح (CV-3-2)",
-         "No playbook yet: a person checks the payer's frequency limit.",
-         "لا توجد خطة عمل بعد: يراجع موظف حد التكرار لدى شركة التأمين.",
+         "Only a change since the last test answers it (a dose change, a new indication, an acute event): the visit note "
+         "is read for it.",
+         "لا يرد عليه إلا تغيير منذ التحليل السابق (تعديل جرعة، استطباب جديد، حالة حادة): تُقرأ ملاحظة الزيارة بحثًا عنه.",
          "TAWUNIYA", "outpatient", "INTERNAL MEDICINE", (Line("SMP-LAB6", "VITAMIN D (25-HYDROXY)", "LABORATORY", 140,
                                                              reasons=("CV-3-2",)),),
-         "review", "none"),
-    Case("refill-too-soon", "Refill too soon (CV-4-8)", "صرف مبكر للدواء (CV-4-8)",
-         "No playbook yet: a person checks the dispensing dates.",
-         "لا توجد خطة عمل بعد: يراجع موظف تواريخ الصرف.",
+         "document", "re_adjudication", "opd_note", papers=(
+             Paper("too-frequent-dose-change", TXT, "Note with the dose change", "ملاحظة بتعديل الجرعة",
+                   "Vitamin D was 12 ng/mL three months ago. The dose was increased to 50,000 IU weekly. VITAMIN D "
+                   "(25-HYDROXY) is repeated to adjust the dose.", ENOUGH),
+             Paper("too-frequent-routine", TXT, "A routine check", "فحص روتيني",
+                   "Routine follow-up visit. Patient well. VITAMIN D (25-HYDROXY) requested.", NOT_ENOUGH))),
+    Case("refill-too-soon", "Refill too soon, a small amount (CV-4-8)", "صرف مبكر بمبلغ صغير (CV-4-8)",
+         "Under the floor for a doctor's time and no change on record: the write-off basket.",
+         "أقل من الحد الذي يستحق وقت الطبيب ولا تغيير مسجل: سلة الشطب.",
          "MEDGULF", "outpatient", "PHARMACY", (Line("SMP-MED2", "AMLODIPINE 5MG TAB X 30", "PHARMACY", 45,
                                                     reasons=("CV-4-8",)),),
-         "review", "none"),
+         "close", "none"),
+    # ---- a claim the payer paid part of: never cancelled (NPHIES reverses a cancelled claim's payments) ----------------
+    Case("approval-not-linked-partial", "Approval not on a claim the payer paid part of (BE-1-4)",
+         "موافقة غير مذكورة في مطالبة دُفع جزء منها (BE-1-4)",
+         "The consultation was paid, so the claim is not cancelled: approval goes in a re-adjudication Communication "
+         "for the MRI only.",
+         "دُفعت الاستشارة فلا تُلغى المطالبة: تُرسل الموافقة في رسالة Communication لإعادة التقييم لبند الرنين فقط.",
+         "TAWUNIYA", "outpatient", "ORTHOPEDICS", (
+             Line("SMP-RAD9", "MRI HIP WITHOUT CONTRAST", "RADIOLOGY", 1800, reasons=("BE-1-4",)),
+             Line("SMP-CON8", "CONSULTATION ORTHOPEDIC", "CONSULTATION", 300, outcome="approved")),
+         "ready", "re_adjudication", approval=(-5, 25, 1)),
+    Case("coding-partial", "Diagnosis does not fit the specialty, on a partly paid claim (AD-1-2)",
+         "التشخيص لا يناسب التخصص في مطالبة دُفع جزء منها (AD-1-2)",
+         "The coder's fix goes in a Communication for the denied item; cancelling would reverse the paid lab test.",
+         "يُرسل تصحيح المرمّز في رسالة Communication للبند المرفوض؛ الإلغاء يعكس التحليل المدفوع.",
+         "BUPA", "outpatient", "ORTHOPEDICS", (
+             Line("SMP-CON9", "CONSULTATION ORTHOPEDIC", "CONSULTATION", 300, reasons=("AD-1-2",)),
+             Line("SMP-LAB7", "COMPLETE BLOOD COUNT", "LABORATORY", 80, outcome="approved")),
+         "review", "re_adjudication", diagnoses=("J02.9",)),
+    # ---- the payer will never pay, and the emergency guard ---------------------------------------------------------------
+    Case("limit-exhausted", "Annual limit exhausted (CV-1-8)", "استُنفد الحد السنوي (CV-1-8)",
+         "No appeal changes a used-up limit: the patient's share goes to patient accounts, and registration is told.",
+         "لا يغيّر الاعتراض حدًا مستنفدًا: تُحوَّل حصة المريض إلى حسابات المرضى ويُبلَّغ التسجيل.",
+         "TAWUNIYA", "outpatient", "DENTAL", (Line("SMP-DEN1", "DENTAL FILLING COMPOSITE", "DENTAL", 350,
+                                                 reasons=("CV-1-8",)),),
+         "close", "patient_collection"),
+    Case("approval-after-midnight", "Approval issued the day after the visit (BE-1-4)",
+         "موافقة صدرت في اليوم التالي للزيارة (BE-1-4)",
+         "The emergency visit was approved after midnight: a person confirms it is this visit's approval, then the claim "
+         "is corrected with it.",
+         "وُوفق على زيارة الطوارئ بعد منتصف الليل: يؤكد أحد الموظفين أنها موافقة هذه الزيارة، ثم تُصحح المطالبة بها.",
+         "BUPA", "emergency", "EMERGENCY", (Line("SMP-RAD10", "CT CHEST WITH CONTRAST", "RADIOLOGY", 1500,
+                                                 reasons=("BE-1-4",)),),
+         "review", "cancel_reissue", approval=(1, 30, 1)),
+    Case("emergency-not-covered", "Coverage ended, but an emergency visit (CV-2-1)", "التغطية منتهية لكن الزيارة طوارئ (CV-2-1)",
+         "An emergency visit is never written off by a rule: a person looks at it first.",
+         "زيارة الطوارئ لا تُشطب بقاعدة أبدًا: يراجعها أحد الموظفين أولًا.",
+         "MEDGULF", "emergency", "EMERGENCY", (Line("SMP-ER1", "EMERGENCY CONSULTATION", "CONSULTATION", 400,
+                                                  reasons=("CV-2-1",)),),
+         "review", "none", coverage=(-400, -10)),
+    Case("urgency-not-met", "Said not urgent (CV-1-5)", "اعتُبرت غير طارئة (CV-1-5)",
+         "The emergency triage record shows why it was urgent: the vital signs and the complaint at arrival.",
+         "سجل الفرز في الطوارئ يبيّن سبب الاستعجال: العلامات الحيوية والشكوى عند الوصول.",
+         "BUPA", "emergency", "EMERGENCY", (Line("SMP-ER2", "EMERGENCY CONSULTATION", "CONSULTATION", 400,
+                                                 reasons=("CV-1-5",)),),
+         "document", "re_adjudication", "er_note", papers=(
+             Paper("urgency-not-met-triage", PDF, "Emergency triage record", "سجل الفرز في الطوارئ",
+                   "Triage level 2. Presented with chest pain and shortness of breath for 1 hour. BP 85/50 mmHg, "
+                   "pulse 128/min, SpO2 89%.", ENOUGH),)),
+    Case("out-of-network", "Provider out of the member's network (CV-1-1)", "مقدم الخدمة خارج الشبكة (CV-1-1)",
+         "No appeal changes the network: written off, and registration checks it at the next visit.",
+         "لا يغيّر الاعتراض الشبكة: يُشطب، ويتحقق التسجيل منها في الزيارة القادمة.",
+         "MEDGULF", "outpatient", "FAMILY MEDICINE", (Line("SMP-CON10", "CONSULTATION GENERAL PRACTITIONER", "CONSULTATION",
+                                                           250, reasons=("CV-1-1",)),),
+         "close", "none"),
+    Case("mn-cheap-lab", "A cheap test not justified (MN-1-1)", "تحليل رخيص غير مبرر (MN-1-1)",
+         "Under SAR 100 with nothing on record: not worth a doctor's time, so it goes to the write-off basket.",
+         "أقل من 100 ريال ولا شيء في الملف: لا يستحق وقت الطبيب، فيذهب إلى سلة الشطب.",
+         "BUPA", "outpatient", "FAMILY MEDICINE", (Line("SMP-LAB8", "C-REACTIVE PROTEIN", "LABORATORY", 60,
+                                                        reasons=("MN-1-1",)),),
+         "close", "none"),
+    # ---- the inpatient days path (C27): only the denied days' notes, argued day by day --------------------------------
+    Case("ward-days", "Two ward days of a stay cut (MN-1-1)", "قُطع يومان من التنويم (MN-1-1)",
+         "The payer paid 3 of 5 days: only days 4 and 5 are argued, each with a sentence of that day that shows the "
+         "patient still needed hospital care. The discharge summary alone does not answer it.",
+         "دفعت شركة التأمين 3 من 5 أيام: يُرد على اليومين 4 و5 فقط، لكل يوم جملة من ذلك اليوم تبيّن حاجة المريض إلى "
+         "البقاء. ولا يكفي ملخص الخروج وحده.",
+         "BUPA", "inpatient", "INTERNAL MEDICINE", (Line("SMP-BED1", "WARD BED DAY (SEMI-PRIVATE)", "ACCOMMODATION", 900,
+                                                         quantity=5, outcome="partial", paid=3, reasons=("MN-1-1",)),),
+         "document", "re_adjudication", "daily_notes", diagnoses=("J18.9",), papers=(
+             Paper("ward-days-notes", TXT, "Progress notes of days 4 and 5", "ملاحظات التقدم لليومين 4 و5",
+                   "Day 4: Febrile overnight, temperature 38.6 C. Continued on IV ceftriaxone 2 g daily.\n"
+                   "Day 4: Chest clear on the left, crackles on the right base.\n"
+                   "Day 5: Still requiring oxygen 2 L/min by nasal cannula, SpO2 91% on room air.\n"
+                   "Day 5: Plan to step down to oral antibiotics once afebrile for 24 hours.", ENOUGH),
+             Paper("ward-days-thin", TXT, "Progress notes, no acute care", "ملاحظات بلا رعاية حادة",
+                   "Day 4: Patient comfortable, ambulating in the ward, tolerating diet.\n"
+                   "Day 5: Discharge planning, awaiting family to arrange transport.", NOT_ENOUGH))),
 )
+# the treating doctors of the cases' departments (synthetic names), for the doctor's card and the directory (C43, C44)
+DOCTORS = {"FAMILY MEDICINE": "Dr. Sara Al-Harbi", "ORTHOPEDICS": "Dr. Fahad Al-Qahtani",
+           "INTERNAL MEDICINE": "Dr. Omar Al-Shehri", "DERMATOLOGY": "Dr. Lama Al-Otaibi",
+           "EMERGENCY": "Dr. Khalid Al-Mutairi", "RADIOLOGY": "Dr. Nora Al-Ghamdi"}
+
+
+def identifiers(n: int, case: Case) -> dict[str, str]:
+    """A case's synthetic record number, treating doctor, sex and age (what a hospital's sheet carries)."""
+    return {"mrn": f"MRN-{40000 + n}", "doctor": DOCTORS.get(case.department, "Dr. Hana Al-Zahrani"),
+            "sex": "F" if n % 2 else "M", "age": str(24 + (n * 7) % 50)}
 
 
 def claim_ref(n: int) -> str:
@@ -376,6 +503,18 @@ def _pdf_text(lines: list[str] | None) -> bytes:
     out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
     out += b"".join(b"%010d 00000 n \n" % o for o in offsets)
     return out + b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+
+
+def _photo(width: int = 320, height: int = 200) -> bytes:
+    """A grey, grainy PNG with no legible line: what a blurred phone photo of a note gives the reader. Written by hand
+    (no imaging library) so the bench needs none; with OCR installed it is refused as unclear, without it as a scan."""
+    rows = b"".join(b"\x00" + bytes((150 + (x * 7 + y * 13) % 60) for x in range(width)) for y in range(height))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    header = struct.pack(">IIBBBBB", width, height, 8, 0, 0, 0, 0)  # 8-bit greyscale
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 
 def _wrap(text: str, width: int = 88) -> list[str]:
@@ -419,6 +558,8 @@ def paper_file(paper: Paper) -> tuple[bytes, str, str]:
         content = _pdf_text(_wrap(paper.text))
     elif paper.kind == SCAN:
         content = _pdf_text(None)
+    elif paper.kind == PHOTO:
+        content = _photo()
     elif paper.kind == DOCX:
         content = _docx(paper.text)
     else:
@@ -436,10 +577,32 @@ def _clear(db: Session, tenant: str) -> None:
         db.execute(delete(model).where(model.tenant_id == tenant, model.member_key.like(f"{PREFIX}%")))
 
 
+def _dates(today: date | None) -> tuple[date, date]:
+    """The service date and the payer's answer: twenty and six days ago, so every deadline is still live."""
+    today = today or date.today()
+    return today - timedelta(days=20), today - timedelta(days=6)
+
+
+def _paid(line: Line) -> tuple[float, float]:
+    """(quantity, amount) the payer paid on the line."""
+    qty = line.quantity if line.outcome == "approved" else line.paid if line.outcome == "partial" else 0.0
+    return qty, round(line.price * qty, 2)
+
+
+def _claims(n: int, case: Case) -> list[tuple[str, tuple[Line, ...], str | None]]:
+    """The case's claim (with its note on file), and for a duplicate the paid claim it repeats."""
+    ref = claim_ref(n)
+    claims = [(ref, case.lines, case.on_file)]
+    if case.twin:
+        first = case.lines[0]
+        claims.append((f"{ref}B", (Line(first.code, first.name, first.category, first.price, first.quantity,
+                                        "approved"),), None))
+    return claims
+
+
 def write_bench(sessions: sessionmaker[Session], tenant: str, today: date | None = None) -> dict[str, int]:
     """The cases as claims of a synthetic tenant (an earlier copy is replaced); dated so their deadlines are live."""
-    today = today or date.today()
-    service, decided = today - timedelta(days=20), today - timedelta(days=6)
+    service, decided = _dates(today)
     syn = ORIGIN_SYNTHETIC
     with sessions() as db:
         if ORIGIN_UPLOADED in origins(db, tenant):
@@ -448,17 +611,12 @@ def write_bench(sessions: sessionmaker[Session], tenant: str, today: date | None
             db.add(Tenant(id=tenant, name=SANDBOX_NAME))
         _clear(db, tenant)
         for n, case in enumerate(CASES, start=1):
-            ref, member = claim_ref(n), f"{PREFIX}M{n:02d}"
-            claims = [(ref, case.lines, case.on_file)]
-            if case.twin:  # the paid claim this one duplicates
-                first = case.lines[0]
-                claims.append((f"{ref}B", (Line(first.code, first.name, first.category, first.price, first.quantity,
-                                                "approved"),), None))
-            for this_ref, lines, note in claims:
+            member = f"{PREFIX}M{n:02d}"
+            for this_ref, lines, note in _claims(n, case):
                 claim = Claim(tenant_id=tenant, claim_ref=this_ref, member_key=member, payer=case.payer,
                               encounter_type=case.encounter, department=case.department, service_date=service,
                               submitted_on=service + timedelta(days=2), diagnoses=list(case.diagnoses), pa_refs=[],
-                              attachments=[], origin=syn, world_id="intake-bench")
+                              attachments=[], origin=syn, world_id="intake-bench", identifiers=identifiers(n, case))
                 db.add(claim)
                 db.flush()
                 for seq, line in enumerate(lines, start=1):
@@ -466,9 +624,9 @@ def write_bench(sessions: sessionmaker[Session], tenant: str, today: date | None
                     db.add(ClaimItem(claim_id=claim.id, seq=seq, service_code=line.code, service_name=line.name,
                                      service_category=line.category, quantity=line.quantity, unit_price=line.price,
                                      amount=amount, invoice_no=f"{this_ref}-{seq}"))
-                    paid = line.outcome == "approved"
+                    qty, paid = _paid(line)
                     db.add(ClaimDecision(claim_id=claim.id, round=1, item_seq=seq, outcome=line.outcome,
-                                         approved_qty=line.quantity if paid else 0, approved_amount=amount if paid else 0.0,
+                                         approved_qty=qty, approved_amount=paid,
                                          reason_codes=list(line.reasons), remark=line.remark or None, info_request=None,
                                          decided_on=decided))
                 if note:
@@ -493,6 +651,132 @@ def write_bench(sessions: sessionmaker[Session], tenant: str, today: date | None
 
 def written(db: Session, tenant: str) -> bool:
     return db.scalar(select(Claim.id).where(Claim.tenant_id == tenant, Claim.claim_ref == claim_ref(1))) is not None
+
+
+# ---- the same cases as files to upload ----------------------------------------------------------------------------------
+# For trying the intake end to end on a real (uploaded) tenant, where a synthetic tenant's shortcut is refused: the
+# three files a hospital uploads (rcm.claims.ingest's columns), the papers named after their claims, and a guide.
+CLAIM_COLUMNS = ("claim_ref", "payer", "member_id", "mrn", "doctor", "sex", "age", "encounter_type", "department",
+                 "service_date", "submitted_on",
+                 "diagnoses", "item_seq", "service_code", "service_name", "service_category", "quantity", "unit_price",
+                 "amount", "outcome", "approved_qty", "approved_amount", "reason_codes", "remark", "decided_on")
+APPROVAL_COLUMNS = ("pa_ref", "member_id", "payer", "service_code", "requested_qty", "approved_qty", "status",
+                    "decided_on", "valid_until")
+COVERAGE_COLUMNS = ("member_id", "payer", "policy_start", "policy_end", "policy_class")
+FILES = {"claims": "1_claims.csv", "approvals": "2_approvals.csv", "coverage": "3_coverage.csv"}
+# the platform's own words (web i18n tri.bucket.* / tri.pathway.*), so the guide reads like the screen
+BUCKET_AR = {"ready": "جاهز فورًا بدون مرفقات", "document": "يحتاج مرفقًا طبيًا واحدًا", "close": "غير قابل للاسترداد",
+             "review": "يقرره موظف"}
+PATHWAY_AR = {"re_adjudication": "رسالة Communication لإعادة التقييم", "cancel_reissue": "إلغاء (WI) ومطالبة جديدة",
+              "information_submission": "رسالة Communication ردًا على طلب شركة التأمين",
+              "dispute": "اعتراض بموجب العقد", "ask_reason": "طلب سبب الرفض من شركة التأمين",
+              "fix_resend": "تصحيح الحقل وإعادة الإرسال", "none": "لا يُعاد التقديم",
+              "patient_collection": "حسابات المرضى: تحصيل حصة المريض"}
+READING_AR = {ENOUGH: "كافية: تبرير ورسالة Communication", NOT_ENOUGH: "غير كافية: سؤال للطبيب",
+              UNREADABLE: "تُرفض: صورة بلا نص"}
+
+
+def note_paper(case: Case) -> Paper | None:
+    """A note on file travels as a paper: the platform has no screen that puts a note on a claim's file."""
+    if not case.on_file:
+        return None
+    return Paper(f"{case.key}-note", TXT, "The visit note", "ملاحظة الزيارة", case.on_file, ENOUGH)
+
+
+def upload_rows(today: date | None = None) -> dict[str, list[dict[str, Any]]]:
+    """The claims, approvals and coverage `write_bench` writes, as rows of the three upload files."""
+    service, decided = _dates(today)
+    rows: dict[str, list[dict[str, Any]]] = {"claims": [], "approvals": [], "coverage": []}
+    for n, case in enumerate(CASES, start=1):
+        member = f"{PREFIX}M{n:02d}"
+        for ref, lines, _note in _claims(n, case):
+            for seq, line in enumerate(lines, start=1):
+                amount = round(line.price * line.quantity, 2)
+                qty, paid = _paid(line)
+                ids = identifiers(n, case)
+                rows["claims"].append({
+                    "claim_ref": ref, "payer": case.payer, "member_id": member, "mrn": ids["mrn"],
+                    "doctor": ids["doctor"], "sex": ids["sex"], "age": ids["age"],
+                    "encounter_type": case.encounter,
+                    "department": case.department, "service_date": service.isoformat(),
+                    "submitted_on": (service + timedelta(days=2)).isoformat(), "diagnoses": ";".join(case.diagnoses),
+                    "item_seq": seq, "service_code": line.code, "service_name": line.name,
+                    "service_category": line.category, "quantity": line.quantity, "unit_price": line.price,
+                    "amount": amount, "outcome": line.outcome, "approved_qty": qty,
+                    "approved_amount": paid, "reason_codes": ";".join(line.reasons),
+                    "remark": line.remark, "decided_on": decided.isoformat()})
+        if case.coverage:
+            start, end = case.coverage
+            rows["coverage"].append({"member_id": member, "payer": case.payer,
+                                     "policy_start": (service + timedelta(days=start)).isoformat(),
+                                     "policy_end": (service + timedelta(days=end)).isoformat(), "policy_class": "B"})
+        if case.approval:
+            made, until, qty = case.approval
+            rows["approvals"].append({"pa_ref": f"PA-S{n:03d}", "member_id": member, "payer": case.payer,
+                                      "service_code": case.lines[0].code, "requested_qty": case.lines[0].quantity,
+                                      "approved_qty": qty, "status": "approved",
+                                      "decided_on": (service + timedelta(days=made)).isoformat(),
+                                      "valid_until": (service + timedelta(days=until)).isoformat()})
+    return rows
+
+
+def _guide(today: date) -> str:
+    """The folder's guide (Arabic, for the owner trying the platform): what to upload, and what each line should show."""
+    papers = sum(len(c.papers) + bool(c.on_file) for c in CASES)
+    decided = _dates(today)[1]
+    out = [f"# ملفات تجربة خدمة الاسترداد ({today.isoformat()})", "",
+           f"بيانات مصطنعة بالكامل (لا مريض ولا منشأة حقيقية): {len(CASES)} بندًا مرفوضًا صُمم كل واحد منها لحالة "
+           f"يعرف أخصائي المرفوضات ردها، و{papers} ورقة تُرفع للبنود التي تحتاج ورقة.", "",
+           "## الرفع", "",
+           "1. في منشأة تجربة (لا ترفعها في حساب مستشفى حقيقي): الاسترداد ← ارفع `1_claims.csv` في خانة المطالبات.",
+           "2. ثم `2_approvals.csv` في خانة الموافقات و`3_coverage.csv` في خانة التغطية (بدونهما تتغير نتيجة البنود "
+           "التي تعتمد على موافقة أو تغطية).",
+           "3. افتح كل بند وقارنه بالجدول تحت. البنود التي تحتاج ورقة: ارفع لها الأوراق من `papers/` (اسم كل ملف "
+           "يبدأ برقم مطالبته). ارفع الأوراق غير الكافية أولًا ثم الكافية: بعد الورقة الكافية يصبح البند جاهزًا.", "",
+           f"التواريخ محسوبة من يوم التوليد: رد شركة التأمين بتاريخ {decided.isoformat()}، فآخر موعد للرد "
+           f"{(decided + timedelta(days=RESPONSE_DAYS)).isoformat()} (المادة 90-13). بعده ولّد الملفات من جديد:", "",
+           "```bash", ".venv/bin/python -m rcm.recovery_agent.evaluation.bench --export data/samples/recovery", "```", "",
+           "إعادة رفع `1_claims.csv` نفسه تحتاج اختيار الاستبدال (المطالبات بالأرقام نفسها).", "",
+           "## المتوقع لكل بند", "",
+           "| المطالبة | الحالة | الفرز المتوقع | المسار | الورقة المطلوبة | لماذا |", "|---|---|---|---|---|---|"]
+    for n, case in enumerate(CASES, start=1):
+        bucket, ask = case.bucket, document_name(case.doc_type, "ar") if case.doc_type else ""
+        if case.on_file:  # its note is not on file here until it is uploaded
+            bucket, ask = "document", "ملاحظة الزيارة (بعد رفعها: جاهز فورًا)"
+        out.append(f"| {claim_ref(n)} | {case.title_ar} | {BUCKET_AR[bucket]} | {PATHWAY_AR[case.pathway]} | {ask} | "
+                   f"{case.lesson_ar} |")
+    out += ["", "## الأوراق والقراءة المتوقعة", "", "| الملف | المطالبة | الورقة | القراءة المتوقعة |", "|---|---|---|---|"]
+    for n, case in enumerate(CASES, start=1):
+        extra = note_paper(case)
+        for paper in case.papers + ((extra,) if extra else ()):
+            reading = READING_AR[paper.expected]
+            if paper.pa_ref:  # an approval notice corrects the claim instead of justifying it
+                reading = f"كافية: تصحيح برقم الموافقة {paper.pa_ref} (إلغاء WI ومطالبة جديدة)"
+            out.append(f"| `papers/{claim_ref(n)}_{paper.filename}` | {claim_ref(n)} | {paper.title_ar} | {reading} |")
+    return "\n".join(out) + "\n"
+
+
+def export_files(folder: Path, today: date | None = None) -> dict[str, int]:
+    """The three upload files, every paper named after its claim, and the guide (README.md)."""
+    today = today or date.today()
+    rows = upload_rows(today)
+    columns = {"claims": CLAIM_COLUMNS, "approvals": APPROVAL_COLUMNS, "coverage": COVERAGE_COLUMNS}
+    (folder / "papers").mkdir(parents=True, exist_ok=True)
+    for table, name in FILES.items():
+        with (folder / name).open("w", encoding="utf-8-sig", newline="") as fh:  # a BOM: Excel then reads UTF-8
+            writer = csv.DictWriter(fh, fieldnames=columns[table])
+            writer.writeheader()
+            writer.writerows(rows[table])
+    count = 0
+    for n, case in enumerate(CASES, start=1):
+        extra = note_paper(case)
+        for paper in case.papers + ((extra,) if extra else ()):
+            content, name, _media = paper_file(paper)
+            (folder / "papers" / f"{claim_ref(n)}_{name}").write_bytes(content)
+            count += 1
+    (folder / "README.md").write_text(_guide(today), encoding="utf-8")
+    return {"claims": len({r["claim_ref"] for r in rows["claims"]}), "lines": len(rows["claims"]),
+            "approvals": len(rows["approvals"]), "coverage": len(rows["coverage"]), "papers": count}
 
 
 # ---- measuring --------------------------------------------------------------------------------------------------------
@@ -572,7 +856,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--tenant", default="sandbox")
     ap.add_argument("--write", action="store_true", help="write (or refresh) the cases first")
     ap.add_argument("--report", type=Path, default=None, help="write the results as Markdown here")
+    ap.add_argument("--export", type=Path, default=None,
+                    help="only write the cases as files to upload (claims, approvals, coverage, papers) in this folder")
     args = ap.parse_args(argv)
+    if args.export:
+        print("exported:", export_files(args.export), "->", args.export)
+        return 0
     engine = make_engine(get_settings().database_url)
     create_schema(engine)
     sessions = make_session_factory(engine)

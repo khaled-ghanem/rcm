@@ -6,7 +6,9 @@ rcm.outcomes.reasons.
 
 from __future__ import annotations
 
-WORDS: dict[str, dict[str, dict[str, str]]] = {
+from typing import Any
+
+WORDS: dict[str, dict[str, Any]] = {  # per language: word tables, plus the currency name
     "en": {
         "reason_group": {
             "documentation": "Missing documentation", "medical_necessity": "Medical necessity",

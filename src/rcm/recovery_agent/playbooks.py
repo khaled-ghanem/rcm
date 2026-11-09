@@ -17,17 +17,21 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from rcm.explain.nphies import error_name, is_error_code
 from rcm.localize.glossary import document_name
 from rcm.recovery_agent import reader
 from rcm.recovery_agent.intake import DeniedItem
+from rcm.recovery_agent.router import DENTAL, iso, service_kind
 from rcm.recovery_agent.tools import CaseView, DocView, Evidence, Toolbox
 from rcm.recovery_agent.types import (
     ACTION_APPEAL,
     ACTION_ASK_REASON,
     ACTION_CLINICIAN,
+    ACTION_CORRECT,
     ACTION_KNOWLEDGE,
     ACTION_NOT_RECOVERABLE,
     ACTION_REVIEW,
+    TASK_EMERGENCY_CARE,
     Assertion,
 )
 from rcm.world.mechanisms import ROUTE_CORRECTED, ROUTE_DISPUTE, ROUTE_INFORMATION, ROUTE_JUSTIFIED
@@ -37,11 +41,25 @@ CONFIDENCE = {  # prior chance a complete appeal of this kind is paid; refined b
     "pa_link": 0.9, "pa_overlooked": 0.85, "emergency": 0.8, "price_contract": 0.85, "price_history": 0.6,
     "eligibility": 0.85, "coverage_contract": 0.75, "coverage_history": 0.55, "filing": 0.85, "duplicate": 0.75,
     "followup": 0.6, "documents": 0.9, "necessity": 0.6, "necessity_unseen": 0.7, "quantity": 0.8, "validity": 0.8,
+    "coding": 0.8, "fix_resend": 0.9,
+    "emergency_planned": 0.6,  # a usually planned service at an emergency visit: the payer may say it could have waited
 }
+# services usually planned, whose place in an emergency visit's care a clinician judges (an impacted wisdom tooth taken
+# out at an emergency visit); the rest of an emergency visit's services are its emergency care
+PLANNED_KINDS = (DENTAL,)
 HISTORY_MIN_PAID = 1  # payments of the same service by the same payer (other claims) ...
 HISTORY_MIN_SHARE = 0.8  # ... that make up at least this share of its decisions on it (so a one-off mistake never counts)
 IMAGING = re.compile(r"\bMRI\b|\bCT\b|\bPET\b|X-?RAY|ULTRASOUND|\bUS\b|SCAN|MAMMO|DOPPLER")
 DOCS_FOR_CODE = {"SE-1-6": ("lab_result", "radiology_report"), "SE-1-8": ("treatment_plan",), "SE-1-2": ("clinical_note",)}
+CODING = {  # the diagnosis sent does not fit this part of the claim: a coder's fix, no clinician and no letter
+    "AD-1-1": ("the provider type", "نوع مقدم الخدمة"), "AD-1-2": ("the clinician's specialty", "تخصص الطبيب"),
+    "AD-1-3": ("the encounter type", "نوع الزيارة"), "AD-1-4": ("the service", "الخدمة"),
+}
+CORRECTION_CODES = (*CODING, "SE-1-7", "CV-1-3")  # wrong information on the claim itself (the NPHIES re-submission guide)
+# codes one named paper answers (rcm.recovery_agent.router): read, it becomes the appeal's evidence (as SE and MN)
+PAPER_CODES = ("BE-1-2", "CV-1-5", "CV-3-2", "CV-4-8")
+QUOTED_CODES = ("CV-1-5", "CV-3-2", "CV-4-8")  # answered by sentences of the paper, like medical necessity
+MN_FLOOR = 100.0  # SAR: under it a medical-necessity line is never sent to a doctor (change plan C18; editable)
 
 
 @dataclass
@@ -68,7 +86,15 @@ class Investigator:
         self.fallback_reader = fallback_reader  # a language-model reader for records the rules cannot read
 
     def investigate(self, denied: DeniedItem, code: str | None = None) -> Finding:
+        return self._no_cancel(self._investigate(denied, code))
+
+    def _investigate(self, denied: DeniedItem, code: str | None) -> Finding:
+        errors = [c for c in (denied.item.last.get("reason_codes") or []) if is_error_code(c)] if denied.item.decisions else []
+        if errors and code is None:  # NPHIES refused the message itself: never adjudicated
+            return self._fix_resend(denied, errors)
         code = code or denied.code
+        if code in CORRECTION_CODES:
+            return self._coding(denied, code)
         if code is None:
             return Finding(ACTION_ASK_REASON, label="no reason given",
                            note="The payer gave no usable reason; ask for it (CHI Executive Regulation art. 98).",
@@ -92,6 +118,19 @@ class Investigator:
             return self._duplicate(denied)
         if code == "CV-1-9":
             return self._followup(denied)
+        if code == "CV-1-8":
+            return self._limit_exhausted(denied)
+        if code == "CV-1-1":
+            return Finding(ACTION_NOT_RECOVERABLE, label="out of network",
+                           note="The provider is outside the member's network for this payer: registration checks the network "
+                                "at the next visit; no appeal changes it.",
+                           note_ar="مقدم الخدمة خارج شبكة المستفيد لدى شركة التأمين هذه: يتحقق التسجيل من الشبكة في الزيارة "
+                                   "القادمة، ولا يغيّر الاعتراض ذلك.")
+        if code in PAPER_CODES:
+            uploaded = self._uploaded(denied, code)
+            if uploaded is not None:
+                return uploaded
+            return self._paper_needed(denied, code)
         if family in ("SE", "MN"):
             uploaded = self._uploaded(denied, code)
             if uploaded is not None:
@@ -104,16 +143,93 @@ class Investigator:
             return self._documents(denied, code)
         if family == "MN":
             return self._necessity(denied)
-        return Finding(ACTION_REVIEW, label=f"no playbook for {code}", note=f"No playbook covers {code} yet; a person decides.",
-                       note_ar=f"لا توجد خطة عمل للرمز {code} بعد: يقرر أحد الموظفين.")
+        return Finding(ACTION_REVIEW, label=f"no playbook for {code}",
+                       note=f"Reason {code} needs a specialist's review of the payer's reason and source record before choosing a correction, supported appeal or closure.",
+                       note_ar=f"السبب {code} يحتاج تقييم مختص: راجع سبب التأمين والسجل الأصلي قبل اختيار التصحيح أو الاعتراض المدعوم أو الإغلاق.")
+
+    def _limit_exhausted(self, denied: DeniedItem) -> Finding:
+        """The member's annual limit or sub-limit was used up: the payer will not pay whatever is written, so the amount
+        is the patient's to settle and registration checks the remaining limit next time (no appeal)."""
+        return Finding(ACTION_NOT_RECOVERABLE, corrections={"kind": "patient_collection"}, label="limit exhausted",
+                       note="The member's annual limit or sub-limit was exhausted: the payer will not pay this. Patient "
+                            "accounts collect the patient's share, and registration checks the remaining limit at the "
+                            "next visit.",
+                       note_ar="استُنفد الحد السنوي أو الفرعي للمستفيد: لن تدفع شركة التأمين هذا البند. تحصّل حسابات "
+                               "المرضى حصة المريض، ويتحقق التسجيل من الحد المتبقي في الزيارة القادمة.",
+                       tasks=[{"kind": "patient_collection", "owner": "patient_accounts", "item_seq": denied.item.seq,
+                               "text": "Collect the patient's share for this item; the payer's limit is exhausted.",
+                               "text_ar": "حصّل حصة المريض عن هذا البند؛ استُنفد حد شركة التأمين."}])
+
+    # ---- the claim's own information -------------------------------------------------------------------------------
+    def _fix_resend(self, denied: DeniedItem, errors: list[str]) -> Finding:
+        names = "; ".join(f"{c} {error_name(c)}" for c in errors)
+        return Finding(ACTION_CORRECT, corrections={"kind": "fix_resend", "errors": errors}, label="refused by NPHIES",
+                       confidence=CONFIDENCE["fix_resend"],
+                       note=f"NPHIES refused the message before the payer read it: {names}. Correct that field and send the "
+                            "claim again; it was never adjudicated, so nothing is cancelled and no letter is needed.",
+                       note_ar=f"رفضت منصة نفيس الرسالة قبل أن تصل إلى شركة التأمين: {iso(names)}. صحّح هذا الحقل وأعد "
+                               "إرسال المطالبة؛ لم تُقيَّم أصلًا، فلا يُلغى شيء ولا حاجة لخطاب.",
+                       tasks=[{"kind": "correction", "owner": "billing", "item_seq": denied.item.seq,
+                               "text": f"Correct the field NPHIES refused ({names}) and send the claim again.",
+                               "text_ar": f"صحّح الحقل الذي رفضته نفيس ({iso(names)}) وأعد إرسال المطالبة."}])
+
+    def _coding(self, denied: DeniedItem, code: str) -> Finding:
+        item = denied.item
+        service = f"{item.service_code} {item.service_name}".strip()
+        if code == "SE-1-7":
+            en = "The type of each diagnosis (principal or secondary) is missing or wrong on the claim; the coder marks each " \
+                 "diagnosis's type as recorded for the visit."
+            ar = "نوع كل تشخيص (رئيسي أو ثانوي) ناقص أو خاطئ في المطالبة؛ يحدد المرمّز نوع كل تشخيص كما سُجّل للزيارة."
+        elif code == "CV-1-3":
+            en = f"The payer does not cover the diagnosis sent; the coder checks whether a covered diagnosis recorded for the " \
+                 f"visit explains {service}. If none does, the denial stands."
+            ar = f"لا تغطي شركة التأمين التشخيص المرسل؛ يتحقق المرمّز من وجود تشخيص مغطى مسجل للزيارة يفسّر {iso(service)}. " \
+                 "وإن لم يوجد فالرفض قائم."
+        else:
+            what_en, what_ar = CODING[code]
+            en = f"The diagnosis sent does not fit {what_en}; the coder checks the diagnoses recorded for this visit and " \
+                 f"puts first the one that explains {service}."
+            ar = f"التشخيص المرسل لا يتوافق مع {what_ar}؛ يراجع المرمّز التشخيصات المسجلة لهذه الزيارة ويضع أولًا التشخيص " \
+                 f"الذي يفسّر {iso(service)}."
+        return Finding(ACTION_CORRECT, ROUTE_CORRECTED, corrections={"kind": "coding", "code": code},
+                       confidence=CONFIDENCE["coding"], label="coding correction", note=en, note_ar=ar,
+                       tasks=[{"kind": "correction", "owner": "coder", "item_seq": item.seq, "text": en, "text_ar": ar}])
+
+    def _no_cancel(self, f: Finding) -> Finding:
+        """How a correction goes. Never a cancel of a claim the payer paid part of: NPHIES reverses a cancelled claim's
+        adjudication, paid items included (IG cancel use case); a partial approval is answered by a Communication
+        "re-adjudication" naming the item (the NPHIES re-submission guide's own example)."""
+        if f.route != ROUTE_CORRECTED:
+            return f
+        paid = self.case.paid_items
+        if not paid:
+            if f.action == ACTION_CORRECT:
+                f.note += " Then the claim is cancelled (reason WI, wrong information) and sent again as a new claim."
+                f.note_ar += " ثم تُلغى المطالبة (السبب WI، معلومة خاطئة) وتُرسل من جديد كمطالبة جديدة."
+            return f
+        items = ", ".join(str(s) for s in paid)
+        refs = ", ".join(f.corrections.get("pa_refs", []))
+        what_en = f"approval {refs}" if refs else "the correction"
+        what_ar = f"الموافقة {refs}" if refs else "التصحيح"
+        f.route = ROUTE_JUSTIFIED
+        f.corrections = {**f.corrections, "no_cancel": paid}
+        if f.action == ACTION_APPEAL and refs:
+            f.note = f"Approval {refs} covers the service."
+            f.note_ar = f"الموافقة {refs} تغطي الخدمة."
+        f.note += (f" The payer approved item(s) {items} of this claim, so it is not cancelled (a cancel reverses adjudication): "
+                   f"{what_en} goes in a re-adjudication Communication for this item.")
+        f.note_ar += (f" قبلت شركة التأمين البند(ين) {items} من هذه المطالبة، فلا تُلغى (الإلغاء يعكس قرار التقييم): يُرسل "
+                      f"{what_ar} في رسالة Communication لإعادة التقييم لهذا البند.")
+        return f
 
     # ---- prior authorization ---------------------------------------------------------------------------------------
     def _approvals(self, denied: DeniedItem) -> list[Evidence]:
         c = self.case
-        return self.tools.find_approvals(c.member_key, c.payer, denied.item.service_code, c.service_date)
+        return self.tools.find_approvals(c.member_key, c.payer, denied.item.service_code, c.service_date,
+                                         (c.claim_ref, denied.item.seq))
 
     def _authorization(self, denied: DeniedItem) -> Finding:
-        emergency = self._emergency()
+        emergency = self._emergency(denied)
         if emergency is not None:
             return emergency
         approvals = self._approvals(denied)
@@ -135,6 +251,9 @@ class Investigator:
                            confidence=CONFIDENCE["pa_link"], label="approval exists, not linked",
                            note=f"Approval {pa.data['pa_ref']} covers the service; resubmit with it referenced.",
                            note_ar=f"الموافقة {pa.data['pa_ref']} تغطي الخدمة: أعد رفع المطالبة مع ذكر رقمها.")
+        near = next((a for a in approvals if a.data.get("near_date")), None)
+        if near is not None and not any(a.data["valid_on_date"] for a in approvals):
+            return self._confirm_approval(denied, near)
         if any(a.data["valid_on_date"] for a in approvals):
             pa = next(a for a in approvals if a.data["valid_on_date"])
             return Finding(ACTION_NOT_RECOVERABLE, evidence=[pa], label="approval used by another claim",
@@ -159,6 +278,20 @@ class Investigator:
                                "text_ar": f"ابحث في بوابة {self.case.payer} عن موافقة للخدمة {denied.item.service_code} لهذا "
                                           f"المستفيد في حدود {self.case.service_date}، وسجّلها إن وُجدت."}])
 
+    def _confirm_approval(self, denied: DeniedItem, pa: Evidence) -> Finding:
+        """An approval issued shortly after the service (after midnight, the next morning): likely this visit's, but only
+        a person may say so (change plan C7). Confirmed, it is treated as valid on the date and the line goes on."""
+        d = pa.data
+        days = (d["decided_on"] - self.case.service_date).days
+        return Finding(ACTION_REVIEW, evidence=[pa], corrections={"confirm_pa": d["pa_ref"]},
+                       label="approval near the service date",
+                       note=f"Approval {d['pa_ref']} for this service was issued on {d['decided_on']}, {days} day(s) after the "
+                            f"service, valid until {d['valid_until']}. If it is this visit's approval (an emergency or an "
+                            "admission approved after the service), confirm it and the line is answered with it.",
+                       note_ar=f"صدرت الموافقة {d['pa_ref']} لهذه الخدمة في {d['decided_on']}، بعد الخدمة بـ {days} يوم، وهي "
+                               f"سارية حتى {d['valid_until']}. إن كانت موافقة هذه الزيارة (طوارئ أو تنويم وُوفق عليه بعد "
+                               "الخدمة) فأكّدها ويُرد على البند بها.")
+
     def _available(self, pa: Evidence, denied: DeniedItem) -> bool:
         """The approval still covers this item once what other claims used under it is taken off."""
         c = self.case
@@ -166,7 +299,11 @@ class Investigator:
         return pa.data["approved_qty"] - used >= min(denied.item.quantity, pa.data["approved_qty"]) - 1e-9 and (
             used == 0 or pa.data["pa_ref"] in c.pa_refs)
 
-    def _emergency(self) -> Finding | None:
+    def _emergency(self, denied: DeniedItem) -> Finding | None:
+        """The record shows an emergency: its care needed no prior approval (CHI Executive Regulation 94 and 103, the
+        contract's emergency clause). The note names the document the emergency was read in (any document on file,
+        not only a triage note) and speaks for this item only; a usually planned service (PLANNED_KINDS) is argued
+        the same way, but the claims physician decides first whether it was part of the emergency care."""
         hits = reader.emergencies(self.case.documents)
         if not hits:
             return None
@@ -175,12 +312,29 @@ class Investigator:
         rules = [r for r in (self.tools.regulation(SOURCE_EXEC, "103"), self.tools.regulation(SOURCE_EXEC, "94")) if r]
         clause = self.tools.clauses(self.case.payer, self.case.service_date, ("emergency",))
         proof = [section.id] + [r.id for r in rules] + [c.id for c in clause[:1]]
-        seqs = [i.seq for i in self.case.items]
-        return Finding(ACTION_APPEAL, ROUTE_JUSTIFIED, [Assertion("emergency_case", None, proof)],
-                       [section, *rules, *clause[:1]], attachments=[hit.doc.doc_ref], confidence=CONFIDENCE["emergency"],
-                       label="emergency: no approval needed",
-                       note=f"The triage record shows an emergency; emergencies need no prior approval (items {seqs}).",
-                       note_ar=f"يثبت سجل الفرز أن الحالة طارئة، وحالات الطوارئ لا تحتاج موافقة مسبقة (البنود {seqs}).")
+        item = denied.item
+        paper, paper_ar = document_name(hit.doc.doc_type), document_name(hit.doc.doc_type, "ar")
+        where, where_ar = f"The {paper} ({hit.doc.doc_ref})", f"يوثق {paper_ar} ({iso(hit.doc.doc_ref)})"
+        finding = Finding(ACTION_APPEAL, ROUTE_JUSTIFIED, [Assertion("emergency_case", None, proof)],
+                          [section, *rules, *clause[:1]], attachments=[hit.doc.doc_ref],
+                          confidence=CONFIDENCE["emergency"], label="emergency: no approval needed",
+                          note=f"{where} records an emergency; emergency care needs no prior approval (item {item.seq}).",
+                          note_ar=f"{where_ar} أن الحالة طارئة، والرعاية الطارئة لا تحتاج موافقة مسبقة (البند {item.seq}).")
+        if service_kind(item) not in PLANNED_KINDS:
+            return finding
+        name = item.service_name or item.service_code
+        finding.confidence = CONFIDENCE["emergency_planned"]
+        finding.label = "emergency visit, planned-type service: the claims physician decides"
+        finding.note = (f"{where} records an emergency, but {name} is usually planned: the claims physician confirms it "
+                        f"was part of the emergency care before it is sent, or closes the line (item {item.seq}).")
+        finding.note_ar = (f"{where_ar} أن الحالة طارئة، لكن {iso(name)} خدمة تُجدول عادةً: يؤكد طبيب التأمين أنها كانت "
+                           f"جزءًا من الرعاية الطارئة قبل الإرسال، أو يغلق البند (البند {item.seq}).")
+        finding.tasks = [{"kind": TASK_EMERGENCY_CARE, "owner": "physician", "item_seq": item.seq,
+                          "text": f"Was {name} part of the emergency care at this visit, or could it have waited for an "
+                                  "approval? Send the appeal only if it was.",
+                          "text_ar": f"هل كانت {iso(name)} جزءًا من الرعاية الطارئة في هذه الزيارة، أم كان يمكن أن تنتظر "
+                                     "الموافقة؟ لا يُرسل الاعتراض إلا إن كانت كذلك."}]
+        return finding
 
     def _authorization_quantity(self, denied: DeniedItem) -> Finding:
         valid = [a for a in self._approvals(denied) if a.data["valid_on_date"]]
@@ -196,9 +350,18 @@ class Investigator:
             allowed = f"{valid[0].data['approved_qty']:g}"
             note = f"Billed {billed}; the approval allowed {allowed}. The excess is not payable."
             note_ar = f"فُوتر {billed} والموافقة تسمح بـ {allowed}: الزيادة غير مستحقة."
-        else:
-            note = f"Billed {billed} with no valid approval: not payable."
-            note_ar = f"فُوتر {billed} دون موافقة سارية: غير مستحق."
+        else:  # BE-1-5 is "inconsistent with the approval": name what does not match
+            c = self.case
+            others = [x for x in self.tools.member_approvals(c.member_key, c.payer, c.service_date)
+                      if x != denied.item.service_code]
+            if others:
+                note = (f"The approval on file for {c.service_date} covers {', '.join(others)}, not "
+                        f"{denied.item.service_code}: the approvals team checks which service was approved.")
+                note_ar = (f"الموافقة المسجلة في {c.service_date} تغطي {'، '.join(others)} وليس "
+                           f"{denied.item.service_code}: يتحقق فريق الموافقات من الخدمة الموافق عليها.")
+            else:
+                note = f"Billed {billed} with no valid approval: not payable."
+                note_ar = f"فُوتر {billed} دون موافقة سارية: غير مستحق."
         return Finding(ACTION_NOT_RECOVERABLE, evidence=valid[:1], label="quantity above the approval", note=note,
                        note_ar=note_ar)
 
@@ -241,9 +404,9 @@ class Investigator:
             return Finding(ACTION_APPEAL, ROUTE_DISPUTE,
                            [Assertion("billed_at_contract_price", item.seq, ids), Assertion("contract_price_above_paid", item.seq, ids)],
                            proof + history, confidence=CONFIDENCE["price_contract"], label="payer applied a lower price",
-                           note=f"Contract price on {c.service_date}: SAR {row.data['price']:.2f}; the payer paid SAR {paid:.2f} "
+                           note=f"Contract price on {c.service_date}: SAR {row.data['price']:.2f}; the payer approved SAR {paid:.2f} "
                                 f"for {item.quantity:g} unit(s).",
-                           note_ar=f"سعر العقد في {c.service_date}: {row.data['price']:.2f} ريال، ودفعت شركة التأمين {paid:.2f} "
+                           note_ar=f"سعر العقد في {c.service_date}: {row.data['price']:.2f} ريال، وقبلت شركة التأمين {paid:.2f} "
                                    f"ريال عن {item.quantity:g} وحدة.")
         history = self.tools.paid_items(c.payer, item.service_code, unit_price=item.unit_price, exclude=c.claim_ref, limit=3)
         if history:  # paid at exactly this unit price: the payer's own price
@@ -334,8 +497,8 @@ class Investigator:
         if len(history) >= HISTORY_MIN_PAID and decided and stats["paid"] / decided >= HISTORY_MIN_SHARE:
             return Finding(ACTION_APPEAL, ROUTE_DISPUTE, [Assertion("service_covered", item.seq, [e.id for e in history])],
                            history, confidence=CONFIDENCE["coverage_history"], label="payer pays this service",
-                           note=f"No contract on file; {c.payer} paid {item.service_code} on {stats['paid']} of {decided} claims.",
-                           note_ar=f"لا يوجد عقد مسجل، ودفعت {c.payer} الخدمة {item.service_code} في {stats['paid']} من أصل "
+                           note=f"No contract on file; {c.payer} approved {item.service_code} on {stats['paid']} of {decided} claims.",
+                           note_ar=f"لا يوجد عقد مسجل، وقبلت {c.payer} الخدمة {item.service_code} في {stats['paid']} من أصل "
                                    f"{decided} مطالبة.")
         return self._missing_knowledge(
             (f"the {c.payer} contract (covered services and exclusions)", f"عقد {c.payer} (الخدمات المغطاة والاستثناءات)"),
@@ -347,18 +510,26 @@ class Investigator:
         history = self.tools.claim_history(c.member_key, c.payer, item.service_code, exclude=c.claim_ref)
         same_day = [h for h in history if h.data["service_date"] == c.service_date and h.data["outcome"] == "approved"]
         if same_day:
-            return Finding(ACTION_NOT_RECOVERABLE, evidence=same_day[:1], label="true duplicate",
-                           note=f"The same service on the same day was paid on {same_day[0].data['claim_ref']}.",
-                           note_ar=f"دُفعت الخدمة نفسها في اليوم نفسه ضمن المطالبة {same_day[0].data['claim_ref']}.")
+            en = (f"A matching service was approved on {same_day[0].data['claim_ref']} on the same date. This does not "
+                  "prove a duplicate. Compare encounter, order, time, units and laterality against the source record "
+                  "before choosing an appeal or write-off.")
+            ar = (f"خدمة مماثلة مقبولة في المطالبة {same_day[0].data['claim_ref']} بالتاريخ نفسه. هذا لا يثبت التكرار. "
+                  "قارن الزيارة وطلب الخدمة ووقتها وكميتها والجهة المعالجة بالسجل الأصلي قبل قرار الاعتراض أو الشطب.")
+            return Finding(ACTION_REVIEW, evidence=same_day[:1], label="possible duplicate needs source review",
+                           note=en, note_ar=ar, tasks=[{"kind": "review", "owner": "coder", "item_seq": item.seq,
+                                                       "text": en, "text_ar": ar}])
         other_day = [h for h in history if h.data["service_date"] != c.service_date]
         this = self.tools.item_evidence(c.claim_ref, item.seq)
         if other_day and this is not None:
             closest = min(other_day, key=lambda h: abs((h.data["service_date"] - c.service_date).days))
-            return Finding(ACTION_APPEAL, ROUTE_JUSTIFIED, [Assertion("services_distinct", item.seq, [this.id, closest.id])],
-                           [this, closest], confidence=CONFIDENCE["duplicate"], label="not a duplicate",
-                           note=f"The other {item.service_code} was on {closest.data['service_date']}, not {c.service_date}.",
-                           note_ar=f"الخدمة {item.service_code} الأخرى كانت في {closest.data['service_date']} وليس في "
-                                   f"{c.service_date}.")
+            en = (f"The other {item.service_code} has date {closest.data['service_date']} instead of {c.service_date}. "
+                  "Different dates alone do not prove distinct services. Check the source encounter and service order "
+                  "before asserting that this is not a duplicate.")
+            ar = (f"الخدمة {item.service_code} الأخرى بتاريخ {closest.data['service_date']} بدلًا من {c.service_date}. "
+                  "اختلاف التاريخين وحده لا يثبت اختلاف الخدمتين. راجع الزيارة وطلب الخدمة الأصلي قبل الاعتراض على التكرار.")
+            return Finding(ACTION_REVIEW, evidence=[this, closest], label="date difference needs source review",
+                           note=en, note_ar=ar, tasks=[{"kind": "review", "owner": "coder", "item_seq": item.seq,
+                                                       "text": en, "text_ar": ar}])
         return Finding(ACTION_ASK_REASON, label="duplicate not found",
                        note="No other claim of this service was found; ask the payer which claim it duplicates.",
                        note_ar="لم يُعثر على مطالبة أخرى لهذه الخدمة: اسأل شركة التأمين عن المطالبة التي تعدّها مكررة.")
@@ -399,21 +570,29 @@ class Investigator:
         doc = next((d for d in self.case.documents if d.doc_ref == found["doc_ref"]), None)
         if doc is None:
             return None
-        necessity = code.startswith("MN")
+        necessity = code.startswith("MN") or code in QUOTED_CODES
         refs = {s["ref"] for s in doc.sections}
         if necessity:
             evidence = []
             for q in found["quotes"]:
                 if q["section"] in refs:
+                    original = next(s["text"] for s in doc.sections if s["ref"] == q["section"])
+                    quote = re.sub(r"\s+", " ", str(q.get("quote", ""))).strip()
+                    if not quote or quote not in re.sub(r"\s+", " ", original).strip():
+                        # A prior reading cannot lend an old or invented quote to a changed document.
+                        return None
                     section = self.tools.section(doc, q["section"])
                     section.data["quote"] = q["quote"]
                     evidence.append(section)
             if not evidence:
                 return None
-            key, route = "necessity_documented", ROUTE_JUSTIFIED
+            key = "necessity_documented"
         else:
             evidence = [self.tools.document(doc)]
-            key, route = "document_available", ROUTE_INFORMATION if denied.info_request else ROUTE_JUSTIFIED
+            key = "document_available"
+        # the payer asked for this paper (a CommunicationRequest, or its remark names it): the answer goes to its request,
+        # for a necessity denial too, so the list and the package keep the pathway they showed before the paper
+        route = ROUTE_INFORMATION if denied.info_request else ROUTE_JUSTIFIED
         name, name_ar = document_name(doc.doc_type), document_name(doc.doc_type, "ar")
         return Finding(ACTION_APPEAL, route, [Assertion(key, denied.item.seq, [e.id for e in evidence])], evidence,
                        attachments=[doc.doc_ref], confidence=CONFIDENCE["necessity_unseen" if necessity else "documents"],
@@ -450,10 +629,32 @@ class Investigator:
                                "text": f"Provide the {kind} for {denied.item.service_name} (only what was done and found).",
                                "text_ar": f"قدّم {kind_ar} للخدمة {denied.item.service_name} (بما تم فعلًا وما وُجد فقط)."}])
 
+    def _paper_needed(self, denied: DeniedItem, code: str) -> Finding:
+        """A code one paper answers, with no paper read yet: a frequency or refill denial under the floor is not worth a
+        doctor's time (the write-off basket); otherwise the paper the router names is asked for."""
+        if code in ("CV-3-2", "CV-4-8") and denied.at_stake < self.tools.recovery_setting("mn_floor", MN_FLOOR):
+            return Finding(ACTION_NOT_RECOVERABLE, label="below the floor",
+                           note=f"SAR {denied.at_stake:.2f}, under the floor for a doctor's time, and no change since the last "
+                                "one is on record: written off unless someone has the note at hand.",
+                           note_ar=f"{denied.at_stake:.2f} ريال، أقل من الحد الذي يستحق وقت الطبيب، ولا يوجد في الملف تغيير منذ "
+                                   "المرة السابقة: يُشطب ما لم تكن الملاحظة في المتناول.")
+        return Finding(ACTION_CLINICIAN, label="paper needed",
+                       note="One paper answers this denial; it is not on file yet.",
+                       note_ar="مستند واحد يرد على هذا الرفض، ولم يُرفع بعد.",
+                       tasks=[{"kind": "document", "owner": "clinician", "item_seq": denied.item.seq,
+                               "text": f"Provide the paper named for {denied.item.service_name} (only what was done and found).",
+                               "text_ar": f"قدّم المستند المطلوب للخدمة {denied.item.service_name} (بما تم فعلًا وما وُجد فقط)."}])
+
     def _necessity(self, denied: DeniedItem) -> Finding:
         hits = reader.justifications(self.case.documents, self.services, denied.item.seq)
         if not hits and self.fallback_reader is not None:
             hits = self.fallback_reader(self.case.documents, self.services, denied.item.seq)
+        if not hits and denied.at_stake < self.tools.recovery_setting("mn_floor", MN_FLOOR):
+            return Finding(ACTION_NOT_RECOVERABLE, label="below the floor",
+                           note=f"SAR {denied.at_stake:.2f}, under the floor for a doctor's time, and nothing on record says why "
+                                "it was needed: written off rather than sent to the doctor.",
+                           note_ar=f"{denied.at_stake:.2f} ريال، أقل من الحد الذي يستحق وقت الطبيب، ولا يذكر الملف سبب الحاجة "
+                                   "إليه: يُشطب بدل إرساله للطبيب.")
         if hits:
             sections = [self.tools.section(h.doc, h.section) for h in hits]
             for section, hit in zip(sections, hits, strict=True):

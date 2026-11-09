@@ -20,6 +20,7 @@ function PayerForm({ payer, initial, isNew, onSaved }: {
   const { token } = useAuth();
   const t = useT();
   const [name, setName] = useState(payer);
+  const [windowSource, setWindowSource] = useState(String(initial.resubmission_window_source ?? ""));
   const [values, setValues] = useState<Record<FieldName, string>>(
     Object.fromEntries(FIELDS.map((f) => [f, initial[f] == null ? "" : String(initial[f])])) as Record<FieldName, string>);
   const [busy, setBusy] = useState(false);
@@ -28,8 +29,9 @@ function PayerForm({ payer, initial, isNew, onSaved }: {
     e.preventDefault();
     if (!token || !name.trim()) return;
     const settings: Record<string, number | string> = {};
-    for (const [k, v] of Object.entries(initial)) if (v != null && !(FIELDS as readonly string[]).includes(k)) settings[k] = v;
+    for (const [k, v] of Object.entries(initial)) if (v != null && k !== "resubmission_window_source" && !(FIELDS as readonly string[]).includes(k)) settings[k] = v;
     for (const f of FIELDS) if (values[f].trim() !== "") settings[f] = Number(values[f]);
+    if (windowSource.trim()) settings.resubmission_window_source = windowSource.trim();
     setBusy(true);
     try {
       await savePayerSettings(token, name.trim(), settings);
@@ -57,6 +59,10 @@ function PayerForm({ payer, initial, isNew, onSaved }: {
             value={values[f]} onChange={(e) => setValues((v) => ({ ...v, [f]: e.target.value }))} />
         </div>
       ))}
+      <label className="field"><span>{t("payers.windowSource")}</span>
+        <input value={windowSource} maxLength={2000} onChange={(e) => setWindowSource(e.target.value)} dir="auto" />
+        <small>{t("payers.windowSourceHint")}</small>
+      </label>
       <div className="form-actions">
         <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>{t("payers.save")}</button>
       </div>
@@ -109,7 +115,7 @@ export function PayersPage() {
                     <th scope="row"><bdi>{r.payer}</bdi>{r.origin === "synthetic" ? <span className="badge badge-sm">{t("payers.synthetic")}</span> : null}</th>
                     <td className="num"><Ltr>{show(r.settings.pa_threshold_sar)}</Ltr></td>
                     <td className="num"><Ltr>{show(r.settings.filing_window_days)}</Ltr></td>
-                    <td className="num"><Ltr>{show(r.settings.resubmission_window_days)}</Ltr></td>
+                    <td className="num"><Ltr>{show(r.settings.resubmission_window_days)}</Ltr><small className="cell-sub" dir="auto">{r.settings.resubmission_window_source || t("deadline.estimated")}</small></td>
                     <td className="small muted">{r.updated_by ? <><bdi>{r.updated_by}</bdi> · </> : null}<Ltr>{fmt.date(r.updated_at)}</Ltr></td>
                     {isAdmin && <td><button type="button" className="link-btn" onClick={() => setEditing(r.payer)}>{t("payers.edit")}</button></td>}
                   </tr>

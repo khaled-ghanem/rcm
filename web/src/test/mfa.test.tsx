@@ -77,8 +77,28 @@ describe("the second step of signing in", () => {
     expect(field).toHaveValue("123456");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByTestId("where")).toHaveTextContent("/owner");
-    expect(calls[0]).toEqual({ key: "POST /v1/auth/mfa", body: { mfa_token: "ticket", code: "123456" } });
+    expect(calls[0]).toEqual({ key: "POST /v1/auth/mfa", body: { mfa_token: "ticket", code: "123456", remember: false } });
     expect(startWith).toHaveBeenCalledWith(expect.objectContaining({ access_token: "session" }));
+  });
+
+  it("trusts the browser for the server's number of days unless the person unticks it", async () => {
+    const calls = server({ "POST /v1/auth/mfa": () => json({ ...SESSION, mfa_used: "otp", recovery_left: 10 }) });
+    mount(<LoginPage console="app" />, "/login",
+      auth(null, { signIn: vi.fn(async () => ({ ...verify, console: "app" as const, trust_days: 30 })), startWith: vi.fn(async () => {}) }));
+    await signInWithPassword();
+    const trust = await screen.findByRole("checkbox", { name: /Trust this browser for 30 days/ });
+    expect(trust).toBeChecked();
+    await userEvent.type(screen.getByLabelText("Code from the app"), "123456");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(calls.find((c) => c.key === "POST /v1/auth/mfa")?.body).toEqual({ mfa_token: "ticket", code: "123456", remember: true }));
+  });
+
+  it("does not offer trust when the server does not", async () => {
+    server({});
+    mount(<LoginPage console="app" />, "/login", auth(null, { signIn: vi.fn(async () => ({ ...verify, console: "app" as const, trust_days: 0 })) }));
+    await signInWithPassword();
+    await screen.findByLabelText("Code from the app");
+    expect(screen.queryByTestId("mfa-trust")).toBeNull();
   });
 
   it("takes a recovery code instead, and says how many are left", async () => {
@@ -127,7 +147,7 @@ describe("the second step of signing in", () => {
     await userEvent.click(screen.getByRole("checkbox", { name: "I have saved these codes" }));
     await userEvent.click(go);
     await waitFor(() => expect(startWith).toHaveBeenCalledWith(SESSION));
-    expect(calls.find((c) => c.key === "POST /v1/auth/mfa/activate")!.body).toEqual({ mfa_token: "ticket", code: "654321" });
+    expect(calls.find((c) => c.key === "POST /v1/auth/mfa/activate")!.body).toEqual({ mfa_token: "ticket", code: "654321", remember: false });
   });
 });
 

@@ -17,6 +17,17 @@ from rcm.world.kb import plain_arabic
 
 CODE = re.compile(r"\b(AD|BE|CV|MN|SE)-\d-\d{1,2}\b")
 REMARK_RULES: tuple[tuple[str, str], ...] = (  # (pattern on the remark, code); Arabic is matched after plain_arabic
+    # the most specific phrases first (measured on real payer remarks, 2026-11-03: these were left unread before)
+    (r"annual limit|sub-?limit|limit (amount )?exceeded|الحد السنوي|استنفاد الحد", "CV-1-8"),
+    (r"approval already exist", "AD-2-4"),
+    (r"invalid auth\s*ref|auth\s*ref (number )?not related|no request exists for reference", "BE-1-4"),
+    (r"too frequent|frequency (limit|exceeded)|تكرار الخدمه", "CV-3-2"),
+    (r"refill too soon|early refill|صرف مبكر", "CV-4-8"),
+    (r"\bnot sfda\b|not approved by (the )?(saudi )?(fda|sfda)|غير مسجل في هيئه الغذاء", "CV-4-10"),
+    (r"out of (the )?network|outside (the )?network|خارج الشبكه", "CV-1-1"),
+    (r"urgency criteria|not an emergency|not (an )?urgent|غير طارئ", "CV-1-5"),
+    (r"pre-?existing", "CV-1-6"),
+    (r"(service )?not performed|لم تقدم الخدمه", "BE-1-2"),
     (r"approval (has )?expired|after (the )?approval validity|outside (the )?authori[sz]ation validity|انتهاء صلاحيه الموافقه",
      "AD-2-6"),
     (r"quantity exceeds|claimed quantity|mismatch\w* between claim and approval|الكميه المطالب", "BE-1-5"),
@@ -29,8 +40,9 @@ REMARK_RULES: tuple[tuple[str, str], ...] = (  # (pattern on the remark, code); 
     (r"attach\w* (recent )?(investigation|lab|radiolog)|نتائج الفحوصات", "SE-1-6"),
     (r"treatment plan|الخطه العلاجيه", "SE-1-8"),
     (r"full medical data|clinical presentation|history of present|التاريخ المرضي|المستندات الداعمه", "SE-1-2"),
-    (r"\bnc\b|not cover|غير مغطاه", "CV-1-4"),
-    (r"not (clinically )?justif|not clinically indicated|not justifying|مبرر طبي|لا تبرر", "MN-1-1"),
+    (r"\bnc\b|not cover|not entitled|غير مغطاه|غير مستحق", "CV-1-4"),
+    (r"not (clinically )?justif|not clinically indicated|\bnot indicated\b|not justifying|\bunjustified\b|^\s*nj\s*$|"
+     r"مبرر طبي|لا تبرر|غير مبرر", "MN-1-1"),
 )
 _RULES = tuple((re.compile(p, re.I), code) for p, code in REMARK_RULES)
 INFO_REQUEST = re.compile(r"\(COMM REQ\)|please (attach|provide|update)|يرجي ارفاق", re.I)
@@ -50,12 +62,25 @@ class DeniedItem:
         return self.code[:2] if self.code else None
 
 
+def _official() -> list[tuple[str, str]]:
+    """The official reason wordings (lower case, first 30 characters), longest first: a payer that writes the wording
+    without the code still names the code."""
+    from rcm.explain.nphies import _names
+
+    out = [(re.sub(r"\s+", " ", (entry.get("en") or "").lower())[:30].strip(), code) for code, entry in _names().items()]
+    return sorted((x for x in out if len(x[0]) >= 18), key=lambda x: -len(x[0]))
+
+
 def read_code(remark: str | None) -> str | None:
-    """The NPHIES reason a free-text remark stands for, or None."""
+    """The NPHIES reason a free-text remark stands for, or None: its code, else the official wording, else the rules."""
     text = plain_arabic(remark or "")
     found = CODE.search(text)
     if found:
         return found.group(0)
+    lowered = re.sub(r"\s+", " ", text.lower())
+    official = next((code for wording, code in _official() if wording in lowered), None)
+    if official:
+        return official
     return next((code for pattern, code in _RULES if pattern.search(text)), None)
 
 

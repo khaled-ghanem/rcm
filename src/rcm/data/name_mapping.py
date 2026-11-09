@@ -16,6 +16,7 @@ import re
 import unicodedata
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 
 import pandas as pd
@@ -57,7 +58,7 @@ class Match:
     how: str  # HOW_ALIAS or HOW_NORMALIZED
 
 
-def match_name(value: str, lookup: Mapping[str, str], aliases: Mapping[str, str], known: set[str]) -> Match | None:
+def match_name(value: str, lookup: Mapping[str, str], aliases: Mapping[str, str], known: AbstractSet[str]) -> Match | None:
     """The known name for `value`, or None. An alias whose target is no longer known is ignored."""
     form = normalize_key(value)
     if not form:

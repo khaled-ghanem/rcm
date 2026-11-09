@@ -1,0 +1,37 @@
+# Outbound telemetry only. No product secrets, encryption keys, writable DB or published ports.
+name: ${RCM_REPORTER_NAME:?Set the unique reporter deployment name}
+services:
+  reporter:
+    image: ${RCM_REPORTER_IMAGE:?Set the verified native runtime image}
+    env_file: ${RCM_REPORTER_ENV:?Set the private agent environment file}
+    environment:
+      RCM_ENV: prod
+      RCM_PRODUCT_PROFILE: suite
+      RCM_DATABASE_URL: sqlite:////app/data/db/rcm.db
+      RCM_DATA_DIR: /app/data/db
+      RCM_OPERATIONS_API_URL: http://api:8000/readyz
+      RCM_PLATFORM_TENANT: ${RCM_MONITORED_PLATFORM_TENANT:?Set the monitored platform tenant}
+      RCM_DEMO_TENANT: ${RCM_MONITORED_DEMO_TENANT:-}
+      # Report the monitored application release, separately from this agent's image revision.
+      RCM_RELEASE: ${RCM_MONITORED_RELEASE:?Set the monitored application release}
+      RCM_S3_BUCKET: ""
+      RCM_PULL_MODELS_ON_START: "0"
+    command: [python, -m, rcm.platform.operations.worker, --report-only]
+    volumes:
+      - database:/app/data/db:ro
+    networks: [application]
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 384m
+    cpus: 0.25
+    restart: unless-stopped
+volumes:
+  database:
+    external: true
+    name: ${RCM_MONITORED_DATABASE_VOLUME:?Set the existing product database volume}
+networks:
+  application:
+    external: true
+    name: ${RCM_MONITORED_NETWORK:?Set the existing product network}

@@ -21,6 +21,7 @@ from rcm.batch.report import (
     write_report,
 )
 from rcm.batch.storage import read_file, write_file
+from rcm.data.archive import ArchiveError, check_zip
 from rcm.data.claims_parser import LEAKY_RAW_COLUMNS, RAW_COLUMNS
 from rcm.data.member_key import PATIENT_ID_COLUMNS
 from rcm.explain.lang import strings
@@ -61,11 +62,14 @@ def read_upload(path: str | Path, keep_response: bool = False) -> pd.DataFrame:
         raise UploadError("The file is empty.")
     try:
         if path.suffix.lower() in (".xlsx", ".xlsm"):
+            check_zip(content)
             frame = pd.read_excel(io.BytesIO(content), dtype=object, engine="openpyxl")
         elif path.suffix.lower() == ".csv":
             frame = pd.read_csv(io.BytesIO(content), dtype=object, keep_default_na=False, encoding="utf-8-sig")
         else:
             raise UploadError("Only .xlsx and .csv files are supported.")
+    except ArchiveError as exc:
+        raise UploadError(f"The spreadsheet could not be opened: {exc}.") from exc
     except UploadError:
         raise
     except Exception as exc:

@@ -8,10 +8,10 @@ import pandas as pd
 import pytest
 
 from rcm.db.world_models import RecoveryResolution
-from rcm.recovery_agent import extract, router, sufficiency, triage
+from rcm.recovery_agent import extract, router, sheet, sufficiency, triage
 from rcm.recovery_agent.evaluation.truth import Truth
 from rcm.recovery_agent.intake import DeniedItem, denied_items
-from rcm.recovery_agent.playbooks import Finding
+from rcm.recovery_agent.playbooks import Finding, Investigator
 from rcm.recovery_agent.tools import CaseView, DocView, Evidence, ItemView, Toolbox
 from rcm.recovery_agent.types import ACTION_REVIEW
 
@@ -74,7 +74,8 @@ def test_proof_of_service_and_the_approval_notice():
     assert router.request_for("BE-1-4", c.items[0], c) is None  # an approval on file: nothing to ask
     notice = router.request_for("BE-1-4", c.items[0], c, approval_on_file=False)
     assert notice.doc_type == "prior_auth_response" and notice.groups == (("approval_number",), ("service_named",))
-    assert router.request_for("CV-3-2", c.items[0], c) is None  # no paper answers "too frequent"
+    assert router.request_for("CV-3-2", c.items[0], c).groups == (("change",),)  # only a change since the last one
+    assert router.request_for("AD-3-2", c.items[0], c) is None  # "use the bundled code": no paper answers it
 
 
 # ---- stage 2: is the paper enough ---------------------------------------------------------------------------------------
@@ -251,20 +252,47 @@ def test_text_word_and_pdf_papers_are_read_and_scans_are_refused():
 
 
 # ---- the triage ---------------------------------------------------------------------------------------------------------
-def test_technical_errors_coding_and_unknown_reasons_are_sorted_without_a_playbook():
-    c = case(item(codes=("1191",)))
-    d = DeniedItem(c.items[0], None, "none", 900.0, "", None)
-    out = triage.classify(c, d, Finding(ACTION_REVIEW, note="n", note_ar="ن"))
-    assert out["bucket"] == "ready" and out["pathway"] == "fix_resend" and "1191" in out["summary_en"]
-    coding = case(item(codes=("AD-1-2",)))
-    d = DeniedItem(coding.items[0], "AD-1-2", "payer", 900.0, "", None)
-    out = triage.classify(coding, d, Finding(ACTION_REVIEW, note="n", note_ar="ن"))
-    assert out["bucket"] == "ready" and out["pathway"] == "cancel_reissue" and "WI" in out["fix_en"] and out["fix_ar"]
-    other = case(item(codes=("CV-3-2",)))
-    d = DeniedItem(other.items[0], "CV-3-2", "payer", 900.0, "", None)
+def test_technical_errors_coding_and_unknown_reasons_come_from_the_agents_finding():
+    """The triage takes the investigator's finding as it is, so the list and the package say the same thing."""
+    def sort(c, code):
+        d = DeniedItem(c.items[0], code, "payer" if code else "none", 900.0, "", None)
+        return triage.classify(c, d, Investigator(None, c).investigate(d))
+
+    out = sort(case(item(codes=("1191",))), None)
+    assert out["bucket"] == "review" and out["pathway"] == "fix_resend" and "1191" in out["summary_en"]
+    assert "no letter" in out["fix_en"] and out["fix_ar"]
+    out = sort(case(item(codes=("AD-1-2",))), "AD-1-2")
+    assert out["bucket"] == "review" and out["pathway"] == "cancel_reissue" and "WI" in out["fix_en"] and out["fix_ar"]
+    for code in ("SE-1-7", "CV-1-3"):  # the coder's fields, never a doctor's note
+        assert sort(case(item(codes=(code,))), code)["pathway"] == "cancel_reissue"
+    other = case(item(codes=("AD-3-2",)))
+    d = DeniedItem(other.items[0], "AD-3-2", "payer", 900.0, "", None)
     assert triage.classify(other, d, Finding(ACTION_REVIEW, note="n", note_ar="ن"))["bucket"] == "review"
     assert triage.owner("1191") == "integration" and triage.owner("AD-1-2") == "coding" and triage.owner(None) == "payer"
     assert triage.owner("BE-1-4") == "approvals" and triage.owner("MN-1-1") == "documentation"
+
+
+def test_a_claim_the_payer_paid_part_of_is_never_cancelled():
+    """NPHIES reverses a cancelled claim's adjudication, paid items included; a partial approval is answered by a
+    Communication for the unpaid item (the re-submission guide's own example)."""
+    paid = item("CBC", "LAB-1", "LABORATORY", seq=2, outcome="approved", codes=())
+    paid.decisions[0]["approved_amount"] = 80.0
+    denied = item(codes=("AD-1-2",))
+    c = case(denied, paid)
+    assert c.paid_items == [2]
+    d = DeniedItem(c.items[0], "AD-1-2", "payer", 900.0, "", None)
+    finding = Investigator(None, c).investigate(d)
+    assert finding.route == "justified_resubmission" and finding.corrections["no_cancel"] == [2]
+    out = triage.classify(c, d, finding)
+    assert out["pathway"] == "re_adjudication" and "not cancelled" in out["fix_en"] and "لا تُلغى" in out["fix_ar"]
+    steps = sheet.action_sheet(c, [(d, finding)])
+    text = " ".join(line["en"] for s in steps for line in s["lines"])
+    assert [s["kind"] for s in steps] == ["re_adjudication"] and "Do not cancel claim C-1" in text
+    assert "reasonCode WI" not in text and "Correction, item 1:" in text
+    # the approval notice read in stage 2 says the same
+    fix = triage.correction(c, 1, "PA-9", "notice.pdf")
+    assert fix["cancel"] is False and "Do not cancel" in fix["en"] and "WI" not in fix["en"]
+    assert triage.correction(case(item(codes=("BE-1-4",))), 1, "PA-9", "notice.pdf")["cancel"] is True
 
 
 @pytest.fixture(scope="module")
@@ -343,16 +371,62 @@ def test_deadlines_follow_the_payer_window_and_stop_while_the_payer_holds_the_ba
     windows = lambda payer, on: 15  # noqa: E731
     assert triage._deadline(windows, c, c.items[0], waiting=False) == date(2025, 3, 25)
     assert triage._deadline(windows, c, c.items[0], waiting=True) is None
-    rows = [{"bucket": "ready", "deadline": None, "waiting": False, "payer_due": None, "at_stake": 5.0, "claim_ref": "A",
-             "item_seq": 1},
-            {"bucket": "ready", "deadline": date(2999, 1, 1), "waiting": False, "payer_due": None, "at_stake": 1.0,
-             "claim_ref": "B", "item_seq": 1},
-            {"bucket": "document", "deadline": date(2999, 1, 1), "waiting": False, "payer_due": None, "at_stake": 9.0,
-             "claim_ref": "C", "item_seq": 1}]
-    assert [r["claim_ref"] for r in sorted(rows, key=triage._urgency)] == ["B", "A", "C"]
 
 
 def test_an_approval_number_is_read_from_the_notices_own_sentence():
     q = sufficiency.Quote("approval_number", "Approval No: PA-2025-00123 for MRI LUMBAR SPINE", "p1")
     assert triage._approval_number([q]) == "PA-2025-00123"
     assert triage._approval_number([sufficiency.Quote("complaint", "x", "p1")]) is None
+
+
+# ---- the emergency playbook (BE-1-4 at an emergency visit) -------------------------------------------------------------
+class _RecordOnly:
+    """What the emergency playbook reads: the record's sections; no regulation or contract clause on file."""
+
+    def section(self, doc, ref):
+        from rcm.world import evidence as ev
+
+        sec = next(s for s in doc.sections if s["ref"] == ref)
+        return Evidence(ev.doc_id(doc.doc_ref, ref), "document", sec["text"],
+                        {"doc_ref": doc.doc_ref, "doc_type": doc.doc_type, "section": ref, "text": sec["text"]})
+
+    def regulation(self, source, article):
+        return None
+
+    def clauses(self, payer, on, kinds):
+        return []
+
+
+def test_an_emergency_is_named_after_its_document_and_speaks_for_its_item():
+    """The emergency may be read in any document on file: the note names that one (not "the triage record") and only
+    the item it answers, and an emergency visit's ordinary service stays with the specialist."""
+    seen = note("Hemodynamically unstable on arrival, IV fluids started.")  # a clinic note, not a triage note
+    c = case(item("CBC", "LAB-1", "LABORATORY", codes=("BE-1-4",)),
+             item("XRAY CHEST", "RAD-2", "RADIOLOGY", seq=2, codes=("BE-1-4",)), encounter="emergency", documents=[seen])
+    d = DeniedItem(c.items[1], "BE-1-4", "payer", 900.0, "", None)
+    f = Investigator(_RecordOnly(), c).investigate(d)
+    assert f.action == "appeal" and f.tasks == []
+    assert "clinic visit note" in f.note and "(item 2)" in f.note and "[1, 2]" not in f.note
+    assert "ملاحظات الطبيب في الزيارة" in f.note_ar and "سجل الفرز" not in f.note_ar and "(البند 2)" in f.note_ar
+    out = triage.classify(c, d, f)
+    assert out["bucket"] == "ready" and triage.queue_of(d.code, out["bucket"], f.action, f.tasks) == "specialist"
+
+
+def test_a_planned_service_at_an_emergency_visit_is_the_claims_physicians_decision():
+    """An impacted wisdom tooth taken out at an emergency visit: the visit was an emergency, but whether the
+    extraction was its emergency care is a clinical judgement, so the line and its package go to the claims physician."""
+    from rcm.recovery_agent import service
+    from rcm.subscriptions import roles
+
+    tooth = item("IMPACTED 3RD MOLAR SEVERE CASE", "FMDNTS0016", "DENTAL", codes=("BE-1-4",), amount=1768.0)
+    triage_note = note("Triage CTAS 3 (urgent). Facial swelling and trismus.", doc_type="triage_note", ref="DOC-T")
+    c = case(tooth, encounter="emergency", documents=[triage_note])
+    d = DeniedItem(c.items[0], "BE-1-4", "payer", 1768.0, "", None)
+    f = Investigator(_RecordOnly(), c).investigate(d)
+    assert f.action == "appeal" and f.confidence == 0.6 and [t["kind"] for t in f.tasks] == ["emergency_care"]
+    assert "emergency triage note" in f.note and "claims physician" in f.note and "طبيب التأمين" in f.note_ar
+    out = triage.classify(c, d, f)
+    assert out["bucket"] == "review" and triage.queue_of(d.code, out["bucket"], f.action, f.tasks) == "physician"
+    appeal = {"action": "appeal", "reason_code": "BE-1-4"}
+    assert service.package_desk({"actions": [appeal], "tasks": f.tasks}) == roles.PHYSICIAN_DESK
+    assert service.package_desk({"actions": [appeal], "tasks": []}) == roles.SPECIALIST_DESK

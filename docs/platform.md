@@ -96,8 +96,8 @@ and attach codes + necessity note to the approval request / claim.
   (`RCM_LLM_PROVIDER=gemini`, `RCM_GEMINI_API_KEY`; synthetic data only: the free tier may be used to improve Google's
   products) or Claude; `make demo-llm-key` asks for the provider and the key (hidden) and writes them over SSH
   (`docker/set_llm_key.py`). The dev server's provider also comes from its .env now (unset = the local Qwen). The
-  Makefile has one command set per place (MAKE_COMMANDS.md). The dev server's public link (Tailscale Funnel) is
-  https://teriaq.tailf9229b.ts.net; the demo's needs `make demo-public` run by the owner (it signs the demo node in).
+  Makefile has one command set per place (MAKE_COMMANDS.md). The public site is https://teriaqhealth.com and the
+  subscribers' platform is https://app.teriaqhealth.com/app.
 * 2026-10-27 (owner): the landing page moved to the demo server. It had been served by the dev server's nginx, so
   stopping the expensive server took it down. The demo server is always on anyway, so it now serves the landing page
   at `/` with its booking service (docs/booking.md) and the demo platform at `/app/` (`make demo-deploy`). The dev

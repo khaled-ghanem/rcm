@@ -26,6 +26,7 @@ import pandas as pd
 from sqlalchemy import delete, func, insert, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from rcm.data.archive import check_zip
 from rcm.data.claims_parser import normalize_payer
 from rcm.db.models import AuditLog, Tenant
 from rcm.db.world_models import (
@@ -52,8 +53,9 @@ TOPICS = ("general", "pricing", "authorization", "emergency", "submission", "res
 SETTING_TYPES: dict[str, Callable] = {
     "pa_threshold_sar": float, "filing_window_days": int, "resubmission_window_days": int, "dispute_window_days": int,
     "pa_validity_days": int, "followup_days": int, "emergency_notice_hours": int, "notes": str,
+    "resubmission_window_source": str,
 }
-SETTING_LIMITS = {"pa_threshold_sar": (0, 1_000_000), "notes": (0, 2000)}
+SETTING_LIMITS = {"pa_threshold_sar": (0, 1_000_000), "notes": (0, 2000), "resubmission_window_source": (0, 2000)}
 DAY_LIMITS = (0, 3650)
 TERM_KEYS = set(SETTING_TYPES) - {"notes"} | {"exclusions", "required_documents", "pa_categories", "amendment"}
 TENANT_TABLES = (PayerSetting, Contract, Member, PriorAuthorization, Claim, ClaimDocument)
@@ -363,6 +365,7 @@ def read_price_table(content: bytes, filename: str) -> list[dict]:
     name = (filename or "").lower()
     try:
         if name.endswith(".xlsx"):
+            check_zip(content)
             frame = pd.read_excel(io.BytesIO(content), dtype=str)
         elif name.endswith(".csv"):
             text = content.decode("utf-8-sig")

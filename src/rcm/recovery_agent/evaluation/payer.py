@@ -165,11 +165,14 @@ class SimulatedPayer:
         asserted = {a.key for a in action.assertions}
         proved = bool(issue["needs"]) and set(issue["needs"]) <= asserted and all(
             self.truth.proves(k, claim, item, cited, attachments) for k in issue["needs"])
-        if mech == "pa_unlinked" and action.route == ROUTE_CORRECTED:  # a corrected claim must carry the approval
+        partly_paid = any(d.approved_amount > 0 for d in claim.decisions)
+        if mech == "pa_unlinked" and action.route in (ROUTE_CORRECTED, ROUTE_JUSTIFIED):  # it must carry the approval
             approval = self.truth.approval(claim, item)
             proved = proved and approval is not None and approval.pa_ref in package.corrections.get("pa_refs", [])
         route_ok = action.route in ROUTES_OK.get(mech, ()) or (  # after a refusal, a dispute or the settlement center
-            action.route in (ROUTE_DISPUTE, ROUTE_SETTLEMENT) and mech in ROUTES_OK and state.refusals >= 1)
+            action.route in (ROUTE_DISPUTE, ROUTE_SETTLEMENT) and mech in ROUTES_OK and state.refusals >= 1) or (
+            # a partly paid claim is never cancelled: its missing approval comes by Communication (the NPHIES guide)
+            mech == "pa_unlinked" and action.route == ROUTE_JUSTIFIED and partly_paid)
         escalated = ESCALATION_RANK.get(action.route or "", 0) > ESCALATION_RANK.get(state.last_route or "", 0)
         prev_route, state.last_route = state.last_route, action.route
         if invented or unverifiable:

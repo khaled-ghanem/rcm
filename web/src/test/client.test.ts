@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { ApiError, errorMessage, parseError, score, uploadBatch } from "../shared/api/client";
+import { ApiError, errorMessage, getMe, parseError, refreshSession, score, setRefreshable, setRefreshedHandler, setUnauthorizedHandler, signOutServer, uploadBatch } from "../shared/api/client";
 import { makeTranslator } from "../shared/i18n";
 
 const res = (status: number, body: unknown) =>
@@ -83,5 +83,64 @@ describe("errorMessage in Arabic", () => {
 
   it("falls back to the server text for a code it does not know", () => {
     expect(errorMessage(new ApiError(418, "teapot", "I am a teapot"), ar)).toBe("I am a teapot (teapot)");
+  });
+});
+
+describe("staying signed in", () => {
+  afterEach(() => {
+    setRefreshable(null);
+    setUnauthorizedHandler(null);
+    setRefreshedHandler(null);
+    vi.unstubAllGlobals();
+  });
+
+  const SESSION = { access_token: "fresh", token_type: "bearer", expires_in: 43200, role: "operator", console: "app" };
+
+  it("renews an ended session once from the refresh cookie and retries with the new one", async () => {
+    const seen: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const auth = new Headers(init?.headers).get("Authorization") ?? "";
+      seen.push(`${init?.method ?? "GET"} ${url} ${auth}`);
+      if (url === "/v1/auth/refresh") {
+        expect(init?.credentials).toBe("include");
+        return res(200, SESSION);
+      }
+      return auth === "Bearer fresh" ? res(200, { user: "u" }) : res(401, { error: { code: "unauthorized", message: "x" } });
+    }));
+    const renewed = vi.fn();
+    const ended = vi.fn();
+    setRefreshedHandler(renewed);
+    setUnauthorizedHandler(ended);
+    setRefreshable("stale");
+    const [a, b] = await Promise.all([getMe("stale"), getMe("stale")]);
+    expect(a).toEqual({ user: "u" });
+    expect(b).toEqual({ user: "u" });
+    expect(seen.filter((s) => s.startsWith("POST /v1/auth/refresh"))).toHaveLength(1);  // one renewal for both calls
+    expect(renewed).toHaveBeenCalledWith(SESSION);
+    expect(ended).not.toHaveBeenCalled();
+    await getMe("stale");  // a component still holding the old one goes straight to the new one
+    expect(seen[seen.length - 1]).toBe("GET /v1/me Bearer fresh");
+  });
+
+  it("asks to sign in again when the cookie opens nothing, and never renews a session it was not told about", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
+      url === "/v1/auth/refresh" ? res(401, { error: { code: "session_ended", message: "x" } }) : res(401, { error: { code: "unauthorized", message: "x" } })));
+    const ended = vi.fn();
+    setUnauthorizedHandler(ended);
+    setRefreshable("mine");
+    await expect(getMe("mine")).rejects.toBeInstanceOf(ApiError);
+    expect(ended).toHaveBeenCalledTimes(1);
+    const fetchMock = vi.mocked(fetch);
+    fetchMock.mockClear();
+    await expect(getMe("support-tab")).rejects.toBeInstanceOf(ApiError);
+    expect(fetchMock.mock.calls.map((c) => c[0])).toEqual(["/v1/me"]);  // no refresh for a support tab
+  });
+
+  it("asks the server to end the cookie on sign-out", async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await signOutServer();
+    expect(fetchMock).toHaveBeenCalledWith("/v1/auth/logout", { method: "POST", credentials: "include" });
+    expect(await refreshSession().then(() => "done")).toBe("done");
   });
 });

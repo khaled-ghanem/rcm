@@ -33,14 +33,23 @@ from rcm.localize.glossary import document_name
 from rcm.recovery_agent.tools import CaseView, ItemView
 
 ENCOUNTER_CLASS = {"outpatient": "AMB", "emergency": "EMER", "inpatient": "IMP"}  # NPHIES encounter classes
-LAB, IMAGING, TEST, PROCEDURE, MEDICATION, CONSULTATION, OTHER = (
-    "lab", "imaging", "test", "procedure", "medication", "consultation", "other")
+LAB, IMAGING, TEST, PROCEDURE, MEDICATION, CONSULTATION, DENTAL, OTHER = (
+    "lab", "imaging", "test", "procedure", "medication", "consultation", "dental", "other")
+DENTAL_CHAPTER = 6  # SBS V3 chapter 6: dental services
+DENTAL_NAME = re.compile(r"\bDENT|TOOTH|TEETH|ROOT CANAL|\bRCT\b|PULPOTOMY|PULPECTOMY|PULP CAPPING|ENDODONT|PERIODONT|"
+                         r"\bSCALING\b|ROOT PLANING|AMALGAM|COMPOSITE (RESTORATION|FILLING)|\bFILLING\b|PERIAPICAL|"
+                         r"BITEWING|\bOPG\b|ORTHODONT|DENTURE|\bCROWN\b|\bBRIDGE\b|PROPHYLAXIS")
+# reserve (restricted) antibiotics, which payers pay on proof of a bacterial infection (C25)
+RESTRICTED_ANTIBIOTIC = re.compile(r"MEROPENEM|IMIPENEM|ERTAPENEM|DORIPENEM|VANCOMYCIN|TEICOPLANIN|LINEZOLID|"
+                                   r"DAPTOMYCIN|COLISTIN|POLYMYXIN|TIGECYCLINE|PIPERACILLIN|TAZOBACTAM|CEFEPIME|"
+                                   r"CEFTAZIDIME|AVIBACTAM|CEFTOLOZANE|CEFTAROLINE|AMIKACIN|AZTREONAM")
+ICU_DAY = re.compile(r"\b(ICU|CCU|NICU|PICU|HDU|INTENSIVE|CRITICAL CARE)\b")
 IMAGING_NAME = re.compile(r"\bMRI\b|\bCT\b|\bPET\b|X-?RAY|ULTRASOUND|\bU/?S\b|SCAN|MAMMO|DOPPLER|RADIOGRAPH|\bDEXA\b")
 LAB_NAME = re.compile(r"\bLAB\b|\bTEST\b|\bCBC\b|HBA1C|LEVEL|PROFILE|PANEL|SERUM|CULTURE|URINE|BLOOD|ASSAY|ANTIBOD|"
                       r"ANTIGEN|\bTSH\b|VITAMIN|FERRITIN|CREATININE|GLUCOSE|LIPID|ELECTROLYTE|PCR\b")
 TEST_NAME = re.compile(r"\bECG\b|\bEKG\b|\bEEG\b|\bEMG\b|ECHO|HOLTER|SPIROMETR|AUDIOMETR|ENDOSCOP|COLONOSCOP|STRESS TEST")
 MEDICATION_NAME = re.compile(r"\bTAB(LET)?S?\b|\bCAP(SULE)?S?\b|SYRUP|\bINJ\b|INJECTION|\bAMP\b|VIAL|CREAM|OINTMENT|"
-                             r"DROPS?\b|SPRAY|INHALER|\d+\s?MG\b|\d+\s?ML\b|SACHET|SUPPOSITOR")
+                             r"DROPS?\b|SPRAY|INHALER|\b\d+(?:\.\d+)?\s?(?:MG|ML|MCG|GM|IU)\b|SACHET|SUPPOSITOR")
 CONSULTATION_NAME = re.compile(r"CONSULT|VISIT|FOLLOW[- ]?UP|ASSESSMENT")
 PROCEDURE_NAME = re.compile(r"SURGERY|OPERATION|ECTOMY|OTOMY|OSTOMY|PLASTY|SCOPY|REPAIR|EXCISION|INCISION|BIOPSY|"
                             r"REMOVAL|INSERTION|REDUCTION|ARTHRO|SUTUR|DEBRIDEMENT|INJECTION OF|ANESTHESIA|ANAESTHESIA")
@@ -72,6 +81,21 @@ CRITERIA: dict[str, Criterion] = {c.key: c for c in (
     Criterion("approval_number", "the approval number", "رقم الموافقة"),
     Criterion("result_value", "the result itself", "النتيجة نفسها"),
     Criterion("quantity", "the quantity ordered", "الكمية المطلوبة"),
+    Criterion("change", "a dose change, a new indication or an acute event since the last one",
+              "تغيير في الجرعة أو استطباب جديد أو حالة حادة منذ المرة السابقة"),
+    Criterion("acute_day", "for each denied day, why the patient still needed hospital care that day",
+              "لكل يوم مرفوض، سبب حاجة المريض إلى البقاء في المستشفى ذلك اليوم"),
+    # the specialty paths (C25-C27): a tooth and its finding, signs of a bacterial infection, intensive care that day
+    Criterion("tooth", "the tooth treated, by its number", "السن المعالَج برقمه"),
+    Criterion("dental_finding", "the clinical or X-ray finding on that tooth (caries depth, pulp, percussion, periapical "
+              "lesion, pocket depth, fracture)", "الموجود السريري أو الشعاعي في ذلك السن (عمق التسوس، اللب، الألم عند "
+              "الطرق، آفة الذروة، عمق الجيب اللثوي، الكسر)"),
+    Criterion("infection", "signs of a bacterial infection (a culture that grew an organism, or fever with a raised white "
+              "count, CRP or procalcitonin)", "دلائل عدوى بكتيرية (مزرعة نمت فيها جرثومة، أو حمى مع ارتفاع كريات الدم "
+              "البيضاء أو CRP أو البروكالسيتونين)"),
+    Criterion("icu_care", "for each denied day, the intensive care given that day (a drug to support blood pressure, "
+              "breathing support, a titrated infusion, hourly neurological checks)", "لكل يوم مرفوض، الرعاية المركزة "
+              "التي قُدِّمت ذلك اليوم (دواء لدعم ضغط الدم، دعم التنفس، تسريب يُعاير، فحص عصبي كل ساعة)"),
 )}
 
 
@@ -87,6 +111,8 @@ class DocRequest:
     named_by_payer: bool = False
     alternatives: tuple[str, ...] = field(default_factory=tuple)  # other papers that answer the same question
     extras: tuple[str, ...] = field(default_factory=tuple)  # quoted when the paper has them, not required
+    # the inpatient days path (C27): the denied days of the stay, (day number, ISO date), whose notes are asked for
+    days: tuple[tuple[int, str], ...] = field(default_factory=tuple)
 
     @property
     def look_for(self) -> list[str]:
@@ -102,7 +128,8 @@ class DocRequest:
                 "label_en": self.label("en"), "label_ar": self.label("ar"), "why_en": self.why_en, "why_ar": self.why_ar,
                 "look_for": [{"key": k, "en": CRITERIA[k].en, "ar": CRITERIA[k].ar,
                               "required": any(k in g for g in self.groups)} for k in self.look_for],
-                "groups": [list(g) for g in self.groups], "extras": list(self.extras)}
+                "groups": [list(g) for g in self.groups], "extras": list(self.extras),
+                "days": [{"day": n, "date": d} for n, d in self.days]}
 
 
 # a paper the payer names in its note or request (English or Arabic) -> document type
@@ -149,8 +176,9 @@ def iso(text: str) -> str:
 
 
 def service_kind(item: ItemView) -> str:
-    """lab | imaging | test | procedure | medication | consultation | other, from the SBS chapter when the code is known
-    (20 imaging, 21 laboratory, 19 other diagnostic tests, 1-18 procedures), else from the category and the name."""
+    """lab | imaging | test | procedure | medication | consultation | dental | other, from the SBS chapter when the code
+    is known (20 imaging, 21 laboratory, 19 other diagnostic tests, 6 dental, 1-18 procedures), else from the category
+    and the name."""
     entry = catalog().get(item.sbs_code) if item.sbs_code else None
     chapter = entry.get("chapter") if entry else None
     if chapter == 20:
@@ -159,9 +187,13 @@ def service_kind(item: ItemView) -> str:
         return LAB
     if chapter == 19:
         return TEST
+    if chapter == DENTAL_CHAPTER:
+        return DENTAL
     if isinstance(chapter, int) and 1 <= chapter <= 18:
         return PROCEDURE
     category, name = (item.service_category or "").upper(), (item.service_name or "").upper()
+    if "DENT" in category or DENTAL_NAME.search(name):
+        return DENTAL
     if "PHARM" in category or MEDICATION_NAME.search(name):
         return MEDICATION
     if "RADIOL" in category or IMAGING_NAME.search(name):
@@ -215,7 +247,7 @@ def request_for(code: str | None, item: ItemView, case: CaseView, remark: str = 
                           f"{code}: {meaning_ar}. نتيجة {iso(_service(item))} هي ما يرد عليه.", (("result_value", "results"),))
     if code == "BE-1-2":  # service not performed: the proof it was performed
         doc = {PROCEDURE: "operative_report", LAB: "lab_result", IMAGING: "radiology_report", TEST: "lab_result",
-               MEDICATION: "dispensing_record"}.get(kind, "opd_note")
+               MEDICATION: "dispensing_record", DENTAL: "dental_chart"}.get(kind, "opd_note")
         proof: tuple[tuple[str, ...], ...] = ((("procedure_done",), ("service_named",)) if doc == "operative_report"
                                               else (("service_named",), ("result_value", "plan", "exam")))
         return DocRequest(doc, f"{code}: {meaning_en}. The paper that shows {_service(item)} was done proves it.",
@@ -226,11 +258,53 @@ def request_for(code: str | None, item: ItemView, case: CaseView, remark: str = 
                           f"{code}: {meaning_ar}. لا توجد موافقة لهذه الخدمة في الملف؛ إشعارها يبيّن الرقم والخدمة "
                           "الموافق عليها والتواريخ.", (("approval_number",), ("service_named",)))
     if code.startswith("MN"):
-        return _necessity(code, item, kind, enc, meaning_en, meaning_ar)
+        return _days(code, item, case, enc, meaning_en, meaning_ar) or _necessity(code, item, kind, enc, meaning_en,
+                                                                                  meaning_ar)
+    if code == "CV-4-3":  # more than the prescription: the prescription shows what it covers (C25)
+        return DocRequest("prescription", f"{code}: {meaning_en}. The prescription shows the dose, how often and for how "
+                          "long; what it covers is compared with the quantity claimed.",
+                          f"{code}: {meaning_ar}. تبيّن الوصفة الجرعة وعدد المرات والمدة، ويُقارن ما تغطيه بالكمية المطالب بها.",
+                          (("quantity",),))
+    if code in ("CV-3-2", "CV-4-8"):  # too frequent / refilled too soon: only a change since the last one answers it
+        doc = "prescription" if kind == MEDICATION else "opd_note"
+        return DocRequest(doc, f"{code}: {meaning_en}. Only a change since the last one answers it: a dose change, a new "
+                          "indication or an acute event, written in this visit's note.",
+                          f"{code}: {meaning_ar}. لا يرد عليه إلا تغيير منذ المرة السابقة: تعديل الجرعة أو استطباب جديد أو "
+                          "حالة حادة، مكتوب في ملاحظة هذه الزيارة.", (("change",),))
+    if code == "CV-1-5":  # urgency criteria not met: the emergency triage record shows why it was urgent
+        return DocRequest("er_note", f"{code}: {meaning_en}. The emergency triage record (triage level, vital signs, "
+                          "presenting complaint) shows why it was urgent.",
+                          f"{code}: {meaning_ar}. سجل الفرز في الطوارئ (مستوى الفرز والعلامات الحيوية والشكوى) يبيّن سبب "
+                          "الاستعجال.", (("vitals", "red_flags"), ("complaint",)))
     if code == "CV-1-9":  # a follow-up visit: this visit's note shows a new complaint
         return DocRequest("opd_note", f"{code}: {meaning_en}. This visit's note shows whether the complaint was new.",
                           f"{code}: {meaning_ar}. ملاحظة هذه الزيارة تبيّن إن كانت الشكوى جديدة.", (("complaint",), ("duration",)))
     return None
+
+
+def _days(code: str, item: ItemView, case: CaseView, enc: str, meaning_en: str, meaning_ar: str) -> DocRequest | None:
+    """Days of a stay cut (C27): the notes of the denied days only, argued day by day."""
+    # imported here: the days path reads papers with the sufficiency gate, which imports this module
+    from rcm.recovery_agent import days as stay
+
+    if enc != "IMP" or not stay.is_bed_day(item.service_category, item.service_name):
+        return None
+    cut = stay.denied_days(case.service_date, item.quantity, item.last.get("approved_qty") if item.decisions else None,
+                           item.details)
+    if not cut:
+        return None
+    listed_en = ", ".join(f"day {d.number} ({d.on.isoformat()})" for d in cut)
+    listed_ar = "، ".join(f"اليوم {d.number} ({d.on.isoformat()})" for d in cut)
+    if ICU_DAY.search(f"{item.service_category or ''} {item.service_name or ''}".upper()):  # an ICU day needs ICU care
+        return DocRequest("daily_notes", f"{code}: {meaning_en}. An intensive-care day is argued by the intensive care "
+                          f"given that day (not by ward care), day by day: the ICU notes and charts of {listed_en}.",
+                          f"{code}: {meaning_ar}. يُرد على يوم العناية المركزة بالرعاية المركزة التي قُدِّمت فيه (لا برعاية "
+                          f"الجناح)، يومًا بيوم: ملاحظات العناية المركزة وسجلاتها لـ {listed_ar}.", (("icu_care",),),
+                          days=tuple((d.number, d.on.isoformat()) for d in cut))
+    return DocRequest("daily_notes", f"{code}: {meaning_en}. Only the denied days are argued, day by day: the progress "
+                      f"notes, vital signs and medication record of {listed_en}.",
+                      f"{code}: {meaning_ar}. يُرد على الأيام المرفوضة فقط، يومًا بيوم: ملاحظات التقدم والعلامات الحيوية "
+                      f"وسجل الأدوية لـ {listed_ar}.", (("acute_day",),), days=tuple((d.number, d.on.isoformat()) for d in cut))
 
 
 def _necessity(code: str, item: ItemView, kind: str, enc: str, meaning_en: str, meaning_ar: str) -> DocRequest:
@@ -241,10 +315,22 @@ def _necessity(code: str, item: ItemView, kind: str, enc: str, meaning_en: str, 
     service = _service(item)
     service_ar = iso(service)
     extras = ("complaint", "duration", "red_flags", "results", "failed_treatment", "exam", "vitals", "diagnosis")
+    if kind == MEDICATION and RESTRICTED_ANTIBIOTIC.search(item.service_name.upper()):  # C25 (inpatient too)
+        return DocRequest("lab_result", f"{code}: {meaning_en}. A reserve antibiotic is paid on proof of a bacterial "
+                          "infection: the culture result, or the note with the fever and the raised white count or CRP.",
+                          f"{code}: {meaning_ar}. يُدفع المضاد الحيوي المقيَّد عند ثبوت عدوى بكتيرية: نتيجة المزرعة، أو "
+                          "الملاحظة التي تذكر الحمى وارتفاع كريات الدم البيضاء أو CRP.", (("infection",),),
+                          alternatives=("opd_note",), extras=("indication", "vitals", "failed_treatment", "results"))
     if enc == "IMP":
         return DocRequest("discharge_summary", f"{code}: {meaning_en}. For an inpatient stay the discharge summary shows "
                           f"why the patient needed {service}.", f"{code}: {meaning_ar}. في التنويم يبيّن ملخص الخروج سبب "
                           f"حاجة المريض إلى {service_ar}.", (("admission",), ("indication",)), extras=extras)
+    if kind == DENTAL:  # C26: the tooth and what was found on it, from the dental chart or its X-ray report
+        return DocRequest("dental_chart", f"{code}: {meaning_en}. For {service} the dental chart of that visit (or the "
+                          "X-ray report of the tooth) shows the tooth by its number and the finding that called for it.",
+                          f"{code}: {meaning_ar}. لـ {service_ar} يبيّن سجل الأسنان في تلك الزيارة (أو تقرير أشعة السن) رقم "
+                          "السن والموجود الذي استدعى العلاج.", (("tooth",), ("dental_finding",)),
+                          alternatives=("radiology_report",), extras=("indication", "complaint", "duration", "exam"))
     if kind == PROCEDURE:
         return DocRequest("operative_report", f"{code}: {meaning_en}. For a procedure the operative report (or, for a "
                           "clinic procedure, the doctor's note) shows why it was needed.",
@@ -273,7 +359,7 @@ ON_FILE = {  # documents of the claims world / uploads that count as the request
     "radiology_report": {"radiology_report"}, "operative_report": {"operative_report", "medical_report"},
     "discharge_summary": {"discharge_summary"}, "treatment_plan": {"treatment_plan"},
     "prior_auth_response": {"prior_auth_response"}, "ecg": {"ecg"}, "prescription": {"prescription"},
-    "dispensing_record": {"dispensing_record"},
+    "dispensing_record": {"dispensing_record"}, "dental_chart": {"dental_chart"},
 }
 
 

@@ -31,12 +31,11 @@ Decided with the user 2026-10-23: all storage in S3, the services on EC2. Code: 
   either a 3B model on this machine (about 2.5x faster), a larger CPU instance, or a GPU instance (seconds per
   dictation), each a cost decision for the owner.
 
-**Public link (2026-10-24, the owner's choice): Tailscale Funnel.** `tailscale` runs on the instance (hostname
-`teriaq`, the owner's tailnet) and `tailscale funnel --bg 8080` publishes nginx at `https://teriaq.<tailnet>.ts.net`
-with HTTPS, without opening a port or changing the security group. Moving to a real domain later (Cloudflare Tunnel or
-an Elastic IP + Caddy) changes nothing in the app. The API trusts nginx's X-Forwarded-For (`FORWARDED_ALLOW_IPS=*`,
-its port is bound to 127.0.0.1) so sign-in limits count each visitor's own address. Turn it off with
-`sudo tailscale funnel --https=443 off`. The instance must stay running for the link to work (cost: docs above).
+**Public links:** Cloudflare Tunnel publishes nginx over HTTPS without opening a port or changing the security group.
+The demo serves https://teriaqhealth.com and the subscribers' platform serves
+https://app.teriaqhealth.com/app. The API trusts nginx's X-Forwarded-For (`FORWARDED_ALLOW_IPS=*`, its port is bound
+to 127.0.0.1) so sign-in limits count each visitor's own address. The instance must stay running for the link to work
+(cost: docs above).
 The server has no synthetic demo world yet (tenant `demo` only), so `RCM_DEMO_TENANT` is unset there.
 
 **The demo instance (2026-10-26, the owner's approval: "new small EC2"; docs/platform.md step 4).**

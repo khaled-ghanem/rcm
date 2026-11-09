@@ -1,0 +1,166 @@
+"""Only deployment health, customer organizations and commercial records belong in this database."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, date, datetime
+
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from rcm.db.models import Base
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+def identifier() -> str:
+    return str(uuid.uuid4())
+
+
+class Deployment(Base):
+    __tablename__ = "control_deployments"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=identifier)
+    name: Mapped[str] = mapped_column(String(100))
+    environment: Mapped[str] = mapped_column(String(16))
+    product: Mapped[str] = mapped_column(String(24))
+    region: Mapped[str] = mapped_column(String(64), default="unverified")
+    console_url: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    key_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    key_prefix: Mapped[str] = mapped_column(String(16))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_seen: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    observed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    snapshot: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class Receipt(Base):
+    __tablename__ = "control_receipts"
+    __table_args__ = (UniqueConstraint("deployment_id", "event_id", name="uq_control_receipt"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    deployment_id: Mapped[str] = mapped_column(ForeignKey("control_deployments.id"), index=True)
+    event_id: Mapped[str] = mapped_column(String(36))
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Customer(Base):
+    __tablename__ = "control_customers"
+    __table_args__ = (UniqueConstraint("deployment_id", "tenant_id", name="uq_control_customer"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=identifier)
+    deployment_id: Mapped[str] = mapped_column(ForeignKey("control_deployments.id"), index=True)
+    tenant_id: Mapped[str] = mapped_column(String(64))
+    name: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(24), default="other")
+    members: Mapped[int] = mapped_column(Integer, default=0)
+    subscriptions: Mapped[list] = mapped_column(JSON, default=list)
+    usage: Mapped[dict] = mapped_column(JSON, default=dict)
+    privacy: Mapped[dict] = mapped_column(JSON, default=dict)
+    activation: Mapped[list] = mapped_column(JSON, default=list)
+    seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class CustomerUsage(Base):
+    __tablename__ = "control_customer_usage"
+    customer_id: Mapped[str] = mapped_column(ForeignKey("control_customers.id"), primary_key=True)
+    period: Mapped[str] = mapped_column(String(7), primary_key=True)
+    service: Mapped[str] = mapped_column(String(24), primary_key=True)
+    used: Mapped[int] = mapped_column(Integer)
+    reserved: Mapped[int] = mapped_column(Integer)
+    completed_requests: Mapped[int] = mapped_column(Integer)
+    monthly_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
+class Contract(Base):
+    __tablename__ = "control_contracts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=identifier)
+    customer_id: Mapped[str] = mapped_column(ForeignKey("control_customers.id"), index=True)
+    reference: Mapped[str] = mapped_column(String(100), unique=True)
+    monthly_minor: Mapped[int] = mapped_column(Integer)
+    starts_on: Mapped[date] = mapped_column(Date)
+    ends_on: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(16), default="active")
+    reseller: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Invoice(Base):
+    __tablename__ = "control_invoices"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=identifier)
+    customer_id: Mapped[str] = mapped_column(ForeignKey("control_customers.id"), index=True)
+    number: Mapped[str] = mapped_column(String(100), unique=True)
+    period: Mapped[str] = mapped_column(String(7), index=True)
+    amount_minor: Mapped[int] = mapped_column(Integer)
+    collected_minor: Mapped[int] = mapped_column(Integer, default=0)
+    due_on: Mapped[date] = mapped_column(Date)
+    state: Mapped[str] = mapped_column(String(16), default="issued")
+    description: Mapped[str] = mapped_column(String(300))
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Payment(Base):
+    __tablename__ = "control_payments"
+    __table_args__ = (UniqueConstraint("invoice_id", "reference", name="uq_control_payment_reference"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=identifier)
+    invoice_id: Mapped[str] = mapped_column(ForeignKey("control_invoices.id"), index=True)
+    reference: Mapped[str] = mapped_column(String(100))
+    amount_minor: Mapped[int] = mapped_column(Integer)
+    kind: Mapped[str] = mapped_column(String(16))
+    recorded_by: Mapped[str] = mapped_column(String(100))
+    paid_on: Mapped[date] = mapped_column(Date, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Cost(Base):
+    __tablename__ = "control_costs"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=identifier)
+    period: Mapped[str] = mapped_column(String(7), index=True)
+    category: Mapped[str] = mapped_column(String(24))
+    amount_minor: Mapped[int] = mapped_column(Integer)
+    reference: Mapped[str] = mapped_column(String(100), unique=True)
+    deployment_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    recorded_by: Mapped[str] = mapped_column(String(100))
+    state: Mapped[str] = mapped_column(String(16), default="recorded")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Alert(Base):
+    __tablename__ = "control_alerts"
+    fingerprint: Mapped[str] = mapped_column(String(160), primary_key=True)
+    deployment_id: Mapped[str | None] = mapped_column(String(36), nullable=True, index=True)
+    code: Mapped[str] = mapped_column(String(64))
+    severity: Mapped[str] = mapped_column(String(16))
+    state: Mapped[str] = mapped_column(String(16), default="open")
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    acknowledged_by: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class Notification(Base):
+    __tablename__ = "control_notifications"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=identifier)
+    fingerprint: Mapped[str] = mapped_column(String(160), index=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+    state: Mapped[str] = mapped_column(String(16), default="pending")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    next_attempt: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+
+class OperatorAudit(Base):
+    __tablename__ = "control_audit"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    actor: Mapped[str] = mapped_column(String(100))
+    action: Mapped[str] = mapped_column(String(64))
+    object_id: Mapped[str] = mapped_column(String(100))
+    detail: Mapped[dict] = mapped_column(JSON, default=dict)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

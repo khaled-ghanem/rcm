@@ -42,7 +42,7 @@ class HybridAgent(PlaybookAgent):
                 else d for d in out]
 
     def _finish(self, package: Package) -> Package:
-        if self.writer is not None and package.sending():
+        if self.writer is not None and package.letter_en:  # a correction alone has no letter to polish
             package.letter_en = polish(self.writer, package.letter_en)
             package.letter_ar = polish(self.writer, package.letter_ar)
         calls = tokens_in = tokens_out = 0

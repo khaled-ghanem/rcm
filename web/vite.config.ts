@@ -19,12 +19,12 @@ function shareTags(siteUrl: string): Plugin {
     transformIndexHtml: () => [
       meta("property", "og:type", "website"),
       meta("property", "og:site_name", "Teriaq | ترياق"),
-      meta("property", "og:title", "ترياق | نسترد إيرادكم المرفوض، ونمنع تكراره"),
-      meta("property", "og:description", "ذكاء اصطناعي لدورة الإيرادات الصحية، يُبنى على بيانات منشأتكم. AI that recovers denied revenue and prevents the next denial."),
+      meta("property", "og:title", "ترياق | استرد المطالبات المرفوضة في NPHIES قبل أن تنتهي مهلتها"),
+      meta("property", "og:description", "كل بند مرفوض: يُرسل الآن، أو تنقصه ورقة واحدة، أو لا يستحق الاعتراض. ترياق يقول لك أيّها ويكتب الرد. Denied NPHIES claims, sorted and answered."),
       meta("property", "og:image", `${origin}/og-image.png`),
       meta("property", "og:image:width", "1200"),
       meta("property", "og:image:height", "630"),
-      meta("property", "og:image:alt", "ترياق: نسترد إيرادكم المرفوض، ونمنع تكراره"),
+      meta("property", "og:image:alt", "ترياق: استرداد المطالبات المرفوضة في NPHIES"),
       ...(origin ? [meta("property", "og:url", `${origin}/`)] : []),
       meta("name", "twitter:card", "summary_large_image"),
     ],
@@ -36,10 +36,11 @@ function shareTags(siteUrl: string): Plugin {
 // APP_BASE serves the platform under a path (one address for both, e.g. the dev server: the site at /, the platform
 // at /app/); on its own domain it stays "/".
 export default defineConfig(({ mode }) => ({
+  define: mode === "control" ? { "import.meta.env.VITE_TARGET": JSON.stringify("control") } : {},
   base: mode === "site" ? "/" : process.env.APP_BASE ?? "/",
   plugins: [react(), shareTags(loadEnv(mode, ".", "VITE_").VITE_SITE_URL ?? "")],
   server: { proxy: { "/v1": target, "/healthz": target } },
-  build: { outDir: mode === "site" ? "dist/site" : "dist/app", emptyOutDir: true },
+  build: { outDir: mode === "site" ? "dist/site" : mode === "control" ? "dist/control" : "dist/app", emptyOutDir: true },
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],

@@ -61,6 +61,8 @@ def reach(db: Session, user, services: Iterable[str] | None = None) -> Reach:
 def _person(db: Session, user) -> Reach:
     if user.support is not None or user.role == "admin" or user.user_id.startswith("demo:"):
         return None
+    if getattr(user, "key_id", None) is not None:
+        return frozenset([user.site_id]) if user.site_id is not None else None
     if user.user_id.startswith("key:"):
         key = db.scalar(select(ApiKey).where(ApiKey.tenant_id == user.tenant_id,
                                              ApiKey.prefix == user.user_id.removeprefix("key:")))
@@ -137,5 +139,6 @@ def guard_package(request, user, package_id: int) -> None:
     with request.app.state.sessions() as db:
         row = db.get(RecoveryPackage, package_id)
         ref = row.claim_ref if row is not None and row.tenant_id == user.tenant_id else None
-    if ref is not None:
-        guard_claim(request, user, ref, ("recovery",))
+    if ref is None:
+        raise ApiError(404, "not_found", "Claim or reply not found")
+    guard_claim(request, user, ref, ("recovery",))

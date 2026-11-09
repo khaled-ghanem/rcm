@@ -75,7 +75,7 @@ def recall_at_precision(y: object, p: object, target: float) -> float:
     precision = tp / np.arange(1, len(ys) + 1)
     recall = tp / ys.sum()
     ok = precision >= target
-    return float(recall[ok].max()) if ok.any() else 0.0
+    return float(np.max(recall[ok])) if ok.any() else 0.0
 
 
 def threshold_at_precision(y: object, p: object, target: float) -> float:
@@ -86,7 +86,7 @@ def threshold_at_precision(y: object, p: object, target: float) -> float:
     order = np.argsort(-p_, kind="stable")
     precision = np.cumsum(y_[order]) / np.arange(1, len(y_) + 1)
     ok = np.flatnonzero(precision >= target)
-    return float(p_[order][ok.max()]) if len(ok) else float("nan")
+    return float(p_[order][int(np.max(ok))]) if len(ok) else float("nan")
 
 
 def lift_at_top(y: object, p: object, fraction: float = 0.1) -> float:
@@ -146,7 +146,7 @@ def paired_bootstrap_delta(
 def evaluate_binary(y: object, p: object) -> dict[str, float]:
     return {
         "n": int(len(np.asarray(y))),
-        "positive_rate": float(np.mean(y)) if len(np.asarray(y)) else float("nan"),
+        "positive_rate": float(np.mean(np.asarray(y, dtype=float))) if len(np.asarray(y)) else float("nan"),
         "pr_auc": pr_auc(y, p),
         "roc_auc": roc_auc(y, p),
         "logloss": logloss(y, p),

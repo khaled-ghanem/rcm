@@ -134,7 +134,11 @@ class S3Store:
 
     def get_bytes(self, key: str) -> bytes:
         try:
-            return self._s3.get_object(Bucket=self.bucket, Key=self._key(key))["Body"].read()
+            body = self._s3.get_object(Bucket=self.bucket, Key=self._key(key))["Body"]
+            try:
+                return body.read()
+            finally:
+                body.close()
         except self._errors as exc:
             raise StoreError(f"s3 get failed: {type(exc).__name__}") from None
 

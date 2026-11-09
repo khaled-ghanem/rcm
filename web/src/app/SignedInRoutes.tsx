@@ -1,11 +1,17 @@
+import { WorkspacePanel } from "./components/workspace/WorkspacePanel";
+import { PrivacyPanel } from "./components/workspace/PrivacyPanel";
 import type { ReactNode } from "react";
-import { canApprove, canChange } from "../shared/roles";
+import { canApprove, canChange, desksOf } from "../shared/roles";
 import { Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { useAuth } from "./auth";
 import { CheckPanel } from "./components/claims/CheckPanel";
 import { CodesPanel } from "./components/claims/CodesPanel";
 import { RecoverPanel } from "./components/claims/RecoverPanel";
 import { TriagePanel } from "./components/claims/TriagePanel";
+import { CardsPanel } from "./components/claims/CardsPanel";
+import { StylePanel } from "./components/claims/StylePanel";
+import { ReportPanel } from "./components/claims/ReportPanel";
+import { BenchSettings, RecoverySettings } from "./components/claims/RecoverySettings";
 import { ServicePage } from "./components/ServicePage";
 import { AppFooter } from "./components/AppFooter";
 import { AppHeader } from "./components/AppHeader";
@@ -28,14 +34,13 @@ import { IntelligencePage } from "./pages/IntelligencePage";
 import { LivePage } from "./pages/LivePage";
 import { ModelPage } from "./pages/ModelPage";
 import { PayersPage } from "./pages/PayersPage";
-import { RecoveryPage } from "./pages/RecoveryPage";
 import { ReviewPage } from "./pages/ReviewPage";
 import { RulesPage } from "./pages/RulesPage";
 import { TodayPage } from "./pages/TodayPage";
-import { UploadCenterPage } from "./pages/UploadCenterPage";
 import { WorkspacePage } from "./pages/WorkspacePage";
 import { WorklistPage } from "./pages/WorklistPage";
 import { productsOf, type Product } from "../shared/products";
+import { INTAKE, type FileType } from "../shared/templates";
 
 /*
  * The signed-in app and the admin console, loaded after sign-in (their own chunk): the home page and the sign-in
@@ -46,7 +51,7 @@ import { productsOf, type Product } from "../shared/products";
 function AppFrame({ children }: { children: ReactNode }) {
   return (
     <BranchProvider>
-      <div className="site">
+      <div className="site app-shell">
         <SkipLink />
         <AppHeader />
         <SubscriptionBanner />
@@ -71,12 +76,39 @@ function Triage() {
 
 function Recovery() {
   const { me } = useAuth();
-  return <RecoverPanel canEdit={canChange(me, "recovery")} canApprove={canApprove(me, "recovery")} reloadKey={0} />;
+  return <RecoverPanel canEdit={canChange(me, "recovery")} canApprove={desksOf(me).length > 0} reloadKey={0} />;
+}
+
+/** Recovery's settings, out of the daily tabs: the criteria cards and the letter style, reached from the action bar. */
+/** The criteria cards: an organization's own are approved by its claims physician (C31). */
+function Cards() {
+  const { me } = useAuth();
+  return <RecoverySettings at="cards"><CardsPanel decides={desksOf(me).includes("physician")} /></RecoverySettings>;
+}
+
+/** The organization's style guide for letters: edited and activated by the administrator (backlog 16). */
+function Style() {
+  const { me } = useAuth();
+  return <RecoverySettings at="style"><StylePanel canEdit={me?.role === "admin"} /></RecoverySettings>;
+}
+
+/** The scorecard and the prevention report; by treating doctor only for the physicians and the administrator (C50). */
+function Report() {
+  const { me } = useAuth();
+  return <ReportPanel doctors={me?.role === "admin" || desksOf(me).includes("physician")} canEdit={canChange(me, "recovery")}
+    canApprove={me?.role === "admin" || desksOf(me).includes("specialist")} />;
 }
 
 function Codes() {
   const { me } = useAuth();
   return <CodesPanel canEdit={canChange(me, "documentation") || canChange(me, "claims")} />;
+}
+
+/** The old upload centre: each file now goes to the service that reads it, in that service's own intake. */
+export function UploadMoved() {
+  const { search } = useLocation();
+  const type = new URLSearchParams(search).get("type") as FileType | "nphies" | null;
+  return <Navigate to={type && type in INTAKE ? INTAKE[type] : "/"} replace />;
 }
 
 /** Old addresses (bookmarks, links in e-mails) keep working. */
@@ -90,7 +122,7 @@ function Claims() {
   const { search } = useLocation();
   const tab = new URLSearchParams(search).get("tab");
   if (tab === "codes") return <Navigate to="/documentation/codes" replace />;
-  if (tab === "data") return <Navigate to="/upload?type=claims" replace />;
+  if (tab === "data") return <Navigate to="/claims#intake" replace />;
   if (tab === "recover") return <Navigate to="/recovery" replace />;
   return <ServicePage service="claims" actions={null}><CheckPanel /></ServicePage>;
 }
@@ -118,6 +150,8 @@ export function AdminRoutes() {
       <Routes>
         <Route index element={<AdminHome />} />
         <Route path="users" element={<AdminUsersPage />} />
+        <Route path="workspace" element={<WorkspacePanel />} />
+        <Route path="privacy" element={<PrivacyPanel />} />
         <Route path="subscription" element={<AdminSubscriptionPage />} />
         <Route path="security" element={<AdminSecurityPage />} />
         <Route path="activity" element={<AdminActivityPage />} />
@@ -140,11 +174,24 @@ export function AppRoutes() {
     <AppFrame>
       <Routes>
         <Route path="/" element={<WorkspacePage />} />
-        <Route path="/upload" element={<UploadCenterPage />} />
+        <Route path="/upload" element={<UploadMoved />} />
         <Route path="/account" element={<AccountPage />} />
-        <Route path="/recovery" element={<Has product="recovery"><ServicePage service="recovery"><Triage /></ServicePage></Has>} />
-        <Route path="/recovery/queue" element={<Has product="recovery"><ServicePage service="recovery"><Recovery /></ServicePage></Has>} />
-        <Route path="/recovery/cases" element={<Has product="recovery"><ServicePage service="recovery"><RecoveryPage embedded /></ServicePage></Has>} />
+        <Route path="/recovery" element={<Has product="recovery"><ServicePage service="recovery" compact><Triage /></ServicePage></Has>} />
+        <Route path="/recovery/queue" element={<Has product="recovery"><ServicePage service="recovery" compact><Recovery /></ServicePage></Has>} />
+        {/* the old appeal cases from answer files: their lines are in the denied lines now (the data stays in Insights) */}
+        <Route path="/recovery/cases" element={<Navigate to="/recovery" replace />} />
+        <Route path="/recovery/settings" element={<Navigate to="/recovery/settings/cards" replace />} />
+        <Route path="/settings/privacy" element={<PrivacyPanel />} />
+        <Route path="/settings/workspace" element={<WorkspacePanel />} />
+        <Route path="/recovery/settings/team" element={<Has product="recovery"><ServicePage service="recovery" compact><RecoverySettings at="team"><WorkspacePanel /></RecoverySettings></ServicePage></Has>} />
+        <Route path="/recovery/settings/privacy" element={<Has product="recovery"><ServicePage service="recovery" compact><RecoverySettings at="privacy"><PrivacyPanel /></RecoverySettings></ServicePage></Has>} />
+        <Route path="/recovery/settings/cards" element={<Has product="recovery"><ServicePage service="recovery" compact><Cards /></ServicePage></Has>} />
+        <Route path="/recovery/settings/style" element={<Has product="recovery"><ServicePage service="recovery" compact><Style /></ServicePage></Has>} />
+        <Route path="/recovery/settings/bench" element={<Has product="recovery"><ServicePage service="recovery" compact><RecoverySettings at="bench"><BenchSettings /></RecoverySettings></ServicePage></Has>} />
+        {/* the old addresses of the two settings pages */}
+        <Route path="/recovery/cards" element={<Navigate to="/recovery/settings/cards" replace />} />
+        <Route path="/recovery/style" element={<Navigate to="/recovery/settings/style" replace />} />
+        <Route path="/recovery/report" element={<Has product="recovery"><ServicePage service="recovery" compact><Report /></ServicePage></Has>} />
         <Route path="/prior-auth" element={<Has product="prior_auth"><ServicePage service="prior_auth"><TodayPage /></ServicePage></Has>} />
         <Route path="/prior-auth/worklist" element={<Has product="prior_auth"><ServicePage service="prior_auth"><WorklistPage /></ServicePage></Has>} />
         <Route path="/prior-auth/worklist/:id" element={<Has product="prior_auth"><ServicePage service="prior_auth"><WorklistPage /></ServicePage></Has>} />
@@ -156,7 +203,7 @@ export function AppRoutes() {
         <Route path="/insights" element={<Has product="insights"><ServicePage service="insights"><IntelligencePage /></ServicePage></Has>} />
         <Route path="/worklist" element={<OldWorklist />} />
         <Route path="/worklist/:id" element={<OldWorklist />} />
-        <Route path="/files" element={<Navigate to="/upload?type=requests" replace />} />
+        <Route path="/files" element={<Navigate to="/prior-auth#intake" replace />} />
         <Route path="/live" element={<Navigate to="/prior-auth/live" replace />} />
         <Route path="/intelligence" element={<Navigate to="/insights" replace />} />
         <Route path="/dictation" element={<Navigate to="/documentation" replace />} />

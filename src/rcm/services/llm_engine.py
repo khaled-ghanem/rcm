@@ -24,7 +24,7 @@ from typing import Any
 
 import httpx
 
-from rcm.advice.llm import ClaudeClient, GeminiClient, LlmClient, LlmError, new_usage
+from rcm.advice.llm import ClaudeClient, GeminiClient, LlmClient, LlmError, json_text, new_usage
 from rcm.logging import get_logger
 
 log = get_logger(__name__)
@@ -149,7 +149,7 @@ class LocalLlmClient:
         self.usage = engine.usage
 
     def generate_json(self, system: str, prompt: str, schema: dict | None = None) -> str:
-        text = self.engine.chat(system, prompt, schema or {"type": "object"}, self.max_tokens, self.temperature)
+        text = json_text(self.engine.chat(system, prompt, schema or {"type": "object"}, self.max_tokens, self.temperature))
         try:
             json.loads(text)
         except json.JSONDecodeError:

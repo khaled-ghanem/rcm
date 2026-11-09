@@ -10,6 +10,8 @@
 #   ~/teriaq-demo/.env             secrets made on the instance (deploy.sh); the model key goes in with make demo-llm-key
 name: teriaq-demo
 x-env: &env
+  RCM_PRODUCT_PROFILE: suite
+  RCM_RELEASE: ${RCM_RELEASE:-unversioned}
   RCM_ENV: prod
   RCM_DATABASE_URL: sqlite:////app/data/db/rcm.db
   RCM_DEMO_TENANT: sandbox
@@ -17,6 +19,9 @@ x-env: &env
   RCM_BOOTSTRAP_ADMIN_TENANT: teriaq
   RCM_PULL_MODELS_ON_START: "0"
   RCM_TENANT_MODELS_MAX: "0"
+  # synthetic data only: nobody is made to set up two-step sign-in here (whoever turned it on is still asked, and a
+  # browser they trust skips the code for 30 days); the subscribers' platform (docker/ec2) keeps it required
+  REQUIRE_MFA: "0"
 services:
   api:
     image: teriaq-demo-api
@@ -24,7 +29,8 @@ services:
       context: ../..
       dockerfile: docker/Dockerfile.api
       args:
-        EXTRAS: aws,claude
+        RCM_RELEASE: ${RCM_RELEASE:-unversioned}
+        EXTRAS: aws,claude,ocr
     env_file: ${HOME}/teriaq-demo/.env
     environment:
       <<: *env
@@ -35,6 +41,7 @@ services:
     volumes:
       - ${HOME}/teriaq-demo/models:/app/models:ro
       - ${HOME}/teriaq-demo/reference_data:/app/data/reference:ro
+      - runtime-data:/app/data
       - appdata:/app/data/db
       - batches:/app/data/batches
     ports:
@@ -86,6 +93,7 @@ services:
       - booking
     restart: unless-stopped
 volumes:
+  runtime-data:
   appdata:
   batches:
   demodata:

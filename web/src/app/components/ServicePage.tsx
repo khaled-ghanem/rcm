@@ -1,54 +1,46 @@
 import type { ReactNode } from "react";
 import { Link, NavLink } from "react-router-dom";
-import { useAuth } from "../auth";
 import { useT, useTitle, type MsgKey } from "../../shared/i18n";
 import { SERVICES, type Product } from "../../shared/products";
 import { Icon } from "../../shared/components/Icon";
-import { ServiceGlyph } from "../../shared/components/ServiceGlyph";
 
 /**
- * Every service page starts the same way: where you are (Home / service), what the service does in one line, its
- * main action, and its views as tabs. The page content follows in the standard frame.
+ * Every service page starts the same plain way: its name, what it does in one line, and its views as tabs. The header
+ * above already says where you are, and each service takes its file in its own intake below, so there is no
+ * breadcrumb, no icon tile and no second upload button here. A result page names itself (`title`) and links back.
  */
-export function ServicePage({ service, children, actions, title }: {
+export function ServicePage({ service, children, actions, title, compact = false }: {
   service: Product;
   children: ReactNode;
-  /** Replaces the service's main action (e.g. a page that is itself that action). */
+  /** An action of this page only (rare: most pages act inside their content). */
   actions?: ReactNode;
   /** A more specific title than the service name (a result page). */
   title?: string;
+  /** A work page used all day (Recovery): the name, the tabs and the page's own actions (`#svc-actions`, filled by the
+   * page through a portal) on one short row, no sentence about the service, and the full width of the screen. */
+  compact?: boolean;
 }) {
   const t = useT();
-  const { me } = useAuth();
   const svc = SERVICES[service];
   const views = svc.views;
-  const canAct = me?.role !== "viewer";
-  useTitle(title ?? t(`svc.${service}.name` as MsgKey));
-  const action = actions !== undefined ? actions : canAct && (
-    <Link to={svc.action.to} className={`btn ${service === "recovery" ? "btn-gold" : "btn-primary"}`}>
-      <Icon name={svc.action.icon} size={18} />{t(svc.action.label)}
-    </Link>
-  );
+  const name = t(`svc.${service}.name` as MsgKey);
+  useTitle(title ?? name);
   return (
     <>
-      <div className={`svc-head${service === "recovery" ? " is-gold" : ""}`}>
-        <div className={`svc-head-inner${views.length ? "" : " no-tabs"}`}>
-          <nav className="crumbs" aria-label={t("site.breadcrumbs")}>
-            <Link to="/">{t("app.workspace")}</Link>
-            <Icon name="chevron" size={14} flip />
-            <span aria-current={title ? undefined : "page"}>{t(`svc.${service}.name` as MsgKey)}</span>
-            {title && <><Icon name="chevron" size={14} flip /><span aria-current="page" dir="auto">{title}</span></>}
-          </nav>
+      <div className={`svc-head${compact ? " is-compact" : ""}`}>
+        <div className={`svc-head-inner${views.length && !title ? "" : " no-tabs"}`}>
           <div className="svc-head-main">
-            <ServiceGlyph id={service} size="lg" />
             <div className="svc-head-text">
-              <h1 dir="auto">{title ?? t(`svc.${service}.name` as MsgKey)}</h1>
-              <p>{t(`svc.${service}.tagline` as MsgKey)}</p>
+              {title && (
+                <Link to={svc.home} className="svc-back"><Icon name="chevron" size={14} />{name}</Link>
+              )}
+              <h1 dir="auto">{title ?? name}</h1>
+              {!title && !compact && <p>{t(`svc.${service}.work` as MsgKey)}</p>}
             </div>
-            {action && <div className="svc-head-actions">{action}</div>}
+            {actions && <div className="svc-head-actions">{actions}</div>}
           </div>
-          {views.length > 0 && (
-            <nav className="svc-tabs" aria-label={t(`svc.${service}.name` as MsgKey)}>
+          {views.length > 0 && !title && (
+            <nav className="svc-tabs" aria-label={name}>
               {views.map((v) => (
                 <NavLink key={v.to} to={v.to} end={v.end} className={({ isActive }) => `svc-tab${isActive ? " is-active" : ""}`}>
                   {t(v.label)}
@@ -56,9 +48,10 @@ export function ServicePage({ service, children, actions, title }: {
               ))}
             </nav>
           )}
+          {compact && <div className="svc-head-actions svc-slot" id="svc-actions" />}
         </div>
       </div>
-      <div className="page">{children}</div>
+      <div className={`page${compact ? " is-wide" : ""}`}>{children}</div>
     </>
   );
 }

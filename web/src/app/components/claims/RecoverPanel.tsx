@@ -1,158 +1,88 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import {
-  PACKAGE_STATUSES, getAgentSummary, getPatterns, getQueue, type AgentSummary, type Pattern, type QueuePage, type QueueRow,
-} from "../../../shared/api/claims";
+import { FOLLOWUP_STAGES, getFollowup, type FollowupPage, type FollowupRow, type FollowupStage } from "../../../shared/api/claims";
 import { errorMessage } from "../../../shared/api/client";
-import { useAuth } from "../../auth";
-import { enumLabel, useNameIn, useT } from "../../../shared/i18n";
-import { useFmt } from "../../../shared/i18n/format";
-import { Disclosure, ErrorBanner, Ltr, Spinner } from "../../../shared/components/Common";
+import { ErrorBanner, Ltr, Spinner } from "../../../shared/components/Common";
 import { Icon } from "../../../shared/components/Icon";
-import { LetterVignette } from "../../../shared/components/Vignettes";
-import { RowDeadline } from "./Deadline";
+import { useNameIn, useT } from "../../../shared/i18n";
+import { useFmt } from "../../../shared/i18n/format";
+import { useAuth } from "../../auth";
+import { ClaimsFileDrop } from "./ClaimsFileDrop";
 import { PackageDrawer } from "./PackageDrawer";
+import { RowDeadline } from "./Deadline";
 
-const PATTERN_FLOOR = 1000; // SAR: smaller groups are not worth a dispute of their own
 const PAGE_SIZE = 25;
 
-/** The work queue of denied claims, most urgent first, and the agent's package for each. */
 export function RecoverPanel({ canEdit, canApprove = canEdit, reloadKey }: { canEdit: boolean; canApprove?: boolean; reloadKey: number }) {
   const { token } = useAuth();
   const t = useT();
-  const nameIn = useNameIn();
   const fmt = useFmt();
-  const [queue, setQueue] = useState<QueuePage | null>(null);
-  const [payers, setPayers] = useState<string[]>([]);
-  const [summary, setSummary] = useState<AgentSummary | null>(null);
-  const [patterns, setPatterns] = useState<Pattern[]>([]);
-  const [error, setError] = useState<unknown>(null);
-  const [status, setStatus] = useState("");
+  const nameIn = useNameIn();
+  const [data, setData] = useState<FollowupPage | null>(null);
+  const [stage, setStage] = useState<FollowupStage | "">("");
   const [payer, setPayer] = useState("");
-  const [open, setOpen] = useState<QueueRow | null>(null); // kept when a change moves the claim to another page
   const [page, setPage] = useState(1);
-
+  const [open, setOpen] = useState<FollowupRow | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [upload, setUpload] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const requestId = useRef(0);
   const load = useCallback(() => {
     if (!token) return;
-    getQueue(token, { payer: payer || undefined, status: status || undefined, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE })
+    const id = ++requestId.current;
+    setLoading(true);
+    getFollowup(token, { stage: stage || undefined, payer: payer || undefined, offset: (page - 1) * PAGE_SIZE, limit: PAGE_SIZE })
       .then((r) => {
-        setQueue(r);
-        setOpen((o) => (o ? r.claims.find((x) => x.claim_ref === o.claim_ref) ?? o : o));
-        if (!payer) setPayers(r.payers); // the full list, kept while one payer is picked
+        if (id !== requestId.current) return;
+        setData(r);
         setError(null);
+        setOpen((x) => x ? r.claims.find((y) => y.claim_ref === x.claim_ref) ?? x : null);
       })
-      .catch((e) => setError(e));
-    getAgentSummary(token).then(setSummary).catch(() => setSummary(null));
-    getPatterns(token, PATTERN_FLOOR).then((r) => setPatterns(r.patterns.slice(0, 8))).catch(() => setPatterns([]));
-  }, [token, payer, status, page]);
-  useEffect(load, [load, reloadKey]);
-
-  const rows = queue?.claims ?? [];
-  const pages = Math.max(1, Math.ceil((queue?.total ?? 0) / PAGE_SIZE));
-  const current = Math.min(page, pages);
-  const filtered = Boolean(payer || status);
-
-  if (queue === null && error == null) return <Spinner label={t("common.loading")} />;
-  return (
-    <section aria-labelledby="recover-h">
-      <h2 id="recover-h" className="sr-only">{t("claims.tab.recover")}</h2>
-      <ErrorBanner message={error == null ? null : errorMessage(error, t)} />
-      {queue && queue.total === 0 && !filtered && (
-        <section className="onboard is-dark" data-testid="agent-empty" aria-labelledby="agent-empty-h">
-          <div>
-            <h3 id="agent-empty-h">{t("agent.empty.title")}</h3>
-            <p>{t("agent.empty.body")}</p>
-            <ol>{(["rec.onboard.1", "rec.onboard.2", "rec.onboard.3"] as const).map((k) => <li key={k}>{t(k)}</li>)}</ol>
-            <div className="onboard-actions">
-              {canEdit && <Link to="/upload?type=claims" className="btn btn-gold btn-lg"><Icon name="upload" size={18} />{t("svc.recovery.action")}</Link>}
-              <Link to="/recovery/cases" className="btn btn-lg hero-secondary">{t("rec.onboard.cases")}</Link>
-            </div>
-          </div>
-          <LetterVignette />
-        </section>
-      )}
-      {queue && (queue.total > 0 || filtered) && (
-        <>
-          <ul className="kpis" data-testid="agent-kpis">
-            <li className="kpi kpi-accent"><span className="kpi-label">{t("agent.kpi.queue")}</span><span className="kpi-value"><Ltr>{fmt.num(queue.total)}</Ltr></span>
-              {summary?.packages.draft ? <span className="kpi-sub">{t("agent.kpi.toReview", { n: fmt.num(summary.packages.draft) })}</span> : null}</li>
-            <li className="kpi kpi-red"><span className="kpi-label">{t("agent.kpi.stake")}</span><span className="kpi-value"><Ltr>{fmt.amount(queue.at_stake)}</Ltr> <small>{t("kpi.sar")}</small></span></li>
-            {summary && <li className="kpi kpi-yellow"><span className="kpi-label">{t("agent.kpi.expected")}</span><span className="kpi-value"><Ltr>{fmt.amount(summary.expected_recovery)}</Ltr> <small>{t("kpi.sar")}</small></span></li>}
-            {summary && <li className="kpi kpi-green"><span className="kpi-label">{t("agent.kpi.recovered")}</span><span className="kpi-value"><Ltr>{fmt.amount(summary.recovered)}</Ltr> <small>{t("kpi.sar")}</small></span></li>}
-          </ul>
-
-          {patterns.length > 0 && (
-            <Disclosure title={t("agent.patterns.title")} icon="payer" testId="agent-patterns">
-              <p className="muted small">{t("agent.patterns.lede")}</p>
-              <div className="table-wrap">
-                <table>
-                  <thead><tr><th>{t("agent.col.payer")}</th><th>{t("agent.patterns.reason")}</th><th className="num">{t("agent.col.stake")}</th></tr></thead>
-                  <tbody>
-                    {patterns.map((p) => (
-                      <tr key={`${p.payer}|${p.reason_code}`}><td dir="auto">{nameIn(p.payer, p.payer_ar)}</td><td><Ltr>{p.reason_code}</Ltr></td><td className="num"><Ltr>{fmt.amount(p.at_stake)}</Ltr></td></tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Disclosure>
-          )}
-
-          <div className="filter-row" data-testid="agent-filters">
-            <label className="field">
-              <span>{t("agent.filter.status")}</span>
-              <select value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }}>
-                <option value="">{t("agent.filter.all")}</option>
-                <option value="new">{t("agent.status.new")}</option>
-                {PACKAGE_STATUSES.map((s) => <option key={s} value={s}>{enumLabel(t, "pkgStatus", s)}</option>)}
-              </select>
-            </label>
-            <label className="field">
-              <span>{t("agent.filter.payer")}</span>
-              <select value={payer} onChange={(e) => { setPayer(e.target.value); setPage(1); }}>
-                <option value="">{t("agent.filter.all")}</option>
-                {payers.map((p) => <option key={p} value={p} dir="auto">{p}</option>)}
-              </select>
-            </label>
-          </div>
-          <p className="muted small" data-testid="agent-count">{t("agent.count", { n: fmt.num(queue.total) })}</p>
-          {rows.length === 0 ? <p className="unavailable">{t("agent.none")}</p> : (
-            <div className="table-wrap">
-              <table data-testid="agent-table">
-                <thead>
-                  <tr>
-                    <th>{t("agent.col.claim")}</th><th>{t("agent.col.payer")}</th><th className="num">{t("agent.col.items")}</th>
-                    <th className="num">{t("agent.col.stake")}</th><th className="num">{t("agent.col.expected")}</th><th>{t("agent.col.deadline")}</th>
-                    <th>{t("agent.col.package")}</th><th><span className="sr-only">{t("agent.open")}</span></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((r) => (
-                    <tr key={r.claim_ref} data-claim={r.claim_ref} data-testid="agent-row">
-                      <td><Ltr>{r.claim_ref}</Ltr></td>
-                      <td dir="auto">{nameIn(r.payer, r.payer_ar)}</td>
-                      <td className="num"><Ltr>{fmt.num(r.denied_items)}</Ltr></td>
-                      <td className="num"><Ltr>{fmt.amount(r.at_stake)}</Ltr></td>
-                      <td className="num">{r.package ? <Ltr>{fmt.amount(r.package.priority)}</Ltr> : "-"}</td>
-                      <td><RowDeadline row={r} /></td>
-                      <td>{r.package ? <span className={`status-chip pkg-${r.package.status}`}>{enumLabel(t, "pkgStatus", r.package.status)}</span>
-                        : <span className="status-chip">{t("agent.status.new")}</span>}</td>
-                      <td><button type="button" className="btn" onClick={() => setOpen(r)} aria-label={t("agent.openClaim", { claim: r.claim_ref })}>{t("agent.open")}</button></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-          {pages > 1 && (
-            <nav className="pager" aria-label={t("rec.pager")}>
-              <button type="button" className="btn" disabled={current <= 1} onClick={() => setPage(current - 1)}>{t("rec.prev")}</button>
-              <span className="muted"><Ltr>{current} / {pages}</Ltr></span>
-              <button type="button" className="btn" disabled={current >= pages} onClick={() => setPage(current + 1)}>{t("rec.next")}</button>
-            </nav>
-          )}
-        </>
-      )}
-      {open && <PackageDrawer row={open} canEdit={canEdit} canApprove={canApprove} onChanged={load} onClose={() => setOpen(null)} />}
-    </section>
-  );
+      .catch((e) => { if (id === requestId.current) setError(e); })
+      .finally(() => { if (id === requestId.current) setLoading(false); });
+  }, [token, stage, payer, page]);
+  useEffect(() => { load(); return () => { requestId.current += 1; }; }, [load, reloadKey]);
+  const pages = Math.max(1, Math.ceil((data?.total ?? 0) / PAGE_SIZE));
+  const filtered = Boolean(stage || payer);
+  return <section className="followup recovery-workspace" aria-labelledby="followup-h">
+    <header className="recovery-intro">
+      <div><p className="workspace-eyebrow">{t("ux.followup.eyebrow")}</p><h2 id="followup-h" className="view-title">{t("svc.recovery.view.queue")}</h2><p className="lede">{t("followup.lede")}</p></div>
+      <Link className="workspace-next" to="/recovery">{t("ux.followup.back")}</Link>
+    </header>
+    <ErrorBanner message={error ? errorMessage(error, t) : null} />
+    {data && <>
+      <p className="followup-summary" data-testid="followup-summary">{t("followup.summary", { approve: data.stages.to_approve, send: data.stages.to_send, wait: data.stages.waiting, late: data.overdue, answered: data.stages.answered })}</p>
+      <div className="followup-stages" role="group" aria-label={t("agent.filter.status")}>
+        {(["", ...FOLLOWUP_STAGES] as const).map((s, index) => <button type="button" className={`followup-stage${stage === s ? " is-active" : ""}`} aria-pressed={stage === s} key={s} onClick={() => { setStage(s); setPage(1); }}>
+          {s && index < 5 && <span className="stage-index" aria-hidden="true">{fmt.num(index)}</span>}
+          <span>{s ? t(`followup.stage.${s}`) : t("agent.filter.allClaims")}</span>
+          {s && <span className="wl-count">{fmt.num(data.stages[s])}</span>}
+        </button>)}
+      </div>
+      <div className="followup-tools">
+        <label className="field"><span>{t("agent.filter.payer")}</span><select value={payer} onChange={(e) => { setPayer(e.target.value); setPage(1); }}><option value="">{t("tri.filter.allPayers")}</option>{data.payers.map((p) => <option key={p}>{p}</option>)}</select></label>
+        {filtered && <button type="button" className="link-btn" onClick={() => { setStage(""); setPayer(""); setPage(1); }}>{t("ux.filters.reset")}</button>}
+        {canEdit && <button className="btn followup-import" type="button" onClick={() => setUpload((x) => !x)} aria-expanded={upload} aria-controls="followup-import"><Icon name="upload" size={16} />{t("followup.upload")}</button>}
+      </div>
+    </>}
+    {upload && <section id="followup-import" className="panel"><ClaimsFileDrop table="responses" compact onLoaded={() => { setUpload(false); load(); }} /></section>}
+    {loading && <div className="workspace-loading"><Spinner label={t("common.loading")} /></div>}
+    {error != null && !loading && <button type="button" className="btn" onClick={load}>{t("lines.retry")}</button>}
+    {data && !loading && error == null && <>
+      {!data.total ? <div className="workspace-empty" role="status"><Icon name="review" size={28} /><h3>{t(filtered ? "ux.followup.filtered" : "ux.followup.empty")}</h3><p>{t(filtered ? "ux.empty.filtered" : "ux.followup.emptyHint")}</p>{filtered ? <button type="button" className="btn" onClick={() => { setStage(""); setPayer(""); setPage(1); }}>{t("ux.filters.reset")}</button> : <Link className="btn btn-primary" to="/recovery">{t("ux.followup.back")}</Link>}</div> : <div className="table-wrap recovery-table-wrap"><table className="wl-table pkg-table followup-table" data-testid="followup-table">
+        <thead><tr><th>{t("agent.col.claim")}</th><th>{t("agent.col.payer")}</th><th>{t("followup.stage")}</th><th>{t("followup.waits")}</th><th>{t("tri.col.deadline")}</th><th><span className="sr-only">{t("tri.col.action")}</span></th></tr></thead>
+        <tbody>{data.claims.map((r) => <tr key={r.claim_ref} data-testid="agent-row" data-claim={r.claim_ref}>
+          <td data-label={t("agent.col.claim")}><button type="button" className="link-btn" aria-label={t("agent.openClaim", { claim: r.claim_ref })} onClick={() => setOpen(r)}><Ltr>{r.claim_ref}</Ltr></button><small className="cell-sub">{t("pkg.round", { round: r.package.round })} · {fmt.amount(r.at_stake)} {t("kpi.sar")}</small></td>
+          <td data-label={t("agent.col.payer")}><bdi>{nameIn(r.payer, r.payer_ar)}</bdi></td>
+          <td data-label={t("followup.stage")}><span className={`status-chip followup-${r.stage}`}>{t(`followup.stage.${r.stage}`)}</span>{r.answered_items.length > 0 && r.pending_items.length > 0 && <small className="cell-sub followup-partial">{t("followup.partial", { n: r.pending_items.length })}</small>}</td>
+          <td data-label={t("followup.waits")}>{t(`followup.next.${r.next_action}`)}</td>
+          <td data-label={t("tri.col.deadline")}>{r.stage === "answered" ? <span className="muted">{t("followup.responseRecorded")}</span> : r.stage === "closed" ? <span className="muted">{t("ux.followup.closed")}</span> : <RowDeadline row={r} />}</td>
+          <td className="followup-action"><button type="button" className="btn btn-sm" onClick={() => setOpen(r)}>{t(canEdit || canApprove ? `ux.followup.action.${r.next_action}` : "agent.open")}</button></td>
+        </tr>)}</tbody>
+      </table></div>}
+      <p className="followup-money-note"><Icon name="info" size={16} />{t("followup.moneyNote")}</p>
+      {pages > 1 && <nav className="pager" aria-label={t("rec.pager")}><button type="button" className="btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>{t("rec.prev")}</button><span>{page} / {pages}</span><button type="button" className="btn" disabled={page >= pages} onClick={() => setPage(page + 1)}>{t("rec.next")}</button></nav>}
+    </>}
+    {open && <PackageDrawer row={open} canEdit={canEdit} canApprove={canApprove} fourEyes={data?.four_eyes} onChanged={load} onClose={() => setOpen(null)} timeline={open.timeline} />}
+  </section>;
 }

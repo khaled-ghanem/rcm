@@ -1,3 +1,4 @@
+import { workspaceError } from "../../components/workspace/text";
 import { useCallback, useEffect, useState } from "react";
 import { listInvitations, listSites, type Invitation, type Site } from "../../../shared/api/admin";
 import { resetMfa } from "../../../shared/api/mfa";
@@ -58,7 +59,7 @@ function AccountRow({ a, self, services, sites, onChanged, onError }: {
       <td>
         <span className="user-cell">
           <span className="user-initial" aria-hidden="true">{(a.display_name || a.username).slice(0, 1)}</span>
-          <span><span dir="auto">{a.display_name}</span>{self && <span className="muted"> {t("users.you")}</span>}<small dir="ltr">{a.username}{a.email ? ` · ${a.email}` : ""}</small></span>
+          <span><span dir="auto">{a.display_name}</span>{self && <span className="muted"> {t("users.you")}</span>}<small dir="ltr">#{a.id} · {a.username}{a.email ? ` · ${a.email}` : ""}</small></span>
         </span>
       </td>
       <td>
@@ -165,7 +166,7 @@ export function AdminUsersPage() {
   }, [token]);
   useEffect(load, [load]);
 
-  const message = error == null ? null : codeMessage(error, t) ?? errorMessage(error, t);
+  const message = error == null ? null : workspaceError(error, t.lang === "ar") ?? codeMessage(error, t) ?? errorMessage(error, t);
   return (
     <section aria-labelledby="users-h">
       <h1 id="users-h">{t("users.title")}</h1>
@@ -190,7 +191,7 @@ export function AdminUsersPage() {
         </div>
         <InvitationsPanel scope={{ kind: "admin" }} invitations={invitations} services={services} sites={sites} onChanged={load} />
       </div>
-      {me?.role === "admin" && <div style={{ marginTop: "var(--s-7)" }}><ApiKeysPanel /></div>}
+      {me?.role === "admin" && (!me.products || me.products.some((s) => ["prior_auth", "claims", "documentation"].includes(s))) && <div style={{ marginTop: "var(--s-7)" }}><ApiKeysPanel /></div>}
     </section>
   );
 }

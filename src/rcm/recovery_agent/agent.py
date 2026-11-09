@@ -24,6 +24,7 @@ from datetime import date, timedelta
 
 from sqlalchemy.orm import Session, sessionmaker
 
+from rcm.recovery_agent.deadlines import for_item
 from rcm.recovery_agent.drafting import compose
 from rcm.recovery_agent.intake import DeniedItem, denied_items
 from rcm.recovery_agent.playbooks import Finding, Investigator
@@ -32,7 +33,9 @@ from rcm.recovery_agent.tools import CaseView, Evidence, Toolbox
 from rcm.recovery_agent.types import (
     ACTION_ACCEPT,
     ACTION_APPEAL,
+    ACTION_ASK_REASON,
     ACTION_CLINICIAN,
+    ACTION_CORRECT,
     ACTION_KNOWLEDGE,
     ACTION_NOT_RECOVERABLE,
     ACTION_REVIEW,
@@ -48,7 +51,7 @@ from rcm.recovery_agent.types import (
 )
 from rcm.recovery_agent.verify import verify
 from rcm.world.mechanisms import ROUTE_CORRECTED, ROUTE_DISPUTE, ROUTE_INFORMATION, ROUTE_JUSTIFIED
-from rcm.world.official import RESPONSE_DAYS, SOURCE_EXEC
+from rcm.world.official import SOURCE_EXEC
 
 ESCALATE = {ROUTE_CORRECTED: ROUTE_DISPUTE, ROUTE_JUSTIFIED: ROUTE_DISPUTE, ROUTE_INFORMATION: ROUTE_DISPUTE,
             ROUTE_DISPUTE: ROUTE_SETTLEMENT}
@@ -134,8 +137,9 @@ class PlaybookAgent:
                 entries.append((d, self._stop(finding, ("The payer's answer stands.", "قرار شركة التأمين قائم."))))
                 continue
             if LATE_CODE in answer.reason_codes:
-                entries.append((d, self._stop(finding, ("The reply was late; the denial stands.",
-                                                        "جاء الرد متأخرًا: الرفض قائم."))))
+                entries.append((d, Finding(ACTION_REVIEW, label="timeliness review",
+                                           note="The payer alleges a late reply. Review receipt, submission evidence and the applicable policy before closure.",
+                                           note_ar="تدعي شركة التأمين تأخر الرد. راجع تاريخ الاستلام وإثبات الإرسال والمهلة المطبقة قبل اتخاذ قرار الإغلاق.")))
             elif UNSUPPORTED.search(answer.remark):
                 entries.append((d, Finding(ACTION_REVIEW, label="payer disputes our evidence",
                                            note="The payer says our statements are not supported; a person reviews.",
@@ -190,7 +194,7 @@ class PlaybookAgent:
         out = []
         if any(f.action == ACTION_APPEAL for _d, f in entries):
             out += [tools.regulation(SOURCE_EXEC, r) for r in refs]
-        if any(f.action != ACTION_APPEAL and f.action in SENDING_ACTIONS for _d, f in entries):
+        if any(f.action == ACTION_ASK_REASON for _d, f in entries):
             out.append(tools.regulation(SOURCE_EXEC, "98"))
         return [e for e in out if e is not None]
 
@@ -203,9 +207,11 @@ class PlaybookAgent:
         tasks: list[dict] = []
         for d, f in entries:
             sending = f.action == ACTION_APPEAL
-            actions.append(ItemAction(d.item.seq, f.action, f.route if sending else None, list(f.assertions) if sending else [],
-                                      d.code, f.note, f.confidence if sending else 0.0, d.at_stake,
-                                      round(f.confidence * d.at_stake, 2) if sending else 0.0, note_ar=f.note_ar))
+            routed = sending or f.action == ACTION_CORRECT  # a correction keeps its way: resend, cancel and new, Communication
+            actions.append(ItemAction(d.item.seq, f.action, f.route if routed else None, list(f.assertions) if sending else [],
+                                      d.code, f.note, f.confidence if routed else 0.0, d.at_stake,
+                                      round(f.confidence * d.at_stake, 2) if routed else 0.0, note_ar=f.note_ar,
+                                      correction=f.corrections.get("kind") if f.action == ACTION_CORRECT else None))
             if sending:
                 attachments += [a for a in f.attachments if a not in attachments]
                 pa_refs += [r for r in f.corrections.get("pa_refs", []) if r not in pa_refs]
@@ -223,10 +229,7 @@ class PlaybookAgent:
 
     @staticmethod
     def _deadline(tools: Toolbox, case: CaseView, decided: date) -> date:
-        setting = tools.payer_setting(case.payer, "resubmission_window_days")
-        days = int(setting.data["value"]) if setting else None
-        if days is None:
-            clause = next((c for c in tools.clauses(case.payer, case.service_date, ("resubmission",))
-                           if c.data["meaning"].get("resubmission_window_days")), None)
-            days = int(clause.data["meaning"]["resubmission_window_days"]) if clause else RESPONSE_DAYS
-        return decided + timedelta(days=days)
+        windows = tools.resubmission_windows()
+        decisions = [i.last for i in case.items if i.cut]
+        return min((for_item(windows, case.payer, case.service_date, d)["date"] for d in decisions),
+                   default=decided + timedelta(days=windows(case.payer, case.service_date)))

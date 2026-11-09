@@ -79,7 +79,7 @@ built on 2026-10-27 (below).
   is stored), ten single-use recovery codes kept as HMACs. Routes in `api/mfa_routes.py`; columns
   `user_accounts.mfa_*` (alembic 0020).
 - Who: every administrator (Teriaq's owner included) at their next sign-in; a hospital may require it of everyone
-  (`/admin/security`, policy `admins | all`). `RCM_MFA_REQUIRED=0` turns the requirement off (development, tests only).
+  (`/admin/security`, policy `admins | all`). Since 2026-11-02 the server switch is `REQUIRE_MFA` (see Sessions).
 - Sign-in: a right password answers a five-minute ticket (`mfa: verify | enroll`) instead of a session; the ticket is
   never a session, dies when the password changes, and only completes its own step; five wrong codes in five minutes
   wait. Setting up shows a QR code (segno, SVG data address) and the key as text, then the recovery codes once.
@@ -88,6 +88,31 @@ built on 2026-10-27 (below).
   (`/admin/users`), the owner resets a hospital's admin (`/owner/hospitals/:id`, admins tab), the owner's own account
   from the command line (`python -m rcm.api.accounts mfa-reset --username ...`). Every step is audited; a support
   session can neither reset nor change the policy.
+
+## Sessions: staying signed in and trusted browsers (built 2026-11-02)
+
+The second step at every sign-in slowed the daily work down. Three changes keep it safe without asking again and again
+(`rcm/api/grants.py`, table `auth_grants`, alembic 0025):
+
+- **Who must use it.** `REQUIRE_MFA` (also `RCM_MFA_REQUIRED`) is on by default only with `RCM_ENV=prod`; the demo
+  server sets `REQUIRE_MFA=0`, development is off unless set. Teriaq's owner may make it `optional` for one
+  organization (`PUT /v1/owner/tenants/{id}/mfa`, policy `admins | all | optional`); a hospital admin can only pick
+  `admins` or `all`. Anyone who turned it on themselves is always asked for the code (except on a trusted browser).
+- **Trusted browser.** The code step has "Trust this browser for N days" (`RCM_TRUSTED_DEVICE_DAYS`, 30; 0 = never
+  offered), ticked by default with a warning for shared computers. The browser gets an HttpOnly, SameSite=Lax cookie
+  (`tq_dev_<account hash>`, path `/v1/auth`, Secure in prod) holding a random token kept only as an HMAC; the password
+  alone signs that person in there until it ends. A new password, a reset or re-made second step, a deactivated account,
+  or "Ask for the code everywhere again" on `/account` (`DELETE /v1/me/trusted-browsers`) ends it. One cookie per
+  account, so a shared workstation keeps each person's own; a cookie of one account never opens another.
+- **Staying signed in.** Every sign-in (password, code, SSO) also sets a refresh cookie (`tq_refresh`, HttpOnly,
+  SameSite=Lax, path `/v1/auth`), valid `RCM_REFRESH_DAYS` (30) after its last use. When the 12-hour session
+  (`RCM_SESSION_MINUTES`, 720) ends, the web app calls `POST /v1/auth/refresh` once (calls failing together share it)
+  and retries; on opening the app with an ended session it renews before showing the sign-in page. Each refresh
+  replaces the token; the one before works for 60 seconds (two tabs), after that showing it ends the grant (it was
+  copied). A refresh is checked like a sign-in: active account, same password, the branch's network, SSO enforcement,
+  a newly required second step; the role and console follow the account as it is now. `POST /v1/auth/logout` ends it
+  on sign-out; `DELETE /v1/me/sessions` ("Sign out of every browser" on `/account`) ends them all. Demo keys and support
+  sessions are never renewed (a demo sign-in clears any refresh cookie left in the browser).
 
 ## Phase 3: the hospital's own sign-in and each branch's data (built 2026-10-27)
 

@@ -44,11 +44,12 @@ export const SERVICES: Record<Product, Service> = {
     home: "/recovery",
     intro: "/services/recovery",
     icon: "recover",
-    action: { to: "/upload?type=claims", label: "svc.recovery.action", icon: "upload" },
+    action: { to: "/recovery#intake", label: "svc.recovery.action", icon: "upload" },
     views: [
       { to: "/recovery", label: "svc.recovery.view.triage", end: true },
       { to: "/recovery/queue", label: "svc.recovery.view.queue" },
-      { to: "/recovery/cases", label: "svc.recovery.view.cases" },
+      { to: "/recovery/report", label: "svc.recovery.view.report" },
+      { to: "/recovery/settings", label: "svc.recovery.view.settings" },
     ],
   },
   prior_auth: {
@@ -56,7 +57,7 @@ export const SERVICES: Record<Product, Service> = {
     home: "/prior-auth",
     intro: "/services/prior-auth",
     icon: "review",
-    action: { to: "/upload?type=requests", label: "svc.prior_auth.action", icon: "upload" },
+    action: { to: "/prior-auth#intake", label: "svc.prior_auth.action", icon: "upload" },
     views: [
       { to: "/prior-auth", label: "svc.prior_auth.view.overview", end: true },
       { to: "/prior-auth/worklist", label: "svc.prior_auth.view.worklist" },
@@ -87,7 +88,7 @@ export const SERVICES: Record<Product, Service> = {
     home: "/insights",
     intro: "/services/insights",
     icon: "chart",
-    action: { to: "/upload?type=answers", label: "svc.insights.action", icon: "upload" },
+    action: { to: "/insights#upload", label: "svc.insights.action", icon: "upload" },
     views: [],
   },
 };

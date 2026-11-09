@@ -30,7 +30,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from rcm.advice.llm import LlmClient, LlmError
+from rcm.advice.llm import UNTRUSTED, LlmClient, LlmError, data_block
 from rcm.dictation.facts import vital_signs
 from rcm.explain.nphies import reason_name
 from rcm.localize.glossary import document_name
@@ -47,7 +47,8 @@ _MEASURED = (r"(level|levels|count|result|results|value|reading|test|hba1c|a1c|g
              r"creatinine|egfr|urea|troponin|d-?dimer|ha?emoglobin|hb|platelets?|potassium|sodium|ferritin|iron|psa|alt|"
              r"ast|bilirubin|inr|lipase|amylase|culture|x-?ray|ct|mri|ultrasound|scan|ecg|findings?|saturation|spo2)\b")
 NEGATION = re.compile(r"\b(no|not|denies|denied|deny|without|negative for|absence of|absent|free of|nil|never|neither|nor)"
-                      r"\b|لا يوجد|لا توجد|ينفي|تنفي|نفى|نفت|بدون|دون|عدم|\bلا\b", re.I)
+                      r"\b|\boff(\s+(all|the))?\s*$|لا يوجد|لا توجد|ينفي|تنفي|نفى|نفت|بدون|دون|عدم|\bلا\b|أوقف\s*$", re.I)
+# "off" counts only right before the finding: "off inotropes", "weaned off oxygen" (stopped), not "off work"
 TERMINATOR = re.compile(r"\b(?:but|however|although|though|except|apart from|aside from|yet|whereas|which)\b|لكن|إلا|غير أن",
                         re.I)
 # a sentence that says it is the examination ("O/E: ...", "On examination ...") is preferred to one that only mentions a
@@ -59,7 +60,7 @@ NEG_WORDS = 6  # how far back a negation reaches: "no fever, cough or vomiting" 
 # words that look like a negation and are not one: a modality in a service's name ("CT BRAIN WITHOUT CONTRAST")
 NOT_NEGATION = re.compile(r"\bwith(out)?\s+contrast\b|\bwith or without\b|\bnon[- ]?contrast\b", re.I)
 LOOK_BACK = 2  # sentences before the statement of need where its clinical reason may sit ("Indication: ...")
-NEGATABLE = {"red_flags", "results", "admission"}  # pertinent negatives are common for these: "no red flags"
+NEGATABLE = {"red_flags", "results", "admission", "change", "dental_finding", "infection", "icu_care"}  # pertinent negatives are common: "no red flags"
 DETECT: dict[str, re.Pattern] = {k: re.compile(p, re.I) for k, p in {
     "complaint": r"\b(c/o|complain(s|ed|ing)?|present(ed|s|ing)? with|chief complaint|symptoms?)\b|يشكو|يشتكي|الشكوى|يعاني|"
                  r"حضر ب|جاء ب",
@@ -97,6 +98,52 @@ DETECT: dict[str, re.Pattern] = {k: re.compile(p, re.I) for k, p in {
                     r"(mg/dl|mmol/l|g/dl|%|iu/l|u/l|ng/ml)|نتيجة|النتيجة|الانطباع",
     "quantity": r"\b(qty|quantity|#\s*\d+|x\s*\d+|\d+\s*(tablets?|tabs?|caps?|sessions?|units?|vials?|ampoules?|doses?))\b|"
                 r"الكمية|عدد",
+    # a change since the last one (frequency, refill): the dose moved, a new indication, an acute event, a lost supply
+    "change": r"\b(dose|dosage)\s+(was\s+)?(increas|decreas|chang|adjust|titrat|doubl)\w*|\b(increas|decreas|chang|adjust|"
+              r"titrat|doubl)\w*\s+(the\s+)?(dose|dosage)\b|\bnew (indication|diagnosis|episode|complaint|symptoms?)\b|"
+              r"\bswitched\b|\bexacerbation\b|\bacute(ly)?\b|\bemergency\b|\blost\s+(his|her|the)?\s*(medication|"
+              r"supply|tablets|prescription)\b|(تغيير|تعديل|زيادة|زياده|رفع|خفض)\s+(ال)?(جرعة|جرعه)|حالة حادة|حاله حاده|طارئ",
+    # the specialty paths (C25-C27). A tooth by its number: FDI two digits (11-48, primary 51-85) after "tooth", "#" or
+    # before its surfaces ("36 MOD"), or a quadrant and position ("LL6")
+    "tooth": r"\b(tooth|teeth)\s*(no\.?|number|#)?\s*:?\s*[1-8][1-8]\b|#\s?[1-8][1-8]\b|\b[1-8][1-8]\s?(MOD|MO|DO|OD|OL|DL|"
+             r"BL|MB|DB|MOB|MODB|MODL)\b|\b(UR|UL|LR|LL)\s?[1-8]\b|(السن|الضرس|سن|ضرس)\s*(رقم\s*)?[1-8][1-8]",
+    "dental_finding": r"\bcaries\b|carious|\bdecay\b|pulpitis|pulp (exposure|necrosis|involvement)|necrotic pulp|"
+                      r"periapical (radiolucency|lesion|abscess|periodontitis|rarefaction)|apical periodontitis|"
+                      r"radiolucen\w*|tender(ness)? (to|on) percussion|\bTTP\b|positive (to )?percussion|percussion "
+                      r"(positive|\+)|pocket(ing)?\s*(depth)?\s*(of\s*)?\d|probing depths?\s*(of\s*)?\d|bone loss|"
+                      r"mobility (grade )?[I1-3]|fractur\w* (cusp|tooth|crown|root)|(cusp|crown|root) fracture|"
+                      r"cracked tooth|dental abscess|sinus tract|lingering (pain|sensitivity)|spontaneous (pain|ache)|"
+                      r"(deep|extensive|large|failed|failing|leaking) (restoration|filling)|endodontically treated|"
+                      r"root[- ]canal[- ]treated|(post|after)[- ]RCT|fractured (cusp|tooth)|تسوس|التهاب (ال)?لب|خراج|"
+                      r"كسر (في )?(ال)?(سن|ضرس)|"
+                      r"ألم عند الطرق|فقدان (ال)?عظم|جيب لثوي",
+    # a bacterial infection shown: a culture that grew something, raised infection markers, sepsis (a fever alone is a
+    # vital sign, read as such)
+    "infection": r"culture\s+(grew|positive|showed|revealed|isolated|yielded)|positive\s+(blood|urine|sputum|wound|"
+                 r"tissue|csf|tracheal|swab)?\s*cultures?|\bgrew\b|\bisolated\b|\bESBL\b|\bMRSA\b|\bVRE\b|\bCRE\b|"
+                 r"resistan\w* to|sensitive (only )?to|procalcitonin\s+(\w+\s+){0,2}(raised|elevated|high|\d)|"
+                 r"(WBC|white (cell )?count|leu[ck]ocytes?|TLC)\s+(\w+\s+){0,2}(raised|elevated|high|1[2-9]|[2-9]\d)|"
+                 r"leu[ck]ocytosis|(CRP|C-reactive protein)\s+(\w+\s+){0,2}(raised|elevated|high|\d{2,})|\bsepsis\b|"
+                 r"\bseptic\b|bacter[ae]mia|مزرعة (إيجابية|ايجابية)|نمت|ارتفاع (كريات الدم البيضاء|الكريات البيض|"
+                 r"البروكالسيتونين|CRP)|تعفن (ال)?دم|إنتان",
+    # hospital care that day (the inpatient days path, C27): an IV medicine, oxygen, fever or unstable signs, a drain,
+    # close monitoring, waiting for a procedure
+    "acute_day": r"\bIV\b|intravenous|\binfusion\b|oxygen|\bO2\b|nasal cannula|high[- ]flow|non-?rebreather|"
+                 r"ventilat|\bNIV\b|BiPAP|CPAP|\bfebrile\b|\bfever\b|temp(erature)?\s*(of\s*)?3[89](\.\d)?|"
+                 r"hypotens|tachycard|tachypn|desaturat|SpO2\s*(of\s*)?[5-8]\d|SpO2\s*9[0-2]|unstable|"
+                 r"deteriorat|\bdrain\b|chest tube|\bNPO\b|nil by mouth|awaiting (surgery|the procedure|"
+                 r"procedure|theatre|OR|the operation|operation|biopsy|endoscopy)|scheduled for (surgery|"
+                 r"theatre|the procedure)|continuous monitoring|cardiac monitor|telemetry|close monitoring|"
+                 r"sepsis|septic|blood transfusion|transfused|insulin infusion|heparin infusion|"
+                 r"electrolyte replacement|potassium replacement|vomiting|unable to tolerate oral|وريدي|أكسجين|"
+                 r"حمى|حرارة مرتفعة|هبوط (في )?الضغط|نزيف|أنبوب تصريف|مراقبة مستمرة|ينتظر (العملية|الإجراء)",
+    # care only an intensive care unit gives (for an ICU day cut to a ward day, C27)
+    "icu_care": r"vasopress\w*|inotrop\w*|noradrenaline|norepinephrine|adrenaline infusion|epinephrine infusion|"
+                r"dopamine|dobutamine|vasopressin|milrinone|mechanical(ly)? ventilat\w*|intubated|on (the )?ventilator|"
+                r"\bNIV\b|BiPAP|high[- ]flow nasal|\bHFNC\b|arterial line|central (venous )?line|\bCVP\b|hourly (neuro|"
+                r"GCS|obs|observations|monitoring|vitals)|GCS\s*(of\s*)?[3-8]\b|titrat\w* (infusion|drip)|"
+                r"insulin infusion|\bDKA\b|status epilepticus|1:1 nursing|one[- ]to[- ]one nursing|\bCRRT\b|"
+                r"ha?emofiltration|\bECMO\b|تنفس صناعي|جهاز التنفس|رافعات الضغط|تسريب (الأنسولين|انسولين) مستمر",
 }.items()}
 # a statement of need about the service ("X is needed / indicated / repeated / the next step", "need X", "X to rule out
 # ...", "X requested for evaluation of ...", "due to ..."); an order line ("Ordered: MRI BRAIN"), a label ("Requested
@@ -121,7 +168,7 @@ GENERIC = {"TEST", "LEVEL", "SERUM", "WITH", "WITHOUT", "CONTRAST", "PROTOCOL", 
 EXTRACT_SYSTEM = (
     "You read one clinical document for a health-insurance claims specialist. For each element asked, copy the ONE "
     "sentence of the document that states it, character for character. If the document does not state an element, "
-    "leave it out. Never paraphrase, translate, summarise or combine sentences.")
+    "leave it out. Never paraphrase, translate, summarise or combine sentences. " + UNTRUSTED)
 EXTRACT_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["quotes"], "properties": {"quotes": {
     "type": "array", "maxItems": 12, "items": {"type": "object", "additionalProperties": False,
                                                "required": ["element", "quote"],
@@ -303,13 +350,16 @@ def _model_quotes(client: LlmClient, keys: list[str], parts: list[tuple[str, str
     paper = "\n".join(s for _r, s in parts)
     asked = "\n".join(f"- {k}: {CRITERIA[k].en}" for k in keys)
     try:
-        answer = json.loads(client.generate_json(EXTRACT_SYSTEM, f"Elements:\n{asked}\n\nDocument:\n{paper[:12000]}",
-                                                 EXTRACT_SCHEMA))
+        answer = json.loads(client.generate_json(
+            EXTRACT_SYSTEM, f"Elements:\n{asked}\n\nDocument:\n{data_block(paper[:12000])}", EXTRACT_SCHEMA))
     except (LlmError, json.JSONDecodeError, TypeError, AttributeError) as exc:
         log.warning("document reading by the model failed: %s", type(exc).__name__)
         return {}
     out: dict[str, Quote] = {}
-    for q in answer.get("quotes") or []:
+    quotes = answer.get("quotes") if isinstance(answer, dict) else None
+    for q in quotes if isinstance(quotes, list) else []:
+        if not isinstance(q, dict):
+            continue  # a model that answered in another shape: its quotes are not read
         key, quote = str(q.get("element") or ""), _norm(str(q.get("quote") or ""))
         if key not in keys or len(quote) < 8 or key in out:
             continue

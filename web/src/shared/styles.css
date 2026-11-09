@@ -509,6 +509,7 @@ td.clip { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-spa
 .checklist { list-style: none; padding: 0 !important; margin: 0 0 var(--s-3); display: flex; flex-direction: column; gap: var(--s-2); }
 .checklist label { display: flex; gap: var(--s-2); align-items: flex-start; cursor: pointer; }
 .evidence { display: flex; gap: var(--s-2); align-items: flex-start; padding: var(--s-3); background: var(--surface-2); border-radius: var(--radius); margin: var(--s-2) 0; }
+.evidence.warn { background: var(--yellow-bg); color: var(--yellow); }
 .evidence .icon { flex: none; margin-top: .2rem; color: var(--accent); }
 .row-actions { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: center; margin-top: var(--s-3); }
 textarea.letter { width: 100%; font: inherit; line-height: 1.6; padding: var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--radius); background: var(--surface); color: var(--ink); resize: vertical; }

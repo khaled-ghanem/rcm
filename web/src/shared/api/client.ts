@@ -554,24 +554,81 @@ export async function parseError(res: Response): Promise<ApiError> {
 }
 
 let onUnauthorized: (() => void) | null = null;
+let onRefreshed: ((session: Session) => void) | null = null;
+/** The session the browser's refresh cookie may renew: the person's own (never a support tab's or a demo's). */
+let refreshable: string | null = null;
+/** A session that was renewed -> the one that replaced it, so a call made with the old one uses the new one. */
+const replaced = new Map<string, string>();
+let refreshing: Promise<Session | null> | null = null;
 
-/** Called when a signed-in call answers 401 (the session ended): the app signs out and asks to sign in again. */
+/** Called when a signed-in call answers 401 and the session cannot be renewed: the app asks to sign in again. */
 export function setUnauthorizedHandler(handler: (() => void) | null): void {
   onUnauthorized = handler;
 }
 
-export async function request(path: string, init: RequestInit = {}, token?: string): Promise<Response> {
+/** Called with the new session after a silent renewal (the app keeps it and re-renders with it). */
+export function setRefreshedHandler(handler: ((session: Session) => void) | null): void {
+  onRefreshed = handler;
+}
+
+/** Which session a 401 may renew from the refresh cookie (null: none, e.g. a support tab). */
+export function setRefreshable(token: string | null): void {
+  refreshable = token;
+}
+
+function latest(token?: string): string | undefined {
+  let current = token;
+  for (let hops = 0; current && replaced.has(current) && hops < 20; hops += 1) current = replaced.get(current);
+  return current;
+}
+
+/**
+ * A new session from the browser's refresh cookie (HttpOnly: this page never reads it), or null when there is none
+ * that works. One request at a time: calls that fail together wait for the same renewal.
+ */
+export function refreshSession(): Promise<Session | null> {
+  if (!refreshing) {
+    refreshing = fetch(`${BASE}/v1/auth/refresh`, { method: "POST", credentials: "include" })
+      .then(async (res) => (res.ok ? ((await res.json()) as Session) : null))
+      .catch(() => null)
+      .finally(() => { refreshing = null; });
+  }
+  return refreshing;
+}
+
+/** Ends this browser's refresh cookie on the server (signing out); trusted browsers stay trusted. */
+export function signOutServer(): Promise<void> {
+  return fetch(`${BASE}/v1/auth/logout`, { method: "POST", credentials: "include" }).then(() => undefined, () => undefined);
+}
+
+async function send(path: string, init: RequestInit, token?: string): Promise<Response> {
   const headers = new Headers(init.headers);
   if (token) headers.set("Authorization", `Bearer ${token}`);
-  let res: Response;
   try {
-    res = await fetch(`${BASE}${path}`, { ...init, headers });
+    // the sign-in routes read and set the HttpOnly sign-in cookies, also when the API is on another origin
+    return await fetch(`${BASE}${path}`, { ...init, headers, ...(path.startsWith("/v1/auth/") ? { credentials: "include" as const } : {}) });
   } catch {
     throw new ApiError(0, "network_error", "Cannot reach the server. Check your connection and try again.");
   }
+}
+
+export async function request(path: string, init: RequestInit = {}, token?: string): Promise<Response> {
+  let used = latest(token);
+  let res = await send(path, init, used);
+  if (res.status === 401 && used && used === refreshable) {
+    // the short session ended: renew it from the refresh cookie and try once more, without asking for the password
+    const session = await refreshSession();
+    if (session) {
+      if (used !== session.access_token) replaced.set(used, session.access_token);
+      refreshable = session.access_token;
+      onRefreshed?.(session);
+      used = session.access_token;
+      res = await send(path, init, used);
+    }
+  }
   if (!res.ok) {
     const error = await parseError(res);
-    if (res.status === 401 && token) onUnauthorized?.();
+    if (res.status === 401 && used) onUnauthorized?.();
     throw error;
   }
   return res;
@@ -597,6 +654,8 @@ export interface MfaChallenge {
   mfa_token: string;
   expires_in: number;
   console: "app" | "admin";
+  /** How long "trust this browser" lasts, in days (0 or absent: not offered). */
+  trust_days?: number;
 }
 export const isChallenge = (x: Session | MfaChallenge): x is MfaChallenge => "mfa" in x;
 export const signIn = (username: string, password: string, console: "app" | "admin") =>
@@ -806,6 +865,7 @@ type T = ((key: MsgKey, params?: Record<string, string | number>) => string) & {
 
 /** Server error codes whose message the interface says in its own language. */
 const API_CODE_KEYS: Record<string, MsgKey> = {
+  reply_blocked: "quality.reply.blockedError",
   unauthorized: "err.api.unauthorized", forbidden: "err.api.forbidden", not_found: "err.api.not_found", not_ready: "err.api.not_ready",
   no_reference: "err.api.no_reference", payload_too_large: "err.api.payload_too_large", rate_limited: "err.api.rate_limited",
   reload_failed: "err.api.reload_failed", model_unavailable: "err.api.model_unavailable", validation_error: "err.api.validation_error",
@@ -832,6 +892,13 @@ const API_CODE_KEYS: Record<string, MsgKey> = {
   sso_discovery: "err.api.sso_discovery", invalid_sso: "err.api.invalid_sso",
   unreadable_document: "err.api.unreadable_document", no_paper_needed: "err.api.no_paper_needed",
   invalid_request: "err.api.invalid_request", not_synthetic: "err.api.not_synthetic",
+  // the claims physician's desk (sprint 3)
+  desk_role: "err.api.desk_role", not_asked: "err.api.not_asked", emr_required: "err.api.emr_required",
+  link_state: "err.api.link_state", link_answered: "err.api.link_answered", link_expired: "err.api.link_expired",
+  link_locked: "err.api.link_locked", link_revoked: "err.api.link_revoked", link_used: "err.api.link_answered",
+  link_closed: "err.api.link_answered", wrong_pin: "err.api.wrong_pin", invalid_link: "err.api.invalid_link",
+  invalid_answer: "err.api.invalid_answer", no_review: "err.api.no_review", shared_card: "err.api.shared_card",
+  card_lifecycle: "err.api.card_lifecycle", exists: "err.api.exists", confirm: "err.api.confirm",
 };
 
 /** The localized wording of a server error code, when the interface has one (sign-in errors read better without the code). */

@@ -97,7 +97,7 @@ def settings_payload(tenant: Tenant, db=None, mfa_on: bool = True) -> dict:
     """The hospital's security settings; with a database session also how many people use two-step sign-in (and how
     many who must have not set it up yet; `mfa_on` is the server's switch)."""
     support_cfg = (tenant.config_json or {}).get("support") or {}
-    out = {"network": {"mode": network.mode_of(tenant.config_json)},
+    out: dict[str, dict] = {"network": {"mode": network.mode_of(tenant.config_json)},
            "support": {"allowed": bool(support_cfg.get("allowed")), "until": support_cfg.get("until"),
                        "open_now": support.allowed_now(tenant.config_json)},
            "mfa": {"policy": mfa.policy_of(tenant.config_json)}}
@@ -251,6 +251,9 @@ def model_view(request: Request, db: Session, tenant_id: str) -> dict:
 
 
 async def upload_history(request: Request, tenant_id: str, file: UploadFile, by: str) -> dict:
+    from rcm.platform.privacy.policy import require_processing
+
+    require_processing(request.app.state.sessions, request.app.state.settings, tenant_id, training=True)
     content = await file.read(training.MAX_BYTES + 1)
     with request.app.state.sessions() as db:
         try:

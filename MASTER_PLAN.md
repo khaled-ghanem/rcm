@@ -1,0 +1,159 @@
+# MASTER_PLAN: from accumulated prototype to production Teriaq
+
+Owner: Khaled. Orchestrator: Claude (writes each step's prompt and reviews the result).
+Executors: **Opus** (Claude Code: judgment, design, cross-cutting refactors, writing, security review),
+**Sol** (Codex: precise specs run end to end in the terminal, mechanical moves, CI, Docker, scripts, tests),
+**Luna** (Copilot in VS Code: small edits inside a few open files, i18n, CSS, component splits).
+Started 2026-11-09. Revised 2026-11-09 with the owner's decisions (five services, one AWS server).
+
+## Executor rules (every prompt points here; read this section only)
+
+1. Open only the files the prompt names. Do not read CLAUDE.md, docs/ or marketing/ unless named.
+2. Never print or read `.env`, secrets, `data/raw`, `rcm.db` contents or patient data. Never zip the working folder.
+3. Never touch the servers, DNS, Cloudflare or AWS, and never deploy, unless the step says so explicitly.
+4. One step = one branch `plan/<step>` from the branch the prompt names, unless the prompt says otherwise. Commit with
+   a clear message; push the branch; do not merge. Do not rewrite history unless the step says so.
+5. Delete code only with evidence (no import, no route, no test that guards an invariant). Keep these invariants:
+   one normalizer, no outcome leakage, a person approves every recovery package, EN + AR for every user-facing
+   string, clinical text encrypted at rest, tenant + subscription + role checks on every data route.
+6. Run the checks the prompt names. Run the full suite only when the prompt says so (it takes about 9 minutes).
+7. Finish with this report and nothing else:
+
+```
+STEP: <id>    BRANCH: <name>    COMMIT: <sha>
+DONE: <bullets, one line each>
+CHANGED: <files added / deleted / moved, counts>
+CHECKS: <command -> result line (counts)>
+NOT DONE / DOUBTS: <bullets, or "none">
+```
+
+## What was found (2026-11-09)
+
+| Area | Fact | Consequence |
+|---|---|---|
+| Agent context | CLAUDE.md is 1,165 lines (~120 KB), mostly history and test logs, loaded in every session | The biggest token cost, before any code is read |
+| Docs | 58 Markdown files in docs/ (~700 KB of text): plans, prompts to outside agents, deploy logs, reviews | Most are history; the living truth is spread across them |
+| Repo weight | marketing/ is 16 MB in Git (three MP4 videos, PNGs, PDFs); root has logs, a 2 MB zip, stale copies | Clones, searches and agents wade through it |
+| Code | 47k lines Python (recovery_agent 11.8k), 32k lines TypeScript, 17k lines of tests (131 files) | Size is reasonable; the tangle is in the layers, not the volume |
+| Layers | Product controllers live in `src/rcm/products`, old `api/*_routes.py` are shims; a `suite` profile still runs everything | Two ways to reach the same code; no enforced boundaries |
+| Control | Registers deployments, receives heartbeats and usage, keeps the finance ledger; does not issue subscriptions or API keys | Per-service keys and subscriptions in Control need new work |
+| Servers | `teriaq-dev-ec2` m7i-flex.large, 8 GB RAM, 4.6 GB used, disk 90% full; `teriaq-demo` t4g.small, 2 GB RAM | Only the large server can host everything; its disk must grow first |
+| UI | Two navigation bars, a heading block, a 6-queue side list, three-line table rows; site.css 1,904 lines; TriagePanel.tsx 41 KB | Crowding is structural; it needs a spec before more code |
+| Production | SQLite, single instance, backups on the same host, no alert receiver, SSH opened per home address, deploys from the laptop | Not yet production |
+
+## Target architecture (decided 2026-11-09)
+
+- **Modular monolith, separate deployments.** One codebase and one image. Each service runs as its own deployment
+  (`RCM_PRODUCT_PROFILE`) with its own database, secrets, keys, subscription and hostname. No network calls between
+  services. Boundaries are enforced in CI by import-linter: `platform` is the shared kernel; a product never imports
+  another product; `control` imports no product.
+- **Five services, each sold, subscribed and metered on its own:**
+
+| Service | Kind | Profile | Address |
+|---|---|---|---|
+| Denial Recovery | Full web system, own accounts | `recovery` | recovery.teriaqhealth.com |
+| Denial Insights + Denial X-ray | Web app, own accounts | `insights` | insights.teriaqhealth.com |
+| Prior-auth denial prediction | API for hospital systems (HIS such as Exsys) | `prior_auth` | api.teriaqhealth.com/prior-auth/ |
+| Claims prediction and check | API | `claims` | api.teriaqhealth.com/claims/ |
+| Documentation and coding (ICD-10-AM, SBS) | API | `documentation` | api.teriaqhealth.com/documentation/ |
+
+  Plus `control` (control.teriaqhealth.com, operator only) and `suite` (demo.teriaqhealth.com, synthetic data only).
+  The three APIs sit behind one small gateway container that routes by path prefix.
+- **Control is the source of truth** for organizations, per-service subscriptions and API keys. Each deployment pulls
+  its own slice from Control over an outbound call and enforces it locally; usage per service and key flows back.
+  Control keeps no inbound channel into the products and holds no clinical data.
+- **Accounts:** Recovery and Insights each have their own accounts. The three APIs use keys with a per-service prefix
+  issued in Control. All current accounts are test accounts and are deleted at the split.
+
+## Hosting (decided 2026-11-09): one AWS server until the first paying customer
+
+| Hostname | Runs | Where |
+|---|---|---|
+| teriaqhealth.com, www | Landing site, static; scheduling page embedded (Google Calendar or Cal.com) | Cloudflare Pages, built by GitHub Actions |
+| demo, control, recovery, insights, api .teriaqhealth.com | One Docker Compose project per deployment, own DB, env file and volume | `teriaq-dev-ec2`, reached only through Cloudflare Tunnel |
+
+- `teriaq-demo` is backed up, verified and then terminated. Monthly saving is about USD 17 of about USD 93, not half:
+  the remaining server is the expensive one, and the small one cannot hold everything in 2 GB.
+- The kept server needs a larger disk (30 GB to 60 GB), a swap file and per-container memory limits.
+- The language model runs as one stateless container on an internal network, used by the demo and the documentation
+  API while data is synthetic. A production documentation deployment gets its own model in the Kingdom.
+- Every deployment can be moved with its database, files and keys by one rehearsed script, so a production deployment
+  goes to a server in the Kingdom as soon as the first customer signs. No real patient data before that.
+
+## Owner decisions (answered 2026-11-09)
+
+- **D1 Booking:** replace our booking backend with an embedded free scheduler. Yes.
+- **D2 marketing/:** move it to the parent folder of rcm; remove it from GitHub and from every server. Removing it
+  from GitHub's history needs a history rewrite and force push (step 1.4); the owner confirms at that step.
+- **D3 Accounts:** Recovery and Insights own accounts; the three APIs keys and subscriptions per service in Control.
+- **D4 Current accounts:** all are tests; delete them at the split.
+- **D5 Root files** (the zip, the blueprint, the price-list PDF): move to `~/Desktop/teriaq_archive/` then remove
+  from Git (step 1.3).
+
+## Phases and steps
+
+Status: `todo` / `prompt sent` / `in review` / `accepted` / `blocked`.
+
+### Phase 0: safe starting point
+| Step | Work | Executor | Status |
+|---|---|---|---|
+| 0.1 | Owner answers D1-D5 | Owner | accepted |
+| 0.2 | Check the in-progress readiness work; checks green; commit; tag `baseline-2026-11-09` | Sol | accepted: stopped on 2 failing tests |
+| 0.2b | Fix the two failures. Fixed by Claude: a correction's kind now travels on the package action (`ItemAction.correction`), the gate reads it; test row gets an invoice number. 160 passed, ruff and mypy clean | Sol, then Claude | accepted |
+| 0.2c | Archive the commercial papers; four commits; full suite and web build; tag `baseline-2026-11-09`; push | Sol | prompt sent |
+| 0.3 | Merge the release branch into `main` by PR; protect `main` (CI required) | Owner, on Claude's checklist | todo |
+
+### Phase 1: token diet and cleanup
+| Step | Work | Executor | Status |
+|---|---|---|---|
+| 1.1 | Rewrite CLAUDE.md to at most 200 lines of current truth; merge AGENTS.md into it; history stays in Git | Opus | todo |
+| 1.2 | Docs: about 10 living files (README, ARCHITECTURE, SERVICES per service, OPERATIONS, SECURITY, DECISIONS, DOMAIN glossary, DATA_REQUESTS, reports/); delete the rest after their live facts move | Opus | todo |
+| 1.3 | marketing/ to the parent folder; root leftovers to `~/Desktop/teriaq_archive/`; remove from the Git tree; empty packages and tracked build state | Sol | todo |
+| 1.4 | Purge marketing/ and other large blobs from Git history (git filter-repo), force push all branches and tags; owner confirms first | Sol, owner confirms | todo |
+| 1.5 | Dead code with evidence (vulture + coverage + import graph): API shims, rejected experiments, prototype wrappers | Sol | todo |
+| 1.6 | Tests: markers fast / slow / api, duplicates merged, suite time before and after | Sol | todo |
+| 1.7 | Makefile grouped and pruned; `make help` from comments; MAKE_COMMANDS.md removed | Luna | todo |
+
+### Phase 2: five services and Control
+| Step | Work | Executor | Status |
+|---|---|---|---|
+| 2.1 | Design: the five profiles' routes, tables, key prefixes, gateway paths; Control entitlement model and pull sync; import-linter contract. Output: ARCHITECTURE section + one decision record | Opus | todo |
+| 2.2 | Profiles: `prediction` split into `prior_auth` and `claims`; new `insights` and `documentation`; route policy, OpenAPI per profile, tests that other services' routes are absent | Sol | todo |
+| 2.3 | Control: organizations, per-service subscriptions, API keys issued in Control; the deployments' pull agent; usage per service and key; Control pages | Opus | todo |
+| 2.4 | import-linter in CI; fix violations | Sol | todo |
+| 2.5 | Web: Recovery and Insights as separate builds, each showing only its own service | Opus | todo |
+| 2.6 | Split site.css into site / app / control layers and tokens | Luna | todo |
+
+### Phase 3: hosting on one server
+| Step | Work | Executor | Status |
+|---|---|---|---|
+| 3.1 | Static landing with no API calls (D1 scheduler embed, settings at build time, Cloudflare Web Analytics); GitHub Action deploys to Cloudflare Pages | Sol | todo |
+| 3.2 | Cloudflare Pages project and apex/www switch | Owner, on Claude's checklist | todo |
+| 3.3 | Server prep: disk to 60 GB, prune old images and release archives (and any marketing copy), swap, memory limits, `/srv/teriaq/<deployment>/` layout, cloudflared | Sol, with owner | todo |
+| 3.4 | Demo moved to the main server as demo.teriaqhealth.com; booking container dropped; old `/app/` links redirect | Sol, with owner | todo |
+| 3.5 | Deploy recovery, insights, gateway + three APIs, Control re-pointed; test accounts deleted; subscriber `suite` stack retired | Sol, with owner | todo |
+| 3.6 | Cloudflare Tunnel for every hostname; no inbound ports; SSH replaced by Session Manager | Sol, with owner | todo |
+| 3.7 | Demo server: encrypted backup to S3, verified, instance terminated, address released; volume deleted after 7 days | Owner approves, Sol runs | todo |
+| 3.8 | Releases from CI: tests, image tagged by commit, deploy by tag | Sol | todo |
+
+### Phase 4: UI and UX
+| Step | Work | Executor | Status |
+|---|---|---|---|
+| 4.1 | UX spec: the roles' daily jobs, one navigation level, split view (list + detail), row anatomy, states; clickable HTML mock on synthetic data; owner approves | Opus | todo |
+| 4.2 | Primitives: Table, SplitView, Toolbar, StatusPill, EmptyState, Drawer; tokens only | Luna | todo |
+| 4.3 | Rebuild the Recovery work list and line detail on the spec; TriagePanel split into small components | Opus | todo |
+| 4.4 | Package review and follow-up on the same pattern | Opus | todo |
+| 4.5 | Insights web app on the same pattern | Luna | todo |
+| 4.6 | Visual QA: AR / EN, 1440 / 390, light / dark, keyboard, no overflow | Sol | todo |
+
+### Phase 5: production readiness and security
+| Step | Work | Executor | Status |
+|---|---|---|---|
+| 5.1 | PostgreSQL per production deployment; encrypted daily backups to S3; a timed restore drill with evidence | Sol | todo |
+| 5.2 | Monitoring and alerts: uptime, 5xx, latency, memory, disk, backup failure, to the owner's email | Sol | todo |
+| 5.3 | Secrets in AWS SSM Parameter Store; rotate once | Sol | todo |
+| 5.4 | Security review against OWASP ASVS level 2; pip-audit and npm audit in CI; page CSP; proxy log redaction; Cloudflare rate rules | Opus review, Sol fixes | todo |
+| 5.5 | One-command move of a deployment to another server, rehearsed; Kingdom host ready before the first real data | Sol, owner | todo |
+
+Order: phase 0, then 1; 4.1 (design only) may run beside phase 1; then 2.1, 3.1-3.2 (quick win), 2.2-2.6, 3.3-3.8,
+4, 5. Full test suite once at the end of each phase.

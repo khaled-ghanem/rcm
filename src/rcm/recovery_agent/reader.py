@@ -7,7 +7,8 @@ The rules are general clinical language, not the wording of any template:
   one before it gives a clinical reason (failed or persisting treatment, abnormal results, red flags, acute findings,
   duration of symptoms). "X requested", "advised", "routine", "continue" are not reasons;
 * a section shows an **emergency** when it records an emergent triage level (CTAS 1-3) or an immediate / resuscitation
-  assessment; CTAS 4-5 is not an emergency;
+  assessment, and the words are not negated ("not life-threatening", "no immediate assessment needed"); CTAS 4-5 is
+  not an emergency;
 * a section records a **new condition** when it says the complaint is new or unrelated to the previous visit.
 
 Service names are swapped for placeholders before sentences are split, so names with dots ("CT. BRAIN") survive.
@@ -81,7 +82,14 @@ def justifications(docs: list[DocView], services: dict[int, str], seq: int) -> l
 
 
 def emergencies(docs: list[DocView]) -> list[Hit]:
-    return _unique([Hit(d, s["ref"], s["text"]) for d in docs for s in d.sections if EMERGENCY.search(s["text"])])
+    """Sections that record an emergency, with the same negation rule as the paper gate ("not life-threatening")."""
+    # imported here: sufficiency -> verify -> playbooks -> reader would close a loop at module load
+    from rcm.recovery_agent.sufficiency import SPLIT, _negated
+
+    def emergent(text: str) -> bool:
+        return any(not _negated(s, m.start()) for s in SPLIT.split(text) for m in EMERGENCY.finditer(s))
+
+    return _unique([Hit(d, s["ref"], s["text"]) for d in docs for s in d.sections if emergent(s["text"])])
 
 
 def new_conditions(docs: list[DocView]) -> list[Hit]:

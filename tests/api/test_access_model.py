@@ -8,7 +8,7 @@ from rcm.api.accounts import create_account
 from rcm.api.security import create_token
 from rcm.claims.service import ClaimsService
 from rcm.db.models import Site, Subscription, Tenant, UserAccount
-from rcm.db.world_models import Claim, RecoveryPackage
+from rcm.db.world_models import Claim, ClaimDecision, ClaimItem
 from rcm.subscriptions.access import clear_cache
 
 PASSWORD = "correct horse battery"
@@ -134,18 +134,23 @@ def test_a_service_bought_for_some_branches_covers_only_those(org):
 def test_the_organization_may_ask_for_four_eyes(org):
     client, _, who = org
     with client.app.state.sessions() as db:
-        db.add(Claim(tenant_id="noor", claim_ref="C-9", member_key="m", payer="BUPA", encounter_type="outpatient",
-                     service_date=date(2025, 3, 1), submitted_on=date(2025, 3, 3), origin="uploaded"))
         for n in (1, 2):
-            db.add(RecoveryPackage(tenant_id="noor", claim_ref="C-9", round=n, status="draft", agent="playbook",
-                                   payer="BUPA", body={}, created_by="appr"))
+            claim = Claim(tenant_id="noor", claim_ref=f"C-{n}", member_key="m", payer="BUPA", encounter_type="outpatient",
+                          service_date=date(2025, 3, 1), submitted_on=date(2025, 3, 3), origin="uploaded")
+            db.add(claim)
+            db.flush()
+            db.add(ClaimItem(claim_id=claim.id, seq=1, service_code="TEST-CONSULT", quantity=1, unit_price=100, amount=100,
+                             invoice_no=f"INV-{n}"))
+            db.add(ClaimDecision(claim_id=claim.id, item_seq=1, round=1, outcome="denied", approved_amount=0,
+                                 reason_codes=["273"], decided_on=date(2025, 3, 4)))
         db.commit()
-        first, second = [p.id for p in db.query(RecoveryPackage).order_by(RecoveryPackage.id)]
-    assert client.post(f"/v1/recovery/packages/{first}/approve", headers=who("appr")).status_code == 200  # off by default
+    first, second = [client.app.state.recovery.prepare("noor", f"C-{n}", "appr") for n in (1, 2)]
+    checks = [{"item_seq": 1, "source_reference": "synthetic-HIS-record", "change": "Restore the missing diagnosis field from its source", "confirmed": True}]
+    assert client.post(f"/v1/recovery/packages/{first['id']}/approve", json={"version": first["version"], "correction_reviews": checks}, headers=who("appr")).status_code == 200
     assert client.put("/v1/admin/settings/recovery", headers=who("boss"), json={"four_eyes": True}).status_code == 200
-    own = client.post(f"/v1/recovery/packages/{second}/approve", headers=who("appr"))
+    own = client.post(f"/v1/recovery/packages/{second['id']}/approve", json={"version": second["version"], "correction_reviews": checks}, headers=who("appr"))
     assert own.status_code == 409 and own.json()["error"]["code"] == "four_eyes"
-    assert client.post(f"/v1/recovery/packages/{second}/approve", headers=who("old")).status_code == 200
+    assert client.post(f"/v1/recovery/packages/{second['id']}/approve", json={"version": second["version"], "correction_reviews": checks}, headers=who("old")).status_code == 200
     assert client.put("/v1/admin/settings/recovery", headers=who("nadia"), json={"four_eyes": False}).status_code == 403
 
 

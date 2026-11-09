@@ -112,9 +112,9 @@ log. Logs carry booking ids (first 8 characters) and status codes, never the vis
 2. *APIs & Services → Library*: enable **Google Calendar API**.
 3. *Google Auth Platform* (OAuth consent screen):
    - *Branding*: app name Teriaq and your e-mail; no logo (a logo needs Google's brand review). Publishing needs the
-     app's links: home page `https://teriaq-demo.tailf9229b.ts.net`, privacy policy `.../privacy`, terms `.../terms`
-     (the site's LegalPage), and the authorized domain `tailf9229b.ts.net` (`ts.net` is on the Public Suffix List,
-     so each tailnet is its own domain). Google does not open the links to publish; change them when a domain comes.
+     app's links: home page `https://teriaqhealth.com`, privacy policy `https://teriaqhealth.com/privacy`, terms
+     `https://teriaqhealth.com/terms` (the site's LegalPage), and the authorized domain `teriaqhealth.com`.
+     Google does not open the links to publish.
    - *Audience*: External, then **Publish app → In production**. Google ends the refresh tokens of apps left in
      "Testing" after 7 days.
    - *Data access*: add the scopes `.../auth/calendar.events` and `.../auth/calendar.freebusy`.

@@ -83,6 +83,13 @@ DEFAULT_RATES = {  # assumption: chance per eligible unit (see each comment); th
     # per claim and required document type (every service that requires it is affected)
     "document_not_attached": 0.08, "document_absent": 0.03,
 }
+# the mix after billing (docs/recovery_change_plan.md C1): billing, approval-link, price and document defects weigh more
+# and medical necessity less than in prior-authorization answers. NOT calibrated: an experienced rejections manager's
+# view; a real post-billing denial sheet replaces these multipliers when one exists.
+POST_BILLING_FACTORS = {"pa_unlinked": 2.5, "pa_quantity_exceeded": 2.0, "pa_expired": 1.5, "outdated_price_applied": 2.0,
+                        "price_above_contract": 1.5, "document_not_attached": 2.0, "late_submission": 1.5,
+                        "member_not_covered": 1.5}
+POST_BILLING_MN_SCALE = 0.5
 CLAIM_MECHANISMS = ("member_not_covered", "coverage_wrongly_denied", "late_submission", "timely_filing_misjudged")
 COMPANION_MECHANISMS = ("true_duplicate", "false_duplicate", "followup_same_condition", "followup_new_condition")
 TRAPS = {"pa_absent", "pa_expired", "price_above_contract", "member_not_covered", "service_excluded", "late_submission",
@@ -116,13 +123,21 @@ class WorldConfig:
     # hard mode: what makes real records harder than clean templates
     shorthand_share: float = 0.0  # share of written justifications in clinician shorthand (abbreviations, no full names)
     pa_visible_share: float = 1.0  # share of approvals the claim never referenced that the hospital system still holds
+    profile: str = "standard"  # standard | post_billing (the after-billing mix, `post_billing()`)
 
     @property
     def hard(self) -> bool:
         return self.shorthand_share > 0 or self.pa_visible_share < 1
 
     def world_id(self, source_signature: str) -> str:
-        return f"v{WORLD_VERSION}-s{self.seed}-n{self.claims}-{source_signature[:6]}" + ("-hard" if self.hard else "")
+        return (f"v{WORLD_VERSION}-s{self.seed}-n{self.claims}-{source_signature[:6]}" + ("-hard" if self.hard else "")
+                + ("-post" if self.profile == "post_billing" else ""))
+
+
+def post_billing(**overrides) -> WorldConfig:
+    """The after-billing mix (C1): DEFAULT_RATES times POST_BILLING_FACTORS, medical necessity scaled down."""
+    rates = {k: round(v * POST_BILLING_FACTORS.get(k, 1.0), 4) for k, v in DEFAULT_RATES.items()}
+    return WorldConfig(rates=rates, mn_scale=POST_BILLING_MN_SCALE, profile="post_billing", **overrides)
 
 
 @dataclass

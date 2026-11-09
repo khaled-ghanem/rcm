@@ -38,3 +38,14 @@ def refiner_factory(settings: Settings) -> Callable[[sessionmaker[Session], str]
     if reader is None:
         return None
     return lambda sessions, tenant: HybridAgent(sessions, tenant, reader=reader, writer=writer)
+
+
+def reviewer_client(settings: Settings) -> LlmClient | None:
+    """The clinical reviewer's model (C28, C33): only when the owner switched it on, and only a strong hosted model
+    (the writer); a small local model never reviews clinical necessity."""
+    if settings.recovery_reviewer != "on":
+        return None
+    provider = settings.llm_provider if settings.recovery_llm == "auto" else settings.recovery_llm
+    if provider not in ("anthropic", "gemini"):
+        return None
+    return model_clients(settings)[1]

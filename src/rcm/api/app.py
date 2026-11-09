@@ -13,7 +13,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, File, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from rcm.adapters.canonical import CanonicalRequest
@@ -23,20 +23,14 @@ from rcm.api.accounts import bootstrap_admin
 from rcm.api.admin_routes import register_admin_routes
 from rcm.api.api_keys import register_api_key_routes
 from rcm.api.auth_routes import register_auth_routes
-from rcm.api.batch_routes import register_batch_routes, service_of
-from rcm.api.claims_routes import register_claims_routes
 from rcm.api.code_routes import register_code_routes
 from rcm.api.demo_invites import register_demo_invite_routes
-from rcm.api.dictation_routes import register_dictation_routes
 from rcm.api.kb_routes import register_kb_routes
-from rcm.api.mapping_routes import register_mapping_routes
 from rcm.api.mfa_routes import register_mfa_routes
-from rcm.api.outcome_routes import register_outcome_routes
 from rcm.api.owner_routes import register_owner_routes
 from rcm.api.plan_routes import register_plan_routes
-from rcm.api.recovery_routes import register_recovery_routes
-from rcm.api.rule_routes import register_rule_routes
-from rcm.api.schemas import PayerMemory, ScoreResponse
+from rcm.api.products import PROFILE_SERVICES, restrict_routes
+from rcm.api.schemas import ScoreResponse
 from rcm.api.security import ApiError, RateLimiter, User, create_token, current_user, require_role
 from rcm.api.sso_routes import register_sso_routes
 from rcm.batch.jobs import run_batch, suffix_for
@@ -46,11 +40,10 @@ from rcm.booking.service import BookingService
 from rcm.claims.service import ClaimsService
 from rcm.config import Settings, get_settings
 from rcm.data.privacy import hash_identifier
-from rcm.db.aliases import load_aliases
 from rcm.db.crypto import MissingKey
-from rcm.db.member_history import MemberHistory, member_history
-from rcm.db.models import AuditLog, Batch, MemberEvent, ScoredLine, SupportSession, Tenant, UserAccount
-from rcm.db.review import list_unseen, record_unseen
+from rcm.db.member_history import member_history
+from rcm.db.models import Batch, ScoredLine, SupportSession, Tenant, UserAccount
+from rcm.db.review import record_unseen
 from rcm.db.session import create_schema, make_engine, make_session_factory
 from rcm.dictation.service import DictationService
 from rcm.jsonutil import json_safe  # noqa: F401  (re-exported)
@@ -59,9 +52,25 @@ from rcm.logging import configure_logging, get_logger
 from rcm.models.registry import Registry
 from rcm.models.service import ScoringService
 from rcm.outcomes.appeal import AppealService
-from rcm.outcomes.memory import tenant_memory
+from rcm.platform.metering.routes import register_routes as register_metering_routes
+from rcm.platform.metering.service import Meter
+from rcm.platform.operations.metrics import record_request
+from rcm.platform.privacy.routes import register_routes as register_privacy_routes
+from rcm.platform.privacy.service import PrivacyService
+from rcm.platform.workspaces.routes import register_routes as register_workspace_routes
+from rcm.products.claims.api import register_claims_routes
+from rcm.products.documentation.api import register_dictation_routes
+from rcm.products.insights.api import register_outcome_routes
+from rcm.products.prior_auth.api import register_routes as register_scoring_routes
+from rcm.products.prior_auth.batches import register_batch_routes, service_of
+from rcm.products.prior_auth.mappings import register_mapping_routes
+from rcm.products.prior_auth.rules import register_rule_routes
+from rcm.products.recovery.api import register_recovery_routes
+from rcm.products.recovery.desk_api import register_desk_routes
+from rcm.recovery_agent import ocr
 from rcm.recovery_agent.agent import PlaybookAgent
-from rcm.recovery_agent.factory import refiner_factory
+from rcm.recovery_agent.cards import seed_library
+from rcm.recovery_agent.factory import refiner_factory, reviewer_client
 from rcm.recovery_agent.service import RecoveryService
 from rcm.recovery_agent.triage import TriageService
 from rcm.rules.measure import RuleMeasurer
@@ -73,6 +82,17 @@ from rcm.world.kb import pa_thresholds, seed_official
 
 log = get_logger("rcm.access")
 MAX_JSON_BYTES = 1_000_000
+# on every answer (a route may set its own first): no sniffing a JSON answer as a page, never inside another site's frame,
+# no full address sent onwards, no stored copies of patients' data, no camera / microphone / location from an answer
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "strict-origin-when-cross-origin",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Permissions-Policy": "camera=(), geolocation=(), microphone=(), payment=()",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+    "Cache-Control": "no-store",
+}
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 PRODUCTS = SERVICES  # what a tenant may have: its subscriptions (rcm.subscriptions), or `tenants.config_json["products"]`
 
@@ -104,6 +124,11 @@ def create_app(
     settings: Settings | None = None, service: ScoringService | None = None, advice: AdviceService | None = None
 ) -> FastAPI:
     settings = settings or get_settings()
+    if (settings.data_dir / ".restore-quarantine").exists():
+        raise ValueError("Restored data is quarantined; reconcile privacy deletions before serving it")
+    if settings.product_profile == "control":
+        raise ValueError("Use rcm.control.app:create_control_app for the independent operator platform")
+    products = PROFILE_SERVICES[settings.product_profile]
     configure_logging(settings.log_level, settings.log_json)
     docs = settings.env != "prod"
     app = FastAPI(title="RCM denial prevention", version="0.1.0", docs_url="/docs" if docs else None,
@@ -112,37 +137,55 @@ def create_app(
     create_schema(engine)
     app.state.settings = settings
     app.state.sessions = make_session_factory(engine)
-    app.state.service = service
+    app.state.meter = Meter(app.state.sessions, settings)
+    app.state.service = service if "prior_auth" in products else None
     app.state.score_limiter = RateLimiter(60, 60.0)  # people trying the API
     app.state.key_limiter = RateLimiter(settings.api_key_per_minute, 60.0)  # hospital systems, per key
-    app.state.localizer = make_localizer(settings, app.state.sessions)
+    app.state.localizer = make_localizer(settings, app.state.sessions) if "prior_auth" in products else None
     app.state.advice_limiter = RateLimiter(settings.advice_per_minute, 60.0)
-    app.state.advice = advice or AdviceService(llm_clients(settings)[0], settings.llm_judge)  # local Qwen by default
+    app.state.advice = advice or AdviceService(
+        llm_clients(settings)[0] if settings.product_profile == "suite" else None, settings.llm_judge)
     app.state.appeals = AppealService(app.state.advice.client)
     app.state.rule_store = RuleStore(app.state.sessions, seeds_from_yaml(_rules_path(settings)))
     app.state.rule_measurer = RuleMeasurer(settings.history_path, settings.data_dir / "cache")
     # the package comes from the rules while the person waits; a language model only refines it afterwards
-    app.state.recovery = RecoveryService(app.state.sessions, PlaybookAgent, refiner_factory(settings))
-    app.state.triage = TriageService(app.state.sessions)  # papers are read by rules here: the API waits for no model
-    app.state.claims = ClaimsService(app.state.sessions, settings.registry_dir, settings.hash_secret)
+    if "recovery" in products:
+        app.state.recovery = RecoveryService(app.state.sessions, PlaybookAgent, refiner_factory(settings))
+    # papers are read by rules here (the API waits for no model); their files are kept under the app's data_dir; the
+    # clinical reviewer's model, when the owner switched it on, reads kept clinical papers afterwards, in shadow
+        app.state.triage = TriageService(app.state.sessions, data_dir=settings.data_dir,
+                                         reviewer_client=reviewer_client(settings), secret=settings.hash_secret)
+    app.state.claims = ClaimsService(app.state.sessions,
+                                    settings.registry_dir if "claims" in products else None, settings.hash_secret)
     app.state.store = configure_store(settings)  # S3 when a bucket is set (EC2), else data_dir
+    app.state.privacy = PrivacyService(app.state.sessions, settings, app.state.store)
     app.state.dictation_limiter = RateLimiter(settings.dictation_per_minute, 60.0)
     # the public site's booking (its own small database; on the server rcm.booking.app serves it instead)
-    app.state.booking = BookingService.from_settings(settings)
+    if settings.product_profile == "suite":
+        app.state.booking = BookingService.from_settings(settings)
     app.state.training_options = {}  # tests put a stand-in trainer here (rcm.admin.training.start)
     app.state.sso_http = httpx.Client(follow_redirects=False)  # the hospitals' OpenID providers (tests put a fake here)
-    app.state.dictation = DictationService(app.state.sessions, settings, lambda: app.state.service,
-                                           llm_clients(settings)[0], store=app.state.store)
+    if "documentation" in products:
+        app.state.dictation = DictationService(app.state.sessions, settings, lambda: app.state.service,
+                                               llm_clients(settings)[0], store=app.state.store)
     bootstrap_admin(app.state.sessions, settings.bootstrap_admin_username, settings.bootstrap_admin_password,
                     settings.bootstrap_admin_tenant)
     try:
         seed_official(app.state.sessions)  # shared NPHIES / CHI sections of the knowledge base (idempotent)
     except Exception as exc:
         log.error("regulation seed failed: %s", type(exc).__name__)
-    if settings.cors_origins:
-        app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
+    if "recovery" in products:
+        ocr.configure(settings.ocr)  # unavailable engines are reported per paper
+        try:
+            seed_library(app.state.sessions)  # drafts are never used until approved
+        except Exception as exc:
+            log.error("criteria card seed failed: %s", type(exc).__name__)
+    if settings.cors_origins:  # credentials: the sign-in cookies (rcm.api.grants) when the web app is on another origin
+        app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
+                           allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+                           allow_headers=["Authorization", "Content-Type", "X-API-Key", "X-Request-ID", "Idempotency-Key"])
 
-    if service is None:
+    if "prior_auth" in products and service is None:
         try:
             app.state.service = ScoringService(
                 Registry(settings.registry_dir), _rules_path(settings), outlier_cut_boost=settings.outlier_cut_boost,
@@ -154,7 +197,7 @@ def create_app(
             )
         except Exception as exc:
             log.error("model not loaded: %s", type(exc).__name__)
-    elif service.rule_source is None:  # a service built by the caller scores with this app's per-tenant rules too
+    elif "prior_auth" in products and service is not None and service.rule_source is None:
         service.rule_source = app.state.rule_store.active_ruleset
     if app.state.service is not None and app.state.service.threshold_source is None:
         app.state.service.threshold_source = lambda tenant: pa_thresholds(app.state.sessions, tenant)
@@ -169,18 +212,33 @@ def create_app(
         if declared and declared.isdigit() and int(declared) > MAX_JSON_BYTES and not upload:
             response = _error(413, "payload_too_large", "Request body is too large")
         else:
-            response = await call_next(request)
+            try:
+                response = await call_next(request)
+            except Exception as exc:
+                log.error("unhandled %s", type(exc).__name__)
+                response = _error(500, "internal_error", "Internal server error")
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Response-Time-Ms"] = f"{(time.perf_counter() - started) * 1000:.1f}"
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Cache-Control"] = "no-store"
-        log.info("%s %s %s %.1fms", request.method, request.url.path, response.status_code,
+        for name, value in SECURITY_HEADERS.items():
+            if name != "Content-Security-Policy" or not request.url.path.startswith("/docs"):  # dev's API page
+                response.headers.setdefault(name, value)
+        if settings.env == "prod" and request.headers.get("x-forwarded-proto", request.url.scheme) == "https":
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        # Route templates omit claim references and the secret tokens in physician links. Unknown URLs can contain
+        # the same identifiers, so they receive a fixed label rather than being copied into operational logs.
+        route_path = getattr(request.scope.get("route"), "path", "<unmatched>")
+        try:
+            record_request(app.state.sessions, request.method, route_path, response.status_code,
+                           (time.perf_counter() - started) * 1000)
+        except Exception as exc:
+            log.error("request metric failed: %s", type(exc).__name__)
+        log.info("%s %s %s %.1fms", request.method, route_path, response.status_code,
                  (time.perf_counter() - started) * 1000, extra={"request_id": request_id})
         return response
 
     @app.exception_handler(ApiError)
     async def api_error(_: Request, exc: ApiError):
-        d = exc.detail
+        d: dict = exc.detail if isinstance(exc.detail, dict) else {"code": "error", "message": str(exc.detail), "details": []}
         return _error(exc.status_code, d["code"], d["message"], d["details"])
 
     @app.exception_handler(RequestValidationError)
@@ -209,6 +267,7 @@ def create_app(
     register_rule_routes(app, get_db, get_service)
     register_kb_routes(app, get_db)
     register_recovery_routes(app)
+    register_desk_routes(app)
     register_claims_routes(app)
     register_code_routes(app)
     register_dictation_routes(app, get_db)
@@ -220,6 +279,9 @@ def create_app(
     register_mfa_routes(app)
     register_sso_routes(app)
     register_plan_routes(app)
+    register_metering_routes(app)
+    register_workspace_routes(app)
+    register_privacy_routes(app)
     register_booking_routes(app)
 
     @app.get("/healthz")
@@ -228,8 +290,13 @@ def create_app(
 
     @app.get("/readyz")
     def readyz(request: Request):
-        if request.app.state.service is None:
+        if "prior_auth" in products and request.app.state.service is None:
             return _error(503, "not_ready", "Model not loaded")
+        try:
+            with request.app.state.sessions() as db:
+                db.execute(select(1))
+        except Exception:
+            return _error(503, "not_ready", "Database unavailable")
         return {"status": "ready"}
 
     @app.get("/v1/me")
@@ -237,96 +304,25 @@ def create_app(
         """Who is calling, the services they see (the tenant's usable subscriptions that this person was given), and
         each subscription's state and end date (the app warns before the end)."""
         tenant = db.get(Tenant, user.tenant_id)
-        access, products = visible_services(request.app.state.sessions, user.tenant_id, user.user_id)
-        today = datetime.now(UTC).date()
         settings = request.app.state.settings
+        access, shown = visible_services(request.app.state.sessions, user.tenant_id, user.user_id,
+                                        allow_legacy=settings.product_profile == "suite" or settings.env != "prod")
+        shown = [s for s in shown if s in products]
+        today = datetime.now(UTC).date()
         return {"user": user.user_id, "name": user.name or user.user_id, "role": user.role, "console": user.console,
                 "tenant_id": user.tenant_id, "tenant_name": tenant.name if tenant is not None else user.tenant_id,
-                "products": products,
-                "subscriptions": [json_safe(a.as_dict(today)) for s, a in access.items() if s in products or not a.usable],
+                "products": shown,
+                "subscriptions": [json_safe(a.as_dict(today)) for s, a in access.items()
+                                  if s in products and (s in shown or not a.usable)],
                 "platform_owner": bool(settings.platform_tenant) and user.tenant_id == settings.platform_tenant
                 and user.role == "admin" and user.console == "admin",
                 "support": _support_info(db, user.support) if user.support else None,
                 "mfa": _mfa_info(db, user, tenant, settings.mfa_required),
                 # the person's role in each service they see (docs/access_model.md): the app hides what it does not allow
-                "service_roles": service_roles_of(request.app.state.sessions, user, products),
+                "service_roles": service_roles_of(request.app.state.sessions, user, shown),
                 "tenant_kind": tenant.kind if tenant is not None else "hospital"}
 
-    @app.post("/v1/score", response_model=ScoreResponse)
-    def score(body: CanonicalRequest, request: Request, lang: Literal["en", "ar"] = "en",
-              user: User = Depends(require_role("operator")),
-              svc: ScoringService = Depends(get_service), db: Session = Depends(get_db)):
-        limiter = request.app.state.key_limiter if user.user_id.startswith("key:") else request.app.state.score_limiter
-        limiter.check(user.user_id)
-        if body.tenant_id != user.tenant_id:
-            raise ApiError(403, "forbidden", "Tenant mismatch")
-        result = svc.score_request(body, lang, load_aliases(db, user.tenant_id))
-        memory = tenant_memory(db, user.tenant_id, settings.data_dir / "batches")
-        if memory is not None:
-            asked = {line.line_id: line for line in body.lines}
-            for out in result.lines:
-                line = asked.get(out.line_id)
-                found = memory.recall(line.payer, line.service_code, line.service_name) if line else None
-                out.payer_memory = PayerMemory(**found) if found else None
-        try:
-            _store(db, settings.hash_secret, body, result)
-        except Exception as exc:
-            db.rollback()
-            log.error("audit write failed: %s", type(exc).__name__)
-        return result
-
-    @app.get("/v1/review/names")
-    def review_names(limit: int = 100, user: User = Depends(require_role("operator")), db: Session = Depends(get_db)):
-        """Names the model has not seen (payer, department, service), most frequent first."""
-        return {"names": list_unseen(db, user.tenant_id, limit)}
-
-    @app.get("/v1/models")
-    def models(user: User = Depends(require_role("viewer")), svc: ScoringService = Depends(get_service)):
-        """The model this hospital is scored with (its own when it has one, else the general one), its rules."""
-        with svc.for_tenant(user.tenant_id) as active:
-            full = active.predictor.full
-            rules = svc.rules_for(user.tenant_id)
-            return {
-                "model": svc.info_for(rules).model_dump(), "metrics": json_safe(full.metrics),
-                "thresholds": json_safe(full.thresholds), "defect_months": sorted(active.defect_months),
-                "own_model": active.key != svc.alias,
-                "rules": [{"id": r.id, "title": r.title, "action": r.action, "family": r.family,
-                           "stats": json_safe(r.stats)} for r in rules.rules],
-            }
-
-    @app.get("/v1/admin/member-history")
-    def member_history_summary(user: User = Depends(require_role("admin")), db: Session = Depends(get_db)):
-        """How much cross-request history the tenant keeps (rows, members, oldest date) and for how long."""
-        query = select(func.count(), func.count(func.distinct(MemberEvent.member_key)), func.min(MemberEvent.event_date)).where(
-            MemberEvent.tenant_id == user.tenant_id)
-        rows, members, oldest = db.execute(query).one()
-        oldest = oldest.isoformat() if hasattr(oldest, "isoformat") else oldest  # SQLite gives MIN(date) back as text
-        return {"rows": int(rows), "members": int(members), "oldest": oldest,
-                "keep_days": settings.member_history_days}
-
-    @app.delete("/v1/admin/member-history")
-    def forget_member_history(request: Request, user: User = Depends(require_role("admin")), db: Session = Depends(get_db)):
-        """Delete the tenant's whole cross-request history (repeat rules start again from the next request)."""
-        count = MemberHistory(app.state.sessions, settings.hash_secret).forget(user.tenant_id)
-        db.add(AuditLog(tenant_id=user.tenant_id, user_id=user.user_id, action="member_history_deleted",
-                        object_type="member_history", object_id=str(count), ip=_ip(request)))
-        db.commit()
-        return {"deleted": count}
-
-    @app.post("/v1/admin/reload")
-    def reload(request: Request, user: User = Depends(require_role("admin")), svc: ScoringService = Depends(get_service),
-               db: Session = Depends(get_db)):
-        try:
-            svc.reload()
-        except Exception as exc:
-            db.add(AuditLog(tenant_id=user.tenant_id, user_id=user.user_id, action="reload_failed",
-                            object_type="model", object_id="-", ip=_ip(request)))
-            db.commit()
-            raise ApiError(500, "reload_failed", "Reload failed; the previous model keeps serving") from exc
-        db.add(AuditLog(tenant_id=user.tenant_id, user_id=user.user_id, action="reload", object_type="model",
-                        object_id=svc.model_info.version, ip=_ip(request)))
-        db.commit()
-        return {"status": "reloaded", "version": svc.model_info.version}
+    register_scoring_routes(app, get_db, get_service, lambda *args: _store(*args))
 
     MAX_UPLOAD = 50_000_000
 
@@ -397,6 +393,7 @@ def create_app(
             console = "admin" if role == "admin" else "app"
             return {"access_token": create_token(settings.jwt_secret, user_id, tenant_id, role, console=console)}
 
+    restrict_routes(app, settings.product_profile)
     return app
 
 
@@ -414,7 +411,9 @@ def _store(db: Session, secret: str, body: CanonicalRequest, result: ScoreRespon
     for out in result.lines:
         src = by_id[out.line_id]
         db.add(ScoredLine(
-            tenant_id=body.tenant_id, request_hash=hash_identifier(src.request_id, secret),
+            tenant_id=body.tenant_id,
+            member_key=("p:" + hash_identifier(src.patient_id.strip(), f"{secret}:{body.tenant_id}:member")[:32]) if src.patient_id and src.patient_id.strip() else None,
+            request_hash=hash_identifier(src.request_id, secret),
             line_hash=hash_identifier(f"{src.request_id}|{out.line_id}", secret), light=out.light, p_cut=out.p_cut,
             p_reject=out.p_reject, model_used=out.model_used, clinical_quality=out.clinical_quality,
             rules_fired_ids=[r.id for r in out.rules_fired], model_version=result.model.version,

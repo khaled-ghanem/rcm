@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -17,7 +16,7 @@ from rcm.api.errors import (  # noqa: F401  (re-exported: the routes import them
     RateLimiter,
 )
 from rcm.data.privacy import hash_identifier
-from rcm.db.models import ApiKey
+from rcm.db.models import ApiKey, UserAccount
 
 # a branch admin works in the services like an operator, and manages the people of their own branches only
 # (rcm.admin.managers); the organization's administration stays the admin's
@@ -39,16 +38,23 @@ class User:
     console: str = "app"  # "admin" when the person signed in through the admin console
     name: str | None = None  # the name shown in the app
     support: int | None = None  # a Teriaq support session (rcm.admin.support): its id
+    key_id: int | None = None
+    site_id: int | None = None
+    key_services: tuple[str, ...] | None = None
+    provider_id: str | None = None
+    session_stamp: str | None = None
 
 
 def create_token(secret: str, user_id: str, tenant_id: str, role: str, minutes: int = 60, console: str = "app",
-                 name: str | None = None, support: int | None = None) -> str:
+                 name: str | None = None, support: int | None = None, session_stamp: str | None = None) -> str:
     claims = {"sub": user_id, "tenant_id": tenant_id, "role": role, "console": console,
               "exp": datetime.now(UTC) + timedelta(minutes=minutes)}
     if name:
         claims["name"] = name
     if support is not None:
         claims["support"] = support
+    if session_stamp:
+        claims["session_stamp"] = session_stamp
     return jwt.encode(claims, secret, algorithm=ALGORITHM)
 
 
@@ -63,7 +69,7 @@ def decode_token(secret: str, token: str) -> User:
         console = "admin" if claims.get("console") == "admin" and role in MANAGERS else "app"
         support = claims.get("support")
         return User(claims["sub"], claims["tenant_id"], role, console, claims.get("name"),
-                    int(support) if support is not None else None)
+                    int(support) if support is not None else None, session_stamp=claims.get("session_stamp"))
     except (jwt.PyJWTError, KeyError) as exc:
         raise ApiError(401, "unauthorized", "Invalid or expired token") from exc
 
@@ -79,15 +85,43 @@ def current_user(request: Request, authorization: str | None = Header(default=No
     if authorization and authorization.lower().startswith("bearer "):
         user = decode_token(request.app.state.settings.jwt_secret, authorization.split(" ", 1)[1])
     elif x_api_key:
+        if request.app.state.settings.product_profile == "control":
+            raise ApiError(401, "unauthorized", "Use an operator sign-in session")
         user = authenticate(request.app.state.sessions, request.app.state.settings.hash_secret, x_api_key,
                             request.url.path)
     else:
         raise ApiError(401, "unauthorized", "Missing bearer token or API key")
+    if user.support is None and user.key_id is None and not user.user_id.startswith("demo:"):
+        from rcm.api.grants import password_print
+
+        with request.app.state.sessions() as db:
+            account = db.scalar(select(UserAccount).where(UserAccount.username == user.user_id))
+            if account is not None and (not account.active or account.tenant_id != user.tenant_id
+                                        or account.role != user.role
+                                        or (user.session_stamp and user.session_stamp != password_print(account))):
+                raise ApiError(401, "session_ended", "This account or its permissions changed; sign in again")
+            if (request.app.state.settings.product_profile == "control" or request.app.state.settings.env == "prod") and account is None:
+                raise ApiError(401, "session_ended", "Operator account not found")
+            if request.app.state.settings.env == "prod" and not user.session_stamp:
+                raise ApiError(401, "session_ended", "Renew the session to apply current account security")
+            request.state.account = account
     if user.support is not None:
         support.check(request, user)
     else:
         network.check(request, user)
     enforce(request, user)
+    path = request.url.path
+    if request.method in {"POST", "PUT", "PATCH"} and path.startswith(("/v1/score", "/v1/claims", "/v1/recovery/", "/v1/dictation/", "/v1/batches")):
+        from rcm.platform.privacy.policy import require_processing
+
+        require_processing(request.app.state.sessions, request.app.state.settings, user.tenant_id)
+    if request.method == "DELETE" and path.startswith("/v1/claims/"):
+        from rcm.platform.privacy.models import DataPolicy
+
+        with request.app.state.sessions() as db:
+            policy = db.get(DataPolicy, user.tenant_id)
+            if policy and (policy.legal_hold or (policy.preserve_until and policy.preserve_until >= datetime.now(UTC).date())):
+                raise ApiError(409, "privacy_retention_hold", "The organization's retention hold prevents deletion")
     return user
 
 
@@ -99,22 +133,26 @@ def authenticate(sessions: sessionmaker[Session], secret: str, key: str, path: s
     """The principal a key stands for; 401 for an unknown or revoked key, 403 outside the machine endpoints."""
     if not MACHINE_PATHS.match(path):
         raise ApiError(403, "api_key_scope", "API keys can call the scoring and claim-check endpoints only")
+    from rcm.platform.metering.service import utc
+    from rcm.subscriptions.access import services_for
+
     digest = key_hash(key.strip(), secret)
-    now = time.monotonic()
-    cached = _key_cache.get(digest)
-    if cached is None or now - cached[0] > KEY_CACHE_SECONDS:
-        with sessions() as db:
-            row = db.scalar(select(ApiKey).where(ApiKey.key_hash == digest))
-            user = None
-            if row is not None and row.revoked_at is None:
-                user = User(f"key:{row.prefix}", row.tenant_id, row.role)
-                row.last_used_at = datetime.now(UTC)
-                db.commit()
-        cached = (now, user)
-        _key_cache[digest] = cached
-    if cached[1] is None:
-        raise ApiError(401, "unauthorized", "Invalid or revoked API key")
-    return cached[1]
+    with sessions() as db:
+        row = db.scalar(select(ApiKey).where(ApiKey.key_hash == digest))
+        now = datetime.now(UTC)
+        if row is None or row.revoked_at is not None or (row.expires_at and utc(row.expires_at) <= now):
+            raise ApiError(401, "unauthorized", "Invalid, expired or revoked API key")
+        required = services_for("POST" if path in {"/v1/score", "/v1/claims/check"} else "GET", path)
+        if required and row.services is not None and not required.intersection(row.services):
+            raise ApiError(403, "api_key_scope", "This key is not licensed for the requested service")
+        user = User(f"key:{row.prefix}", row.tenant_id, row.role, key_id=row.id, site_id=row.site_id,
+                    key_services=tuple(row.services) if row.services is not None else None, provider_id=row.provider_id)
+        # A live indexed lookup makes revocation/expiry effective across all workers immediately. Throttle this
+        # cosmetic timestamp so high-volume clients do not require a separate write on every authentication.
+        if row.last_used_at is None or (now - utc(row.last_used_at)).total_seconds() >= 60:
+            row.last_used_at = now
+            db.commit()
+        return user
 
 
 def clear_key_cache() -> None:

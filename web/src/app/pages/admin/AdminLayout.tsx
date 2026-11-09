@@ -1,3 +1,4 @@
+import { useWorkspaceText } from "../../components/workspace/text";
 import type { ReactNode } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { endSupportSession } from "../../../shared/api/admin";
@@ -68,6 +69,7 @@ function SupportBanner() {
 export function AdminLayout({ children }: { children: ReactNode }) {
   const t = useT();
   const { me, token, signOut } = useAuth();
+  const w = useWorkspaceText();
   useTitle(t("site.adminConsole"));
   // leaving a support session ends it on the server too, so it does not stay open until it runs out
   const leave = () => {
@@ -75,7 +77,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
     else signOut();
   };
   return (
-    <>
+    <div className="app-shell console-shell">
       <header className="site-header admin-bar">
         <div className="site-header-row">
           <Logo to="/admin" tone="light" />
@@ -103,13 +105,14 @@ export function AdminLayout({ children }: { children: ReactNode }) {
           {adminSections(me).map((s) => (
             <NavLink key={s.to} to={s.to} className={({ isActive }) => `svc-tab${isActive ? " is-active" : ""}`}>{t(s.label)}</NavLink>
           ))}
+          {me?.role === "admin" && !me.support && <><NavLink to="/admin/workspace" className={({ isActive }) => `svc-tab${isActive ? " is-active" : ""}`}>{w("team")}</NavLink><NavLink to="/admin/privacy" className={({ isActive }) => `svc-tab${isActive ? " is-active" : ""}`}>{w("privacy")}</NavLink></>}
         </div>
       </nav>
       <SupportBanner />
       <main id="main" className="site-main">
         <div className="page">{children}</div>
       </main>
-    </>
+    </div>
   );
 }
 
@@ -133,14 +136,6 @@ export function AdminHome() {
             <span className="go-link">{t("admin.open")}<Icon name="arrow" flip size={16} /></span>
           </Link>
         ))}
-        {!me?.support && (  // the hospital's files are its data: not for a support session
-          <Link to="/upload" className="tile">
-            <span className="svc-glyph is-lg is-gold" aria-hidden="true"><Icon name="upload" size={22} /></span>
-            <h2>{t("up.title")}</h2>
-            <p>{t("admin.upload.lede")}</p>
-            <span className="go-link">{t("admin.open")}<Icon name="arrow" flip size={16} /></span>
-          </Link>
-        )}
       </div>
     </section>
   );

@@ -3,23 +3,36 @@ import { Link } from "react-router-dom";
 import { Icon, type IconName } from "../../shared/components/Icon";
 import { useReveal, useSiteSettings } from "../../shared/hooks";
 import { ServiceGlyph } from "../../shared/components/ServiceGlyph";
-import { LetterVignette } from "../../shared/components/Vignettes";
-import { CycleVisual } from "../components/Cycle";
 import { WhatsAppButton } from "../components/WhatsApp";
 import { useT, useTitle, type MsgKey } from "../../shared/i18n";
 import { OFFERS, SERVICES, type Product } from "../../shared/products";
+import { HeroTour } from "../components/HeroTour";
 
-const RECOVER_POINTS = 4;
-const FIT: { icon: IconName; key: string }[] = [
-  { icon: "data", key: "home.fit.1" },
-  { icon: "payer", key: "home.fit.2" },
-  { icon: "users", key: "home.fit.3" },
-  { icon: "globe", key: "home.fit.4" },
+/*
+ * The front door, specialised (marketing/02_strategy.md, 2026-11-03): the category (an AI platform for the healthcare
+ * revenue cycle) above one promise (denied NPHIES claims recovered before their deadline), a moving tour of the
+ * services with Recovery first, the problem with its sources, how it works, the one-paper difference, the whole
+ * platform (recover and prevent), the three audiences, how we start (the free Denial X-ray, a validation month, then a
+ * launch-price subscription), trust and questions. Nothing here is claimed that the product does not do today.
+ */
+
+const PROBLEM = ["home.problem.1", "home.problem.2", "home.problem.3"] as const;
+const HOW: { icon: IconName; key: string }[] = [
+  { icon: "upload", key: "home.how.1" },
+  { icon: "layers", key: "home.how.2" },
+  { icon: "letter", key: "home.how.3" },
+];
+const PAPERS = [1, 2, 3, 4, 5] as const;
+const WHO: { icon: IconName; key: string }[] = [
+  { icon: "building", key: "home.who.hospitals" },
+  { icon: "users", key: "home.who.rcm" },
+  { icon: "home", key: "home.who.clinics" },
 ];
 const START: { icon: IconName; key: string }[] = [
   { icon: "calendar", key: "home.start.1" },
   { icon: "chart", key: "home.start.2" },
-  { icon: "recover", key: "home.start.3" },
+  { icon: "shield", key: "home.start.3" },
+  { icon: "recover", key: "home.start.4" },
 ];
 const TRUST: { icon: IconName; key: string }[] = [
   { icon: "link", key: "home.trust.1" },
@@ -27,11 +40,11 @@ const TRUST: { icon: IconName; key: string }[] = [
   { icon: "lock", key: "home.trust.3" },
   { icon: "globe", key: "home.trust.4" },
 ];
-const STANDARDS = ["HL7 FHIR R4", "ICD-10-AM", "Excel / CSV"];
+const FAQ = [1, 2, 3, 4, 5, 6] as const;
+const STANDARDS = ["NPHIES · HL7 FHIR R4", "ICD-10-AM", "SBS V3", "Excel / CSV"];
 
 /** Drops drifting in the hero, the brand's motif. */
 function Drops() {
-  // inline-start = the text side; the drops stay in the margins around the picture
   const drops = [
     { top: "9%", start: "50%", size: 18, delay: "0s" },
     { top: "34%", start: "96%", size: 24, delay: "-4s" },
@@ -49,31 +62,24 @@ function Drops() {
   );
 }
 
-/** A service of an offer: its glyph, name and line, leading to its introduction. */
-function Module({ id, dark = false }: { id: Product; dark?: boolean }) {
+/** One service of the platform: its name and line, leading to its introduction; Recovery, the core, is the larger card. */
+function ServiceCard({ id }: { id: Product }) {
   const t = useT();
   return (
-    <Link to={SERVICES[id].intro} className={`offer-module${dark ? " is-dark" : ""}`}>
-      <ServiceGlyph id={id} />
-      <span className="offer-module-text">
-        <span className="offer-module-name">{t(`svc.${id}.name` as MsgKey)}</span>
-        <span className="offer-module-lede">{t(`svc.${id}.tagline` as MsgKey)}</span>
-      </span>
-      <Icon name="arrow" flip size={18} />
+    <Link to={SERVICES[id].intro} className={`platform-card${id === "recovery" ? " is-core" : ""}`}>
+      <ServiceGlyph id={id} size={id === "recovery" ? "lg" : "md"} />
+      <span className="platform-card-name">{t(`svc.${id}.name` as MsgKey)}</span>
+      <span className="platform-card-lede">{t(`svc.${id}.tagline` as MsgKey)}</span>
+      <span className="go-link">{t("home.platform.more")}<Icon name="arrow" flip size={16} /></span>
     </Link>
   );
 }
 
-/**
- * The front door (docs/service_review.md): two offers, "recover" first and largest, "prevent" beside it with its
- * services smaller; a solution fitted to each organization; how we start (a free diagnosis session, the Denial X-ray,
- * a pilot); trust. Open to everyone; the way in is the free diagnosis session.
- */
 export function HomePage() {
   const t = useT();
   const root = useRef<HTMLDivElement>(null);
   useReveal(root);
-  useTitle(t("home.hero.eyebrow"));
+  useTitle(t("home.meta.title"));
   const minutes = useSiteSettings()?.booking?.slot_minutes ?? 30;
 
   return (
@@ -82,98 +88,136 @@ export function HomePage() {
         <Drops />
         <div className="hero-inner">
           <div>
-            <h1 id="hero-h">{t("home.hero.title.a")} <span className="glow">{t("home.hero.title.b")}</span></h1>
-            <p className="hero-tagline">
-              <span className="hero-ai"><Icon name="model" size={22} />{t("home.hero.tagline.ai")}</span> {t("home.hero.tagline.rest")}
-            </p>
-            <p className="hero-lede">{t("home.hero.lede")}</p>
+            <p className="hero-category">{t("home.hero.category")}</p>
+            <p className="hero-slogan">{t("home.hero.title.a")} <span className="glow">{t("home.hero.title.b")}</span></p>
+            <h1 id="hero-h" className="hero-promise">{t("home.hero.h1")}</h1>
+            <p className="hero-lede">{t("home.hero.lede2")}</p>
             <div className="hero-ctas">
-              <Link to="/book" className="btn btn-gold btn-lg"><Icon name="calendar" size={20} />{t("book.cta")}</Link>
-              <a href="#solutions" className="btn btn-lg btn-outline hero-secondary">{t("home.hero.secondary")}<Icon name="down" size={18} /></a>
+              <Link to="/book" className="btn btn-gold btn-lg"><Icon name="calendar" size={20} />{t("home.hero.ctaXray")}</Link>
+              <a href="#solutions" className="btn btn-lg btn-outline hero-secondary"><Icon name="grid" size={18} />{t("home.hero.services")}</a>
             </div>
+            <p className="hero-for">{t("home.hero.for")}</p>
             <ul className="hero-trust">
-              <li><Icon name="shield" size={16} />{t("home.hero.trust1")}</li>
-              <li><Icon name="user" size={16} />{t("home.hero.trust2")}</li>
-              <li><Icon name="globe" size={16} />{t("home.hero.trust3")}</li>
+              <li><Icon name="link" size={16} />{t("home.hero.chip1")}</li>
+              <li><Icon name="user" size={16} />{t("home.hero.chip2")}</li>
+              <li><Icon name="globe" size={16} />{t("home.hero.chip3")}</li>
             </ul>
           </div>
-          <div className="hero-visual"><CycleVisual /></div>
+          <HeroTour />
         </div>
       </section>
 
-      <section id="solutions" className="section" aria-labelledby="solutions-h">
+      <section id="problem" className="section" aria-labelledby="problem-h">
         <div className="section-inner">
           <header className="section-head reveal">
-            <span className="eyebrow"><Icon name="grid" size={18} />{t("home.solutions.eyebrow")}</span>
-            <h2 id="solutions-h" className="section-title">{t("home.solutions.title")}</h2>
-            <p className="section-lede">{t("home.solutions.lede")}</p>
+            <span className="eyebrow"><Icon name="alert" size={18} />{t("home.problem.eyebrow")}</span>
+            <h2 id="problem-h" className="section-title">{t("home.problem.title")}</h2>
           </header>
+          <ul className="problem-list">
+            {PROBLEM.map((k) => (
+              <li key={k} className="reveal">
+                <h3>{t(`${k}.title` as MsgKey)}</h3>
+                <p>{t(`${k}.body` as MsgKey)}</p>
+                <span className="problem-source">{t(`${k}.source` as MsgKey)}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </section>
 
-          <article className="feature reveal" aria-labelledby="offer-recover-h">
-            <div>
-              <span className="pill-gold"><Icon name="bolt" size={14} />{t("offer.recover.badge")}</span>
-              <div className="feature-name" style={{ marginTop: "var(--s-4)" }}>
-                <ServiceGlyph id="recovery" size="xl" />
-                <h3 id="offer-recover-h" style={{ margin: 0 }}>{t("offer.recover.name")}</h3>
-              </div>
-              <p style={{ marginTop: "var(--s-4)" }}>{t("offer.recover.desc")}</p>
-              <ul className="ticks">
-                {Array.from({ length: RECOVER_POINTS }, (_, i) => (
-                  <li key={i}><span className="tick"><Icon name="check" size={14} /></span>{t(`offer.recover.point${i + 1}` as MsgKey)}</li>
+      <section id="how" className="section is-tint" aria-labelledby="how-h">
+        <div className="section-inner">
+          <header className="section-head reveal">
+            <span className="eyebrow"><Icon name="layers" size={18} />{t("home.how.eyebrow")}</span>
+            <h2 id="how-h" className="section-title">{t("home.how.title")}</h2>
+          </header>
+          <ol className="steps">
+            {HOW.map((s, i) => (
+              <li key={s.key} className="step reveal">
+                <span className="step-badge"><Icon name={s.icon} size={26} /><span className="step-num">{i + 1}</span></span>
+                <h3>{t(`${s.key}.title` as MsgKey)}</h3>
+                <p>{t(`${s.key}.body` as MsgKey)}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      <section id="paper" className="section" aria-labelledby="paper-h">
+        <div className="section-inner paper-split">
+          <header className="section-head reveal">
+            <span className="eyebrow"><Icon name="folder" size={18} />{t("home.paper.eyebrow")}</span>
+            <h2 id="paper-h" className="section-title">{t("home.paper.title")}</h2>
+            <p className="section-lede">{t("home.paper.lede")}</p>
+          </header>
+          <div className="paper-table reveal">
+            <table>
+              <thead><tr><th>{t("home.paper.case")}</th><th>{t("home.paper.asked")}</th></tr></thead>
+              <tbody>
+                {PAPERS.map((n) => (
+                  <tr key={n}>
+                    <td>{t(`home.paper.${n}.case` as MsgKey)}</td>
+                    <td>{t(`home.paper.${n}.paper` as MsgKey)}</td>
+                  </tr>
                 ))}
-              </ul>
-              <div className="offer-modules">
-                {OFFERS.recover.map((id) => <Module key={id} id={id} dark />)}
-              </div>
-            </div>
-            <LetterVignette />
-          </article>
-
-          <article className="offer-prevent reveal" aria-labelledby="offer-prevent-h">
-            <header className="offer-prevent-head">
-              <span className="offer-mark"><Icon name="shield" size={24} /></span>
-              <div>
-                <h3 id="offer-prevent-h">{t("offer.prevent.name")}</h3>
-                <p>{t("offer.prevent.desc")}</p>
-              </div>
-            </header>
-            <div className="offer-prevent-grid">
-              {OFFERS.prevent.map((id) => <Module key={id} id={id} />)}
-            </div>
-          </article>
+              </tbody>
+            </table>
+            <p className="paper-note">{t("home.paper.note")}</p>
+          </div>
         </div>
       </section>
 
-      <section id="fit" className="section is-tint" aria-labelledby="fit-h">
+      <section id="solutions" className="section is-tint" aria-labelledby="platform-h">
         <div className="section-inner">
           <header className="section-head reveal">
-            <span className="eyebrow"><Icon name="sliders" size={18} />{t("home.fit.eyebrow")}</span>
-            <h2 id="fit-h" className="section-title">{t("home.fit.title")}</h2>
-            <p className="section-lede">{t("home.fit.lede")}</p>
+            <span className="eyebrow"><Icon name="grid" size={18} />{t("home.platform.eyebrow")}</span>
+            <h2 id="platform-h" className="section-title">{t("home.platform.title")}</h2>
+            <p className="section-lede">{t("home.platform.lede")}</p>
           </header>
-          <div className="trust-grid">
-            {FIT.map((x) => (
-              <article key={x.key} className="trust-tile reveal">
-                <span className="trust-icon"><Icon name={x.icon} size={22} /></span>
-                <h3>{t(`${x.key}.title` as MsgKey)}</h3>
-                <p>{t(`${x.key}.body` as MsgKey)}</p>
+          <div className="platform-map">
+            {(["recover", "prevent"] as const).map((offer) => (
+              <div key={offer} className={`platform-group is-${offer} reveal`} role="group" aria-labelledby={`platform-${offer}`}>
+                <h3 id={`platform-${offer}`} className="platform-group-name">
+                  {t(`offer.${offer}.name`)}
+                  {offer === "recover" && <span className="platform-badge">{t("offer.recover.badge")}</span>}
+                </h3>
+                <p className="platform-group-desc">{t(`offer.${offer}.desc`)}</p>
+                <div className="platform-cards">{OFFERS[offer].map((id) => <ServiceCard key={id} id={id} />)}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section id="who" className="section" aria-labelledby="who-h">
+        <div className="section-inner">
+          <header className="section-head reveal">
+            <span className="eyebrow"><Icon name="users" size={18} />{t("home.who.eyebrow")}</span>
+            <h2 id="who-h" className="section-title">{t("home.who.title")}</h2>
+          </header>
+          <div className="who-grid">
+            {WHO.map((w) => (
+              <article key={w.key} className="who-card reveal" aria-labelledby={`${w.key}-h`}>
+                <span className="trust-icon"><Icon name={w.icon} size={22} /></span>
+                <h3 id={`${w.key}-h`}>{t(`${w.key}.title` as MsgKey)}</h3>
+                <dl>
+                  <dt>{t("home.who.painLabel")}</dt><dd>{t(`${w.key}.pain` as MsgKey)}</dd>
+                  <dt>{t("home.who.gainLabel")}</dt><dd>{t(`${w.key}.gain` as MsgKey)}</dd>
+                </dl>
+                <Link to="/book" className="go-link">{t("home.who.cta")}<Icon name="arrow" flip size={16} /></Link>
               </article>
             ))}
           </div>
-          <div className="fit-strip reveal">
-            <p><Icon name="users" size={20} />{t("home.fit.experience")}</p>
-            <p><Icon name="bolt" size={20} />{t("home.fit.speed")}</p>
-          </div>
         </div>
       </section>
 
-      <section id="start" className="section" aria-labelledby="start-h">
+      <section id="start" className="section is-tint" aria-labelledby="start-h">
         <div className="section-inner">
           <header className="section-head reveal">
-            <span className="eyebrow"><Icon name="layers" size={18} />{t("home.start.eyebrow")}</span>
+            <span className="eyebrow"><Icon name="calendar" size={18} />{t("home.start.eyebrow")}</span>
             <h2 id="start-h" className="section-title">{t("home.start.title")}</h2>
           </header>
-          <ol className="steps">
+          <ol className="steps is-4">
             {START.map((s, i) => (
               <li key={s.key} className="step reveal">
                 <span className="step-badge"><Icon name={s.icon} size={26} /><span className="step-num">{i + 1}</span></span>
@@ -183,12 +227,12 @@ export function HomePage() {
             ))}
           </ol>
           <div className="steps-cta reveal">
-            <Link to="/book" className="btn btn-primary btn-lg"><Icon name="calendar" size={20} />{t("book.cta")}</Link>
+            <Link to="/book" className="btn btn-primary btn-lg"><Icon name="calendar" size={20} />{t("home.hero.ctaXray")}</Link>
           </div>
         </div>
       </section>
 
-      <section id="trust" className="section is-tint" aria-labelledby="trust-h">
+      <section id="trust" className="section" aria-labelledby="trust-h">
         <div className="section-inner">
           <header className="section-head reveal">
             <span className="eyebrow"><Icon name="shield" size={18} />{t("home.trust.eyebrow")}</span>
@@ -210,13 +254,30 @@ export function HomePage() {
         </div>
       </section>
 
+      <section id="faq" className="section is-tint" aria-labelledby="faq-h">
+        <div className="section-inner faq-inner">
+          <header className="section-head reveal">
+            <span className="eyebrow"><Icon name="info" size={18} />{t("home.faq.eyebrow")}</span>
+            <h2 id="faq-h" className="section-title">{t("home.faq.title")}</h2>
+          </header>
+          <div className="faq reveal">
+            {FAQ.map((n) => (
+              <details key={n}>
+                <summary>{t(`home.faq.${n}.q` as MsgKey)}</summary>
+                <p>{t(`home.faq.${n}.a` as MsgKey)}</p>
+              </details>
+            ))}
+          </div>
+        </div>
+      </section>
+
       <section className="section" aria-labelledby="cta-h">
         <div className="section-inner">
           <div className="cta-band reveal">
             <h2 id="cta-h">{t("home.cta.titleGuest")}</h2>
             <p>{t("home.cta.ledeGuest", { minutes })}</p>
             <div className="hero-ctas">
-              <Link to="/book" className="btn btn-gold btn-lg"><Icon name="calendar" size={20} />{t("book.cta")}</Link>
+              <Link to="/book" className="btn btn-gold btn-lg"><Icon name="calendar" size={20} />{t("home.hero.ctaXray")}</Link>
               <WhatsAppButton />
             </div>
           </div>

@@ -214,3 +214,17 @@ def test_admins_see_and_delete_the_member_history(client, token):
     assert client.delete("/v1/admin/member-history", headers=token("admin")).json() == {"deleted": 3}
     with client.app.state.sessions() as db:
         assert [e.tenant_id for e in db.scalars(select(MemberEvent))] == ["other"]  # only this tenant's rows
+
+
+def test_prediction_audit_links_patient_rights_without_storing_the_raw_identifier(client, token, settings):
+    from rcm.platform.privacy.subjects import keys
+
+    payload = body(n=1)
+    payload["lines"][0]["patient_id"] = " SYNTHETIC-LINK-MRN "
+    response = client.post("/v1/score", json=payload, headers=token())
+    assert response.status_code == 200
+    with client.app.state.sessions() as db:
+        stored = db.scalar(select(ScoredLine))
+        _, expected = keys("SYNTHETIC-LINK-MRN", "demo", settings.hash_secret)
+        assert stored.member_key == expected
+        assert "SYNTHETIC-LINK-MRN" not in str({c.name: getattr(stored, c.name) for c in stored.__table__.columns})

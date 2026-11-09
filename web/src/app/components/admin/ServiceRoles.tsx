@@ -2,10 +2,11 @@ import type { AssignableService, ServiceId, ServiceRoles } from "../../../shared
 import { useT, type MsgKey } from "../../../shared/i18n";
 import { SERVICE_LEVELS } from "../../../shared/roles";
 
-export const TEMPLATES = ["claims_officer", "recovery_approver", "clinician", "coder", "viewer"] as const;
+export const TEMPLATES = ["claims_officer", "recovery_approver", "claims_physician", "clinician", "coder", "viewer"] as const;
 const TEMPLATE_ROLES: Record<(typeof TEMPLATES)[number], ServiceRoles> = {
   claims_officer: { recovery: "preparer", claims: "user", prior_auth: "user", insights: "viewer" },
   recovery_approver: { recovery: "approver", claims: "viewer", insights: "user" },
+  claims_physician: { recovery: "physician", documentation: "clinician", insights: "viewer" },
   clinician: { documentation: "clinician" },
   coder: { documentation: "coder", claims: "user", prior_auth: "user" },
   viewer: { recovery: "viewer", claims: "viewer", prior_auth: "viewer", documentation: "viewer", insights: "viewer" },

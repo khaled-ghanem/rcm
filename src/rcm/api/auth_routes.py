@@ -5,6 +5,9 @@
 | GET /v1/auth/options | anyone | whether demo keys are accepted |
 | POST /v1/auth/login | anyone | {username, password, console: app|admin}; the admin console accepts admins only; with two-step sign-in on (or required) it answers {mfa: verify or enroll, mfa_token} instead of a session (rcm.api.mfa_routes) |
 | POST /v1/auth/demo | anyone | {key}: a demo key from the admin (demo_invites.py) -> a session in the synthetic demo tenant |
+| POST /v1/auth/refresh | the browser's refresh cookie | a new session without the password (rcm.api.grants); 401 `session_ended` |
+| POST /v1/auth/logout | the browser's refresh cookie | ends it (204); trusted browsers stay trusted |
+| DELETE /v1/me/sessions | a person | signs every browser of this account out (their refresh grants end) |
 | GET /v1/admin/users, POST /v1/admin/users, PUT /v1/admin/users/{id} | admin | the tenant's accounts |
 
 A wrong name and a wrong password get the same answer. Failed attempts are limited per name and per address, so
@@ -14,14 +17,17 @@ through the admin sign-in, even for an admin who signed in through the ordinary 
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from rcm.admin import managers, network
+from rcm.admin import managers, mfa, network
+from rcm.api import grants
 from rcm.api.accounts import (
     AccountError,
     account_payload,
@@ -35,9 +41,18 @@ from rcm.api.accounts import (
 )
 from rcm.api.demo_invites import invite_hash, invite_state
 from rcm.api.mfa_routes import challenge, finish_sign_in, issue_session
-from rcm.api.security import MANAGERS, ApiError, RateLimiter, User, require_manager, require_role
-from rcm.db.models import AuditLog, DemoInvite, Site, SsoConnection, UserAccount
+from rcm.api.security import (
+    MANAGERS,
+    ApiError,
+    RateLimiter,
+    User,
+    current_user,
+    require_manager,
+    require_role,
+)
+from rcm.db.models import AuditLog, DemoInvite, Site, SsoConnection, Tenant, UserAccount
 from rcm.jsonutil import json_safe
+from rcm.platform.workspaces.service import protect_owner, protect_owner_credentials
 from rcm.subscriptions import roles as service_roles
 from rcm.subscriptions.access import SeatsFull, check_assignable, check_people, clear_cache, tenant_access
 
@@ -91,13 +106,13 @@ def _ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def _unique(services: list[str] | None) -> list[str] | None:
+def _unique(services: Sequence[str] | None) -> list[str] | None:
     return None if services is None else list(dict.fromkeys(services))
 
 
-def _assignable(db, tenant_id: str, services: list[str] | None) -> None:
+def _assignable(db, tenant_id: str, services: Sequence[str] | None) -> None:
     try:
-        check_assignable(db, tenant_id, services)
+        check_assignable(db, tenant_id, None if services is None else list(services))
     except ValueError as exc:
         raise AccountError(f"{exc} is not one of your organization's services") from exc
 
@@ -123,13 +138,21 @@ def register_auth_routes(app: FastAPI) -> None:
     # staff often share one address, and signing in many times must never lock anyone out)
     name_limiter = RateLimiter(8, 300.0)
     address_limiter = RateLimiter(40, 300.0)
+    refresh_limiter = RateLimiter(60, 300.0)  # refresh cookies that open nothing, per address
+
+    def ended(request: Request, message: str) -> JSONResponse:
+        """401 for a refresh that opens nothing, clearing the browser's cookie so it stops asking."""
+        grants.queue_cookie(request, grants.refresh_cookie(request), None)
+        return grants.attach(request, JSONResponse(  # type: ignore[return-value]
+            {"error": {"code": "session_ended", "message": message, "details": []}}, status_code=401))
 
     @app.get("/v1/auth/options")
     def options(request: Request):
-        return {"demo": bool(request.app.state.settings.demo_tenant)}
+        settings = request.app.state.settings
+        return {"demo": settings.product_profile == "suite" and bool(settings.demo_tenant)}
 
     @app.post("/v1/auth/login")
-    def login(body: LoginIn, request: Request):
+    def login(body: LoginIn, request: Request, response: Response):
         name = normalize_username(body.username)
         address_limiter.refuse_if_full(_ip(request))
         name_limiter.refuse_if_full(name)
@@ -145,10 +168,67 @@ def register_auth_routes(app: FastAPI) -> None:
                 raise ApiError(403, "sso_required", "Your organization signs in with its own accounts")
             network.check(request, User(row.username, row.tenant_id, row.role))  # its branches' ranges, if enforced
             second = challenge(db, request, row, body.console)  # two-step sign-in: the code (or setting it up) first
-            return second if second is not None else finish_sign_in(db, request, row, body.console)
+            if second is not None:
+                return second
+            # no code asked: none is used, or this browser is trusted for this person (rcm.api.grants)
+            session = finish_sign_in(db, request, row, body.console, "trusted_browser" if mfa.enabled(row) else None)
+            grants.attach(request, response)
+            return session
+
+    @app.post("/v1/auth/refresh")
+    def refresh(request: Request, response: Response):
+        """A new session for the person this browser's refresh cookie stands for, checked again as at sign-in
+        (active, same password, the branch's network, the organization's sign-in rules); the cookie is renewed."""
+        settings = request.app.state.settings
+        refresh_limiter.refuse_if_full(_ip(request))
+        with request.app.state.sessions() as db:
+            found = grants.find(db, request, request.cookies.get(grants.refresh_cookie(request)), grants.REFRESH)
+            if found is None:
+                refresh_limiter.add(_ip(request))
+                return ended(request, "Sign in again")
+            grant, row, previous = found
+            tenant = db.get(Tenant, row.tenant_id)
+            config = (tenant.config_json or {}) if tenant is not None else {}
+            if ((row.role != "admin" and grant.method != "sso" and sso_enforced(db, row.tenant_id))
+                    or (mfa.required(row, config, settings.mfa_required) and not mfa.enabled(row))):
+                grant.revoked_at = datetime.now(UTC)
+                db.commit()
+                return ended(request, "Your organization's sign-in rules changed: sign in again")
+            network.check(request, User(row.username, row.tenant_id, row.role))
+            console = grant.console if grant.console != "admin" or row.role in MANAGERS else "app"
+            if not previous:  # the token another tab just replaced: the browser already holds the new one
+                token = grants.rotate(db, request, grant, settings.refresh_days)
+                grants.queue_cookie(request, grants.refresh_cookie(request), token, settings.refresh_days)
+            db.commit()
+            grants.attach(request, response)
+            return issue_session(settings, row.username, row.tenant_id, row.role, console, row.display_name,
+                                 session_stamp=grants.password_print(row))
+
+    @app.post("/v1/auth/logout", status_code=204)
+    def logout(request: Request):
+        with request.app.state.sessions() as db:
+            grants.revoke_token(db, request, request.cookies.get(grants.refresh_cookie(request)), grants.REFRESH)
+            db.commit()
+        grants.queue_cookie(request, grants.refresh_cookie(request), None)
+        return grants.attach(request, Response(status_code=204))
+
+    @app.delete("/v1/me/sessions")
+    def sign_out_everywhere(request: Request, response: Response, user: User = Depends(current_user)):
+        """Every browser of this account must sign in again (sessions already open end within session_minutes)."""
+        with request.app.state.sessions() as db:
+            row = db.scalar(select(UserAccount).where(UserAccount.username == user.user_id))
+            if row is None or row.tenant_id != user.tenant_id:
+                raise ApiError(404, "no_account", "This sign-in has no account of its own")
+            ended_count = grants.revoke_account(db, row.id, grants.REFRESH)
+            db.add(AuditLog(tenant_id=row.tenant_id, user_id=row.username, action="signed_out_everywhere",
+                            object_type="account", object_id=str(row.id), ip=_ip(request)))
+            db.commit()
+        grants.queue_cookie(request, grants.refresh_cookie(request), None)
+        grants.attach(request, response)
+        return {"ended": ended_count}
 
     @app.post("/v1/auth/demo")
-    def demo(body: DemoKeyIn, request: Request):
+    def demo(body: DemoKeyIn, request: Request, response: Response):
         settings = request.app.state.settings
         if not settings.demo_tenant:
             raise ApiError(404, "no_demo", "No demo is offered on this server")
@@ -165,7 +245,11 @@ def register_auth_routes(app: FastAPI) -> None:
             row.last_used_at, row.uses = now, row.uses + 1
             db.add(AuditLog(tenant_id=row.tenant_id, user_id=f"demo:{row.prefix}", action="signed_in_demo",
                             object_type="demo_invite", object_id=str(row.id), ip=_ip(request)))
+            # a demo session is never renewed: a refresh cookie left by someone's earlier sign-in goes
+            grants.revoke_token(db, request, request.cookies.get(grants.refresh_cookie(request)), grants.REFRESH)
             db.commit()
+            grants.queue_cookie(request, grants.refresh_cookie(request), None)
+            grants.attach(request, response)
             expires = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=UTC)
             left = max(1, int((expires - now) / timedelta(minutes=1)))
             return issue_session(settings, f"demo:{row.prefix}", settings.demo_tenant, "operator", "app", row.name,
@@ -213,6 +297,9 @@ def register_auth_routes(app: FastAPI) -> None:
                                      None if body.all_sites else (body.sites if body.sites is not None else row.sites))
             loses_admin = row.role == "admin" and row.active and (
                 (body.role is not None and body.role != "admin") or body.active is False)
+            protect_owner(db, row, body.role, body.active)
+            if body.password is not None or body.email is not None:
+                protect_owner_credentials(db, row, user.user_id)
             if loses_admin and active_admins(db, user.tenant_id) <= 1:
                 raise ApiError(409, "last_admin", "The hospital needs at least one active administrator")
             if body.display_name is not None and body.display_name.strip():

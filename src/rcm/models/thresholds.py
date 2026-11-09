@@ -66,7 +66,7 @@ def choose_p_cut_min(y_calib: np.ndarray, p_calib: np.ndarray, cfg: CostConfig) 
     ok = np.flatnonzero((precision >= cfg.min_precision_yellow) & ends_tie_group)
     if len(ok) == 0:
         return 1.01
-    by_precision = float(p_sorted[ok.max()])
+    by_precision = float(p_sorted[int(np.max(ok))])
     return max(by_precision, _cap_threshold(p, cfg.max_alert_share))
 
 

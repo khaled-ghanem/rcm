@@ -10,6 +10,7 @@ import { useAuth } from "../auth";
 import { Disclosure, ErrorBanner, Ltr, Spinner } from "../../shared/components/Common";
 import { Icon } from "../../shared/components/Icon";
 import { AnswersUpload } from "../components/outcomes/AnswersUpload";
+import { IntakeCard } from "../components/Intake";
 import { MeasuredCard } from "../components/MeasuredCard";
 import { useLang, useT } from "../../shared/i18n";
 import { useFmt, type Fmt } from "../../shared/i18n/format";
@@ -318,7 +319,7 @@ function Lines({ query }: { query: IntelQuery }) {
 
 /** Insights: where money is lost, why and who fixes it; every chart narrows the whole view, and the filters live in the URL. */
 export function IntelligencePage() {
-  const { token } = useAuth();
+  const { token, me } = useAuth();
   const { lang } = useLang();
   const t = useT();
   const fmt = useFmt();
@@ -359,12 +360,11 @@ export function IntelligencePage() {
       <h2 id="intel-h" className="sr-only">{t("intel.title")}</h2>
       <ErrorBanner message={error == null ? null : errorMessage(error, t)} />
       {data === null && error == null && <Spinner label={t("common.loading")} />}
-      {data?.empty && (
-        <section className="card" data-testid="intel-empty">
-          <h2>{t("intel.empty.title")}</h2>
-          <p>{t("intel.empty.body")}</p>
-          <AnswersUpload onLoaded={load} />
-        </section>
+      {data && (
+        <IntakeCard id="upload" title={t(data.empty ? "intel.empty.title" : "intake.ins.title")} lede={t("intel.empty.body")}
+          hasData={!data.empty} template="answers" summary={t("intake.ins.loaded")} testId={data.empty ? "intel-empty" : "intel-add"}>
+          {me?.role === "viewer" ? <p className="muted">{t("up.viewer")}</p> : <AnswersUpload onLoaded={load} />}
+        </IntakeCard>
       )}
       {ready && (
         <>
@@ -426,9 +426,6 @@ export function IntelligencePage() {
               <Hotspots rows={ready.hotspots} />
             </>
           )}
-          <Disclosure title={t("intel.addFiles")} icon="data" testId="intel-add">
-            <AnswersUpload onLoaded={load} />
-          </Disclosure>
         </>
       )}
     </section>

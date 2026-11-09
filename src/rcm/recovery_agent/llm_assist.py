@@ -18,7 +18,7 @@ from __future__ import annotations
 import json
 import re
 
-from rcm.advice.llm import LlmClient, LlmError
+from rcm.advice.llm import UNTRUSTED, LlmClient, LlmError
 from rcm.explain.nphies import known_codes
 from rcm.recovery_agent.reader import Hit
 from rcm.recovery_agent.tools import DocView
@@ -31,7 +31,7 @@ MARKER = re.compile(r"\[\d+\]")
 READER_SYSTEM = (
     "You read hospital clinical records for an insurance appeal. Answer only from the record text you are given. "
     "Copy sentences exactly as written, character for character, including abbreviations. If no sentence states why "
-    "the named service was needed, return no quotes. Never infer, never join sentences, never add words.")
+    "the named service was needed, return no quotes. Never infer, never join sentences, never add words. " + UNTRUSTED)
 READER_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["quotes"],
     "properties": {"quotes": {"type": "array", "items": {
@@ -40,7 +40,7 @@ READER_SCHEMA = {
 }
 REMARK_SYSTEM = (
     "You map a payer's free-text remark on a denied insurance claim to one NPHIES adjudication reason code from the list "
-    "given. Answer with an empty code when the remark does not clearly state one reason.")
+    "given. Answer with an empty code when the remark does not clearly state one reason. " + UNTRUSTED)
 REMARK_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["code", "confidence"],
     "properties": {"code": {"type": "string"}, "confidence": {"type": "number"}},
@@ -73,6 +73,7 @@ class LlmReader:
                     for d in docs for s in d.sections if s["text"].strip()]
         if not sections:
             return []
+        # one JSON object: the record's text sits in string values, so nothing written in it can step outside them
         prompt = json.dumps({"service": name, "task": f"Quote the sentences that state the clinical reason why {name} "
                              "was needed (an indication, failed or persisting treatment, abnormal results, red flags, "
                              "acute findings). Shorthand counts when it clearly refers to this service.",
@@ -84,6 +85,8 @@ class LlmReader:
         by_ref = {(d.doc_ref, s["ref"]): (d, s) for d in docs for s in d.sections}
         hits: list[Hit] = []
         for q in answer.get("quotes", []) if isinstance(answer, dict) else []:
+            if not isinstance(q, dict):
+                continue
             found = by_ref.get((str(q.get("doc_ref")), str(q.get("section"))))
             quote = str(q.get("quote") or "").strip()
             if found is None or len(quote) < MIN_QUOTE or not _names_service(quote, name):
@@ -112,7 +115,7 @@ class LlmRemarkReader:
     def read(self, remark: str) -> str | None:
         if not remark or not remark.strip():
             return None
-        prompt = json.dumps({"remark": remark, "codes": sorted(known_codes())}, ensure_ascii=False)
+        prompt = json.dumps({"remark": remark[:2000], "codes": sorted(known_codes())}, ensure_ascii=False)
         try:
             answer = json.loads(self.client.generate_json(REMARK_SYSTEM, prompt, REMARK_SCHEMA))
             code, confidence = str(answer.get("code") or "").strip().upper(), float(answer.get("confidence") or 0)

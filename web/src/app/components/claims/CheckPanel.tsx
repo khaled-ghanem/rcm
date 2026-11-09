@@ -6,6 +6,8 @@ import { enumLabel, useNameIn, useT } from "../../../shared/i18n";
 import { useFmt } from "../../../shared/i18n/format";
 import { ErrorBanner, Spinner } from "../../../shared/components/Common";
 import { CheckReportView } from "./CheckReportView";
+import { ClaimsFileDrop } from "./ClaimsFileDrop";
+import { IntakeCard } from "../Intake";
 
 interface ItemDraft {
   service_code: string;
@@ -18,13 +20,16 @@ const ENCOUNTERS: ClaimInput["encounter_type"][] = ["outpatient", "emergency", "
 const today = () => new Date().toISOString().slice(0, 10);
 const blankItem = (): ItemDraft => ({ service_code: "", service_name: "", quantity: "1", unit_price: "" });
 
-/** Check a claim before it is sent: a stored draft by reference, or one typed here (never stored). */
+/** Claim Check's workspace: its own intake (the unbilled claims, before they go to the payer), then a claim checked
+ * by reference or typed here (never stored). */
 export function CheckPanel() {
-  const { token } = useAuth();
+  const { token, me } = useAuth();
   const t = useT();
   const nameIn = useNameIn();
   const fmt = useFmt();
   const [drafts, setDrafts] = useState<ClaimRow[] | null>(null);
+  const [draftTotal, setDraftTotal] = useState(0);
+  const [loads, setLoads] = useState(0);
   const [picked, setPicked] = useState("");
   const [report, setReport] = useState<CheckReport | null>(null);
   const [busy, setBusy] = useState(false);
@@ -40,8 +45,10 @@ export function CheckPanel() {
 
   useEffect(() => {
     if (!token) return;
-    listClaims(token, { state: "draft", limit: 200 }).then((r) => setDrafts(r.claims)).catch(() => setDrafts([]));
-  }, [token]);
+    listClaims(token, { state: "draft", limit: 200 })
+      .then((r) => { setDrafts(r.claims); setDraftTotal(r.total); })
+      .catch(() => setDrafts([]));
+  }, [token, loads]);
 
   async function run(call: () => Promise<CheckReport>) {
     setBusy(true);
@@ -74,6 +81,13 @@ export function CheckPanel() {
 
   return (
     <div className="check-panel">
+      {drafts !== null && (
+        <IntakeCard step="1" title={t("intake.claims.title")} lede={t("intake.claims.lede")} hasData={draftTotal > 0} template="claims"
+          summary={t("intake.claims.loaded", { n: fmt.num(draftTotal) })} testId="check-intake">
+          {me?.role === "viewer" ? <p className="muted">{t("up.viewer")}</p>
+            : <ClaimsFileDrop table="claims" replaceable={draftTotal > 0} hint={t("intake.claims.formats")} onLoaded={() => setLoads((n) => n + 1)} />}
+        </IntakeCard>
+      )}
       <section className="panel" aria-labelledby="check-pick-h">
         <h2 id="check-pick-h">{t("check.pick")}</h2>
         <p className="muted small">{t("check.pickLede")}</p>

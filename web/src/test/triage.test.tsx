@@ -1,10 +1,11 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, vi } from "vitest";
 import { AuthContext } from "../app/auth";
 import { LanguageProvider } from "../shared/i18n";
 import { TriagePanel } from "../app/components/claims/TriagePanel";
+import { BenchPanel } from "../app/components/claims/BenchPanel";
 import type { PaperReading, TriageLine, TriagePage } from "../shared/api/claims";
 
 const auth = (role = "operator") => ({
@@ -34,21 +35,29 @@ const BASE: TriageLine = {
   },
   on_file: [{ doc_ref: "DOC-1", doc_type: "clinical_note", title: "Clinic visit note" }],
   resolution: null, claim_lines: 2, claim_at_stake: 1100,
+  queue: "physician", small: false, partly_paid: false, encounter_type: "outpatient", state: null,
+  chance: 0.65, basis: "prior", expected: 585, score: 585,
 };
 const READY: TriageLine = {
   ...BASE, claim_ref: "T-3", service_name: "CONSULTATION", code: "AD-1-2", bucket: "ready", pathway: "cancel_reissue",
   summary_en: "The diagnosis sent does not fit the clinician's specialty.", summary_ar: "التشخيص لا يتوافق مع التخصص.",
   fix_en: "Cancel the claim (WI) and send it again.", fix_ar: "ألغِ المطالبة (WI) وأرسلها من جديد.", action: "human_review",
   owner: "coding", request: null, on_file: [], at_stake: 200, claim_lines: 1, claim_at_stake: 200,
-  package: { id: 7, status: "draft", round: 1, sent_on: null },
+  package: { id: 7, status: "draft", round: 1, sent_on: null }, queue: "specialist", chance: 0.8, basis: "agent",
+  expected: 160, score: 160, partly_paid: true,
 };
+const cell = (items: number, at_stake = 0) => ({ items, at_stake, expected: 0 });
+const VIEWS0 = { ready: cell(0), document: cell(0), writeoff: cell(0), patient: cell(0), review: cell(0), done: cell(0) };
 const PAGE: TriagePage = {
   summary: {
     buckets: { ready: { items: 1, claims: 1, at_stake: 200 }, document: { items: 1, claims: 1, at_stake: 900 },
       close: { items: 3, claims: 2, at_stake: 450 }, review: { items: 0, claims: 0, at_stake: 0 } },
-    items: 5, claims: 4, at_stake: 1550, close_owners: { approvals: { items: 3, at_stake: 450 } },
+    items: 5, claims: 4, at_stake: 1550, expected: 745, close_owners: { approvals: { items: 3, at_stake: 450 } },
+    queues: { specialist: { ...VIEWS0, ready: cell(1, 200), writeoff: cell(3, 450) }, physician: { ...VIEWS0, document: cell(1, 900) } },
+    decided: { written_off: { items: 0, at_stake: 0 }, patient_collection: { items: 0, at_stake: 0 } },
   },
-  lines: [READY, BASE], total: 2, payers: ["BUPA"], synthetic: false,
+  lines: [READY, BASE], total: 2, payers: ["BUPA"], synthetic: false, my_payers: null,
+  settings: { small_sar: 150, output: "portal", four_eyes: false },
 };
 const NOT_ENOUGH: PaperReading = {
   claim_ref: "T-1", item_seq: 1, doc_type: "opd_note", title: "pasted text", sufficient: false, read_by: "rules",
@@ -72,20 +81,71 @@ const mount = (role = "operator") =>
   render(<MemoryRouter><AuthContext.Provider value={auth(role)}><LanguageProvider><TriagePanel canEdit={role !== "viewer"} /></LanguageProvider></AuthContext.Provider></MemoryRouter>);
 
 describe("TriagePanel", () => {
-  it("sorts the denied lines into buckets and filters by one", async () => {
+  it("sums the money in one sentence, two queues with counts on their tabs, sortable columns, one action per row", async () => {
     const fetchMock = vi.fn(async (url: string) => (url.startsWith("/v1/recovery/triage") ? json(PAGE) : json({}, 404)));
     vi.stubGlobal("fetch", fetchMock);
     mount();
-    const buckets = await screen.findByTestId("tri-buckets");
-    expect(within(buckets).getByTestId("tri-bucket-document")).toHaveTextContent("Needs one paper");
-    expect(within(buckets).getByTestId("tri-bucket-close")).toHaveTextContent("3 lines · 2 claims");
-    expect(screen.getByTestId("tri-owners")).toHaveTextContent("Where the closed denials started");
+    expect(await screen.findByTestId("tri-tabs")).toBeInTheDocument();
+    expect(screen.queryByTestId("tri-kpis")).toBeNull();  // the figures are on the Report tab, not on the work list
+    expect(screen.getByTestId("tri-queue-specialist")).toHaveTextContent("Administrative and technical");
+    expect(screen.getByTestId("tri-queue-physician")).toHaveTextContent("Clinical");
+    const tabs = screen.getByTestId("tri-tabs");
+    expect(within(tabs).getAllByRole("button").map((x) => x.textContent)).toEqual(["Ready to draft1", "Write-off basket3"]);  // empty views hidden
+    expect(screen.getByTestId("tri-tab-ready")).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByTestId("tri-intake")).toBeNull();  // with data loaded the intake is behind "New file"
+    expect(screen.getByTestId("tri-ribbon")).toHaveTextContent("New file");  // the page's actions (in the page header when there is one)
+    await userEvent.click(screen.getByTestId("tri-group-physician"));  // choosing a desk shows only that desk's work
+    expect(screen.getByTestId("tri-tab-ready")).toBeInTheDocument();
+    expect(screen.queryByTestId("tri-tab-writeoff")).toBeNull();
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes("queue=physician") && String(u).includes("view=document"))).toBe(true));
+    await userEvent.click(screen.getByTestId("tri-group-specialist"));
+    await userEvent.click(screen.getByTestId("tri-nav-toggle"));  // and the list hides
+    expect(screen.queryByTestId("tri-queue-specialist")).toBeNull();
+    await userEvent.click(screen.getByTestId("tri-nav-toggle"));
+    expect(screen.queryByTestId("tri-owners")).toBeNull();  // only with the write-off basket
+    expect(fetchMock.mock.calls.some(([u]) => String(u).includes("queue=specialist") && String(u).includes("view=ready"))).toBe(true);
     const rows = screen.getAllByTestId("tri-row");
-    expect(rows[1]).toHaveTextContent("Upload the outpatient progress note of the visit only");
-    expect(rows[0]).toHaveTextContent("Cancel (WI) and a new claim");
-    await userEvent.click(within(buckets).getByTestId("tri-bucket-document"));
-    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes("bucket=document"))).toBe(true));
-    expect(within(buckets).getByTestId("tri-bucket-document")).toHaveAttribute("aria-pressed", "true");
+    expect(rows[0]).toHaveTextContent("Cancel and send again");
+    expect(rows[0]).toHaveTextContent("Accepted partly");
+    expect(within(rows[0]).getByTestId("tri-act")).toHaveTextContent("Review reply");
+    expect(within(rows[1]).getByTestId("tri-expected")).toHaveTextContent("585");  // an initial estimate, marked
+    expect(screen.getByText("How are recovery estimates calculated?").closest("details")).toHaveTextContent("An initial estimate by denial code");
+    expect(within(rows[1]).getByTestId("tri-act")).toHaveTextContent("Upload the paper");
+    await userEvent.click(screen.getByTestId("tri-sort-amount"));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes("sort=amount"))).toBe(true));
+    await userEvent.click(screen.getByTestId("tri-tab-writeoff"));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([u]) => String(u).includes("view=writeoff"))).toBe(true));
+    expect(within(screen.getByTestId("tri-tabs")).getByTestId("tri-tab-writeoff")).toHaveAttribute("aria-current", "page");
+    expect(await screen.findByTestId("tri-owners")).toHaveTextContent("Where the closed denials started");
+    expect(screen.getByTestId("tri-batch")).toHaveTextContent("3 lines (450 SAR) where the denial is right");
+    expect(screen.getByTestId("tri-batch-decide")).toHaveTextContent("Approve the write-off of 3 lines");
+  });
+
+  it("approves the write-off basket in one action, and only the approver may", async () => {
+    const calls: { url: string; body: unknown }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/v1/recovery/lines/")) {
+        calls.push({ url, body: JSON.parse(String(init?.body)) });
+        return json({ done: 3, skipped: 0 });
+      }
+      return url.startsWith("/v1/recovery/triage") ? json(PAGE) : json({}, 404);
+    }));
+    mount();
+    await userEvent.click(await screen.findByTestId("tri-tab-writeoff"));
+    await userEvent.click(await screen.findByTestId("tri-batch-decide"));
+    expect(await screen.findByTestId("tri-notice")).toHaveTextContent("Done: 3. Left as they were: 0.");
+    expect(calls[0].url).toBe("/v1/recovery/lines/writeoff");
+    expect(calls[0].body).toEqual({ filters: { queue: "specialist", view: "writeoff" } });
+  });
+
+  it("puts the one paper first in the drawer of a line that needs it", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.startsWith("/v1/recovery/triage") ? json(PAGE) : json({}, 404))));
+    mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Upload the paper: Open claim T-1 item 1" }));
+    const drawer = await screen.findByTestId("triage-drawer");
+    const sections = within(drawer).getAllByTestId(/^tri-(paper|what)$/);
+    expect(sections.map((x) => x.dataset.testid)).toEqual(["tri-paper", "tri-what"]);
+    expect(sections[0]).toHaveTextContent("Only one paper is needed for this line");
   });
 
   it("reads a pasted paper: not enough asks the doctor, enough gives the justification and the NPHIES message", async () => {
@@ -97,14 +157,15 @@ describe("TriagePanel", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
     mount();
-    await userEvent.click(await screen.findByRole("button", { name: "Open claim T-1 item 1" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Upload the paper: Open claim T-1 item 1" }));
     const drawer = await screen.findByTestId("triage-drawer");
     const paper = within(drawer).getByTestId("tri-paper");
     expect(paper).toHaveTextContent("Upload the outpatient progress note of the visit only");
     expect(within(paper).getByTestId("tri-look")).toHaveTextContent("why this service was needed");
     expect(within(paper).getByTestId("tri-look")).not.toHaveTextContent("warning signs");
     expect(within(paper).getByTestId("tri-extras")).toHaveTextContent("Also quoted when the paper has them: warning signs.");
-    await userEvent.type(within(paper).getByLabelText("Or paste the paper's text"), "O/E tenderness at L4-L5.");
+    await userEvent.click(within(paper).getByText("No file? Paste the text instead"));
+    await userEvent.type(within(paper).getByLabelText("The paper's text"), "O/E tenderness at L4-L5.");
     await userEvent.click(within(paper).getByRole("button", { name: "Read the pasted text" }));
     const result = await within(drawer).findByTestId("tri-result");
     expect(within(result).getByTestId("tri-verdict")).toHaveTextContent("Not enough yet: ask the treating doctor");
@@ -120,7 +181,8 @@ describe("TriagePanel", () => {
     expect(within(drawer).getByTestId("tri-text")).toHaveValue("Re-adjudication request: claim T-1, item 1.");
     await userEvent.click(within(drawer).getByRole("button", { name: "Arabic" }));
     expect(within(drawer).getByTestId("tri-text")).toHaveValue("طلب إعادة تقييم: المطالبة T-1، البند 1.");
-    expect(within(drawer).getByTestId("tri-message")).toHaveTextContent("The NPHIES message (Communication)");
+    expect(within(drawer).getByTestId("tri-message")).toHaveTextContent("For your integration team: the NPHIES message (Communication)");
+    expect(within(drawer).getByTestId("tri-portal-pdf")).toHaveTextContent("Download one PDF for the portal");  // portal mode
     const calls = fetchMock.mock.calls.filter(([u]) => String(u).endsWith("/evaluate"));
     expect((calls[1][1]?.body as FormData).get("doc_ref")).toBe("DOC-1");
   });
@@ -136,10 +198,39 @@ describe("TriagePanel", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Open claim T-1 item 1" }));
     expect(within(await screen.findByTestId("triage-drawer")).getByTestId("tri-paper")).toHaveTextContent("Your role can look but not upload papers.");
     await userEvent.click(screen.getByRole("button", { name: "Open claim T-3 item 1" }));
-    const drawer = await screen.findByTestId("triage-drawer");
-    expect(within(drawer).getByTestId("tri-what")).toHaveTextContent("Cancel the claim (WI) and send it again.");
-    await userEvent.click(within(drawer).getByTestId("tri-open-package"));
     expect(await screen.findByTestId("package-drawer")).toBeInTheDocument();
+  });
+
+  it("marks a paper read from a scan and shows what a prescription covers", async () => {
+    const scanned = { ...ENOUGH, scan: { engine: "tesseract", languages: "ara+eng", confidence: 91.4, pages_read: 1, pages_total: 1 },
+      quantity_check: { status: "more_than_prescribed", quantity: 30, covers: 14, quote: "1 tab BID x 7 days.", section: "p1" } };
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/v1/recovery/triage")) return json(PAGE);
+      if (url === "/v1/recovery/claims/T-1/items/1/evaluate" && init?.method === "POST") return json(scanned);
+      return json({}, 404);
+    }));
+    mount();
+    await userEvent.click(await screen.findByRole("button", { name: "Upload the paper: Open claim T-1 item 1" }));
+    const drawer = await screen.findByTestId("triage-drawer");
+    await userEvent.click(within(drawer).getByRole("button", { name: "Read this paper" }));
+    expect(await within(drawer).findByTestId("tri-scan")).toHaveTextContent("Read by machine from a scan (confidence 91%)");
+    expect(within(drawer).getByTestId("tri-qty")).toHaveTextContent("The prescription covers 14 units but 30 were claimed");
+  });
+
+  it("moves through the lines with the keyboard and shows the next line in the open drawer", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.startsWith("/v1/recovery/triage") ? json(PAGE) : json({}, 404))));
+    mount();
+    const rows = await screen.findAllByTestId("tri-row");
+    expect(rows[0]).toHaveClass("is-cursor");
+    await userEvent.keyboard("j");
+    expect(screen.getAllByTestId("tri-row")[1]).toHaveClass("is-cursor");
+    await userEvent.keyboard("{Enter}");
+    const drawer = await screen.findByTestId("triage-drawer");
+    const second = screen.getAllByTestId("tri-row")[1].getAttribute("data-line")!.split("|")[0];
+    expect(drawer).toHaveTextContent(second);
+    await userEvent.keyboard("k");  // with the drawer open, J / K show the next or previous line in it
+    const first = screen.getAllByTestId("tri-row")[0].getAttribute("data-line")!.split("|")[0];
+    await waitFor(() => expect(screen.getByTestId("triage-drawer")).toHaveTextContent(first));
   });
 
   it("says why a scan cannot be read, in Arabic", async () => {
@@ -154,15 +245,61 @@ describe("TriagePanel", () => {
     mount();
     await userEvent.click(await screen.findByRole("button", { name: /افتح المطالبة .T-1. البند .1./ }));  // names are isolated (FSI / PDI)
     const drawer = await screen.findByTestId("triage-drawer");
-    await userEvent.type(within(drawer).getByLabelText("أو الصق نص المستند"), "x");
+    await userEvent.type(within(drawer).getByLabelText("نص المستند"), "x");
     await userEvent.click(within(drawer).getByRole("button", { name: "اقرأ النص الملصق" }));
     expect(await within(drawer).findByRole("alert")).toHaveTextContent("هذا الملف صورة: قراءة الصور غير متاحة بعد.");
   });
 
-  it("offers the upload when nothing is denied yet", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json({ ...PAGE, lines: [], total: 0, summary: { ...PAGE.summary, items: 0, close_owners: {} } })));
+  it("starts with step 1 open and no numbers when nothing is loaded", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url.startsWith("/v1/claims/upload/preview")) return json({ ready: true, kind: "claims" });  // our template: no question
+      if (url.startsWith("/v1/claims/upload")) return json({ kind: "nphies", answers: 2, already_stored: 0, information_requests: 0, claims_not_on_file: 0 }, 201);
+      return json({ ...PAGE, lines: [], total: 0, summary: { ...PAGE.summary, items: 0, claims: 0, at_stake: 0, close_owners: {} } });
+    }));
     mount();
-    expect(await screen.findByTestId("tri-empty")).toHaveTextContent("No denied lines yet");
+    const intake = await screen.findByTestId("tri-intake");
+    expect(intake).toHaveTextContent("Upload the denied claims file");
+    expect(screen.queryByTestId("tri-kpis")).toBeNull();  // never a number before there is data
+    const input = within(intake).getAllByTestId("file-input")[0] as HTMLInputElement;
+    await userEvent.upload(input, new File(["x"], "scan.pdf", { type: "application/pdf" }), { applyAccept: false });
+    expect(await within(intake).findByText(/Upload the payers' NPHIES messages as JSON/)).toBeInTheDocument();
+    await userEvent.upload(input, new File(['{"resourceType":"Bundle"}'], "answers.json", { type: "application/json" }));
+    await waitFor(() => expect(calls).toContain("POST /v1/claims/upload?kind=nphies"));
+    await userEvent.upload(input, new File(["claim_ref"], "claims.csv", { type: "text/csv" }));
+    await waitFor(() => expect(calls).toContain("POST /v1/claims/upload?kind=claims"));
+    expect(calls).toContain("POST /v1/claims/upload/preview?kind=claims");  // the columns are checked first
+  });
+
+  it("asks which column is which when the sheet is in another layout, then loads with the person's choice", async () => {
+    const forms: FormData[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/v1/claims/upload/preview")) {
+        return json({ kind: "claims", mapping: { claim_ref: "Claim Numbr", payer: "Insurer", service_date: "DOS", service_code: "Code", amount: "Gross" },
+          guessed: ["claim_ref"], unmapped: [], dropped: ["Patient Name"], missing: [], date_order: "ambiguous", signature: "s",
+          profile: null, ready: false, fields: ["claim_ref", "payer", "service_date", "service_code", "amount", "mrn"],
+          required: ["claim_ref", "payer", "service_date", "service_code"],
+          columns: ["Claim Numbr", "Insurer", "Patient Name", "DOS", "Code", "Gross"], rows: 1,
+          sample: [{ claim_ref: "W-1", payer: "BUPA", service_date: "03/04/2025", service_code: "RAD1", amount: "1800" }] });
+      }
+      if (url.startsWith("/v1/claims/upload")) { forms.push(init?.body as FormData); return json({ kind: "claims", claims: 1, items: 1, replaced: 0 }, 201); }
+      return json({ ...PAGE, lines: [], total: 0, summary: { ...PAGE.summary, items: 0, claims: 0, at_stake: 0, close_owners: {} } });
+    }));
+    mount();
+    const intake = await screen.findByTestId("tri-intake");
+    const input = within(intake).getAllByTestId("file-input")[0] as HTMLInputElement;
+    await userEvent.upload(input, new File(["x"], "waseel.csv", { type: "text/csv" }));
+    const mapper = await screen.findByTestId("column-mapper");
+    expect(within(mapper).getByTestId("map-dropped")).toHaveTextContent("Never read or kept: Patient Name");
+    expect(within(mapper).getByTestId("map-claim_ref")).toHaveValue("Claim Numbr");
+    expect(within(mapper).getByTestId("map-confirm")).toBeDisabled();  // the date order is not chosen yet
+    await userEvent.selectOptions(within(mapper).getByTestId("map-order").querySelector("select")!, "MDY");
+    await userEvent.click(within(mapper).getByTestId("map-confirm"));
+    await waitFor(() => expect(forms).toHaveLength(1));
+    expect(JSON.parse(String(forms[0].get("fields")))).toMatchObject({ claim_ref: "Claim Numbr", amount: "Gross" });
+    expect(forms[0].get("date_order")).toBe("MDY");
+    expect(forms[0].get("profile_name")).toBe("waseel");
   });
 });
 
@@ -188,21 +325,47 @@ describe("the demo's test cases", () => {
       return json({}, 404);
     });
     vi.stubGlobal("fetch", fetchMock);
-    mount();
+    // the test cases are a settings page of their own (Recovery > Settings > Test cases), not part of the work list
+    render(<MemoryRouter><AuthContext.Provider value={auth()}><LanguageProvider><BenchPanel plain onCases={() => undefined} onShow={() => undefined} /></LanguageProvider></AuthContext.Provider></MemoryRouter>);
     const bench = await screen.findByTestId("tri-bench");
-    await userEvent.click(within(bench).getByText("Test cases"));
     expect(within(bench).getByTestId("bench-row")).toHaveTextContent("MRI in the clinic not justified");
     await userEvent.click(within(bench).getByTestId("bench-run"));
     expect(await within(bench).findByTestId("bench-summary")).toHaveTextContent("1 of 1 lines sorted as expected · 1 of 1 papers read as expected");
     expect(within(bench).getByTestId("bench-row")).toHaveTextContent("As expected");
+    cleanup();
+    mount();
+    expect(await screen.findByTestId("tri-tabs")).toBeInTheDocument();
+    expect(screen.queryByTestId("tri-bench")).toBeNull();
 
-    await userEvent.click(screen.getByRole("button", { name: "Open claim T-1 item 1" }));
-    const samples = await screen.findByTestId("tri-samples");
-    expect(samples).toHaveTextContent("Clinic note that states the reason");
-    expect(samples).toHaveTextContent("Should read as: enough");
-    await userEvent.click(within(samples).getByRole("button", { name: "Read it" }));
-    expect(await screen.findByTestId("tri-verdict")).toHaveTextContent("Enough to answer the payer");
-    const sent = fetchMock.mock.calls.find(([u]) => String(u).endsWith("/evaluate"))?.[1]?.body as FormData;
-    expect((sent.get("file") as File).name).toBe("mn-scan-clinic-enough.pdf");
+    await userEvent.click(screen.getByRole("button", { name: "Upload the paper: Open claim T-1 item 1" }));
+    expect(await screen.findByTestId("triage-drawer")).toBeInTheDocument();
+    expect(screen.queryByTestId("tri-samples")).toBeNull();
+
+  });
+  it("shows what other departments can unlock, and saves the prices of the denied services only", async () => {
+    const posts: { url: string; body: unknown }[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.startsWith("/v1/recovery/needs/prices")) { posts.push({ url, body: JSON.parse(String(init?.body)) }); return json({ contract: "PRICES-MEDGULF", prices: 1 }, 201); }
+      if (url.startsWith("/v1/recovery/needs")) {
+        return json({ packets: [
+          { kind: "prices", lines: 2, at_stake: 1800, expected: 1500, payers: [{ payer: "MEDGULF", lines: 2, at_stake: 1800,
+            services: [{ service_code: "PRC3", service_name: "LASER SKIN TREATMENT", lines: 2, at_stake: 1800, claims: 2 }] }] },
+          { kind: "approvals", lines: 1, at_stake: 1800, expected: 1530, payers: [{ payer: "TAWUNIYA", lines: 1, at_stake: 1800, from: "2026-10-12", to: "2026-10-16" }] },
+        ] });
+      }
+      return url.startsWith("/v1/recovery/triage") ? json(PAGE) : json({}, 404);
+    }));
+    mount();
+    await userEvent.click(await screen.findByTestId("tri-group-others"));
+    await userEvent.click(screen.getByTestId("tri-requests"));  // the requests are a place in the side list
+    const strip = await screen.findByTestId("needs");
+    expect(within(strip).getByTestId("needs-approvals")).toHaveTextContent("Unlocks 1 lines, 1,800 SAR.");
+    expect(within(strip).getByTestId("needs-approvals-sheet")).toHaveTextContent("Sheet for the approvals desk");
+    const prices = within(strip).getByTestId("needs-prices");
+    await userEvent.type(within(prices).getByRole("spinbutton"), "900");
+    await userEvent.tab();  // a price is saved when its field is left
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(await within(prices).findByTestId("needs-price-saved")).toHaveTextContent("saved");
+    expect(posts[0].body).toEqual({ payer: "MEDGULF", prices: [{ service_code: "PRC3", price: 900 }] });
   });
 });

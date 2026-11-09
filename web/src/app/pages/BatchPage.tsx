@@ -232,7 +232,7 @@ export function BatchPage({ pollMs = 2000 }: { pollMs?: number }) {
     return (
       <section>
         <ErrorBanner message={t("batch.notFound")} />
-        <Link className="btn" to="/upload?type=requests">{t("batch.back")}</Link>
+        <Link className="btn" to="/prior-auth#intake">{t("batch.back")}</Link>
       </section>
     );
   }
@@ -240,7 +240,7 @@ export function BatchPage({ pollMs = 2000 }: { pollMs?: number }) {
     return (
       <section>
         <ErrorBanner message={error == null ? null : errorMessage(error, t)} />
-        <Link className="btn" to="/upload?type=requests">{t("batch.back")}</Link>
+        <Link className="btn" to="/prior-auth#intake">{t("batch.back")}</Link>
       </section>
     );
   }
@@ -276,7 +276,7 @@ export function BatchPage({ pollMs = 2000 }: { pollMs?: number }) {
     <div className="batch-page">
       <header className="batch-head">
         <div>
-          <Link className="back-link small" to="/upload?type=requests">{t("batch.back")}</Link>
+          <Link className="back-link small" to="/prior-auth#intake">{t("batch.back")}</Link>
           <h2 id="batch-h" dir="auto" className="batch-title view-title">{summary.filename}</h2>
           <p className="muted batch-meta">
             {pFrom || pTo ? (
@@ -356,7 +356,7 @@ export function BatchPage({ pollMs = 2000 }: { pollMs?: number }) {
                   lede={t("na.mappingLede")}
                   note={t("na.mappingNote")}
                   scoreLabel={t("na.reupload")}
-                  onScore={() => navigate("/upload?type=requests")}
+                  onScore={() => navigate("/prior-auth#intake")}
                 />
               )}
             </div>

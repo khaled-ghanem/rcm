@@ -20,9 +20,17 @@ ACTION_KNOWLEDGE = "obtain_knowledge"  # the case is winnable only with knowledg
 ACTION_ASK_REASON = "request_reason"  # the payer gave no usable reason; ask for it (CHI Executive Regulation art. 98)
 ACTION_ACCEPT = "accept"  # stop: the payer's final answer stands or the amount is not worth another round
 ACTION_REVIEW = "human_review"  # a reason no playbook covers: a person decides
+# the claim itself carries a wrong or missing field (a code, the diagnosis order or type, a field NPHIES refused): the
+# coder corrects it and the claim goes again; no letter. Which way it goes (fix and resend, cancel and a new claim, or a
+# Communication when the payer paid part of the claim) is in the finding's route and corrections.
+ACTION_CORRECT = "correct"
 ACTIONS = (ACTION_APPEAL, ACTION_NOT_RECOVERABLE, ACTION_CLINICIAN, ACTION_KNOWLEDGE, ACTION_ASK_REASON, ACTION_ACCEPT,
-           ACTION_REVIEW)
-SENDING_ACTIONS = (ACTION_APPEAL, ACTION_ASK_REASON)
+           ACTION_REVIEW, ACTION_CORRECT)
+SENDING_ACTIONS = (ACTION_APPEAL, ACTION_ASK_REASON, ACTION_CORRECT)  # a correction sends a corrected claim, no letter
+# a task that makes the claims physician decide a package that is otherwise administrative: an emergency visit proves
+# no approval was needed for the emergency care, but whether a usually planned service (a dental procedure) was part
+# of it is a clinical judgement
+TASK_EMERGENCY_CARE = "emergency_care"
 
 ROUTE_SETTLEMENT = "chi_settlement"  # CHI Conciliation and Settlement Center (art. 90-15), after a failed dispute
 APPEAL_ROUTES = tuple(r for r in ROUTES if r not in ("clinician_task", "not_recoverable")) + (ROUTE_SETTLEMENT,)
@@ -52,6 +60,7 @@ class ItemAction:
     at_stake: float = 0.0
     expected_value: float = 0.0
     note_ar: str = ""  # the same line in Arabic
+    correction: str | None = None  # a correction's kind (fix_resend, coding, ...): how it goes back through NPHIES
 
 
 @dataclass

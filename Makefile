@@ -148,6 +148,7 @@ local-llm-key:  ## the external model (Gemini free tier or Claude) for this lapt
 # The public IP changes on every start (no Elastic IP), so every command asks AWS for it. The host key is pinned under
 # one alias per server, not the IP. SSH is allowed only from the address in the security group `teriaq-dev-ssh`: if
 # your internet address changes, update that rule.
+RCM_RELEASE ?= $(shell git rev-parse HEAD)
 REGION ?= us-east-1
 SSH_KEY ?= $(HOME)/.ssh/teriaq-dev-key.pem
 SSH_USER ?= ubuntu
@@ -164,9 +165,9 @@ DEMO_INSTANCE ?= i-0a02a76ff52bf67fb
 DEMO_TUNNEL_PORT ?= 9091
 DEMO = INSTANCE=$(DEMO_INSTANCE) HOST_ALIAS=teriaq-demo TUNNEL_PORT=$(DEMO_TUNNEL_PORT) \
        COMPOSE_DIR=teriaq-demo/app/docker/demo ENV_PATH=teriaq-demo/.env TS_NAME=teriaq-demo NAME=demo
-# the public links (Tailscale Funnel now; with a domain, change these two and deploy again)
-SITE_LINK ?= https://teriaq-demo.tailf9229b.ts.net
-APP_LINK ?= https://teriaq.tailf9229b.ts.net/app
+# the public links; override these when building for another environment
+SITE_LINK ?= https://teriaqhealth.com
+APP_LINK ?= https://app.teriaqhealth.com/app
 SERVER_IP = $$($(AWS_EC2) describe-instances --instance-ids $(INSTANCE) --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
 SSH = ssh -i $(SSH_KEY) -o HostKeyAlias=$(HOST_ALIAS) -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10
 NEED_IP = ip=$(SERVER_IP); [ "$$ip" != "None" ] || { echo "the $(NAME) server is stopped: make $(NAME)-start"; exit 1; }
@@ -225,18 +226,33 @@ server-llm-key:  ## the external model (Gemini free tier or Claude): asks here, 
 # Copy the code and the built platform to the dev server and rebuild what changed (the image cache keeps it quick).
 # Models, data and the server's .env stay where they are. Same files as docker/ec2/deploy.sh. The dev server is the
 # subscribers' platform only (at /app/); the landing page and its booking live on the demo server (demo-deploy).
+# Retain old hashed assets and publish entry HTML last for browsers open across a release.
 server-deploy:
-	cd web && APP_BASE=/app/ VITE_SITE_URL=$(SITE_LINK) npm run build:app
+	cd web && APP_BASE=/ npm run build:control && APP_BASE=/app/ VITE_SITE_URL=$(SITE_LINK) npm run build:app
 	rm -rf web/dist/ec2 && mkdir -p web/dist/ec2 && cp -r web/dist/app web/dist/ec2/app
 	@$(NEED_IP); rsh="$(SSH)"; \
-	$(SSH) $(SSH_USER)@$$ip 'mkdir -p $(APP_DIR)/ml $(APP_DIR)/docker/ec2/web-dist' && \
+	$(SSH) $(SSH_USER)@$$ip 'mkdir -p $(APP_DIR)/ml $(APP_DIR)/docker/ec2/web-dist $(APP_DIR)/web/dist' && \
 	rsync -az --delete -e "$$rsh" --exclude __pycache__ --exclude '*.pyc' pyproject.toml alembic.ini src rules alembic scripts $(SSH_USER)@$$ip:$(APP_DIR)/ && \
+	rsync -az --delete -e "$$rsh" web/dist/control $(SSH_USER)@$$ip:$(APP_DIR)/web/dist/ && \
 	rsync -azR -e "$$rsh" $(IMAGE_ML) $(SSH_USER)@$$ip:$(APP_DIR)/ && \
 	rsync -az --delete -e "$$rsh" --exclude web-dist docker/ $(SSH_USER)@$$ip:$(APP_DIR)/docker/ && \
-	rsync -az --delete -e "$$rsh" web/dist/ec2/ $(SSH_USER)@$$ip:$(APP_DIR)/docker/ec2/web-dist/ && \
-	$(SSH) $(SSH_USER)@$$ip 'cd $(APP_DIR)/docker/ec2 && docker compose up -d --build --remove-orphans && docker compose restart web && docker compose ps --format "{{.Service}}: {{.Status}}"'
+	$(SSH) $(SSH_USER)@$$ip 'export RCM_RELEASE=$(RCM_RELEASE); cd $(APP_DIR)/docker/ec2 && ../backup_db.sh && docker compose up -d --build --remove-orphans && timeout 180 sh -c "until curl -fsS http://127.0.0.1:8001/readyz >/dev/null 2>&1; do sleep 2; done"' && \
+	rsync -az -e "$$rsh" --exclude index.html web/dist/ec2/ $(SSH_USER)@$$ip:$(APP_DIR)/docker/ec2/web-dist/ && \
+	rsync -az -e "$$rsh" --include "*/" --include index.html --exclude "*" web/dist/ec2/ $(SSH_USER)@$$ip:$(APP_DIR)/docker/ec2/web-dist/ && \
+	$(SSH) $(SSH_USER)@$$ip 'cd $(APP_DIR)/docker/ec2 && docker compose restart web && docker compose ps --format "{{.Service}}: {{.Status}}"'
 
 deploy: server-deploy
+
+# a consistent copy of the server's database in ~/teriaq-backups on the server (docker/backup_db.sh; every deploy
+# makes one first; the newest 14 are kept)
+server-backup:  ## copy the dev server's database now
+	@$(NEED_IP); $(SSH) $(SSH_USER)@$$ip 'cd $(APP_DIR)/docker/ec2 && ../backup_db.sh'
+
+demo-backup:  ## copy the demo server's databases now (the platform's and the booking's)
+	@$(MAKE) -s _demo-backup $(DEMO)
+
+_demo-backup:
+	@$(NEED_IP); $(SSH) $(SSH_USER)@$$ip 'cd $(COMPOSE_DIR) && BOOKING=1 ../backup_db.sh'
 
 # the demo server: the same commands (CMD and SVC reach the inner make by themselves; never re-quoted here)
 demo-status demo-start demo-stop demo-ssh demo-tunnel demo-logs demo-restart demo-public demo-link demo-llm-key:
@@ -246,17 +262,20 @@ demo-status demo-start demo-stop demo-ssh demo-tunnel demo-logs demo-restart dem
 # at /app/. The site's "Sign in" goes to the subscribers' platform (APP_LINK, the dev server); "I have a demo key"
 # opens this server's own /app/login.
 demo-deploy:  ## build the landing page and the demo platform, copy them with the code, rebuild there (deploy.sh)
-	cd web && VITE_SITE_URL=$(SITE_LINK) VITE_APP_URL=$(APP_LINK) VITE_DEMO_URL=/app npm run build:site && APP_BASE=/app/ npx vite build --mode app
+	cd web && APP_BASE=/ npm run build:control && VITE_SITE_URL=$(SITE_LINK) VITE_APP_URL=$(APP_LINK) VITE_DEMO_URL=/app npm run build:site && APP_BASE=/app/ npx vite build --mode app
 	rm -rf web/dist/demo && mkdir -p web/dist/demo && cp -r web/dist/site/. web/dist/demo/ && cp -r web/dist/app web/dist/demo/app
 	@ip=$$($(AWS_EC2) describe-instances --instance-ids $(DEMO_INSTANCE) --query 'Reservations[0].Instances[0].PublicIpAddress' --output text); \
 	[ "$$ip" != "None" ] || { echo "the demo server is stopped: make demo-start"; exit 1; }; \
 	ssh="ssh -i $(SSH_KEY) -o HostKeyAlias=teriaq-demo -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10"; \
-	$$ssh $(SSH_USER)@$$ip 'mkdir -p teriaq-demo/app/ml teriaq-demo/app/docker/demo/web-dist' && \
+	$$ssh $(SSH_USER)@$$ip 'mkdir -p teriaq-demo/app/ml teriaq-demo/app/docker/demo/web-dist teriaq-demo/app/web/dist' && \
 	rsync -az --delete -e "$$ssh" --exclude __pycache__ --exclude '*.pyc' pyproject.toml alembic.ini src rules alembic scripts $(SSH_USER)@$$ip:teriaq-demo/app/ && \
+	rsync -az --delete -e "$$ssh" web/dist/control $(SSH_USER)@$$ip:teriaq-demo/app/web/dist/ && \
 	rsync -azR -e "$$ssh" $(IMAGE_ML) $(SSH_USER)@$$ip:teriaq-demo/app/ && \
 	rsync -az --delete -e "$$ssh" --exclude web-dist docker/ $(SSH_USER)@$$ip:teriaq-demo/app/docker/ && \
-	rsync -az --delete -e "$$ssh" web/dist/demo/ $(SSH_USER)@$$ip:teriaq-demo/app/docker/demo/web-dist/ && \
-	$$ssh $(SSH_USER)@$$ip 'cd teriaq-demo/app/docker/demo && ./deploy.sh >/dev/null && docker compose restart web >/dev/null && docker compose ps --format "{{.Service}}: {{.Status}}"'
+	$$ssh $(SSH_USER)@$$ip 'export RCM_RELEASE=$(RCM_RELEASE); cd teriaq-demo/app/docker/demo && BOOKING=1 ../backup_db.sh && ./deploy.sh >/dev/null && timeout 180 sh -c "until curl -fsS http://127.0.0.1:8001/readyz >/dev/null 2>&1; do sleep 2; done"' && \
+	rsync -az -e "$$ssh" --exclude index.html web/dist/demo/ $(SSH_USER)@$$ip:teriaq-demo/app/docker/demo/web-dist/ && \
+	rsync -az -e "$$ssh" --include "*/" --include index.html --exclude "*" web/dist/demo/ $(SSH_USER)@$$ip:teriaq-demo/app/docker/demo/web-dist/ && \
+	$$ssh $(SSH_USER)@$$ip 'cd teriaq-demo/app/docker/demo && docker compose restart web >/dev/null && docker compose ps --format "{{.Service}}: {{.Status}}"'
 
 # the booking settings (Google Calendar, PayPal, hours, fee) from this laptop's .env to the demo server, where the
 # landing page's booking runs; values travel over SSH stdin, never on a command line, and set_env.py refuses anything else
@@ -282,7 +301,10 @@ cloud-stop:  ## stop both servers (nothing is lost; the links stop until the nex
 cloud-status:
 	@echo "dev server:"; $(MAKE) -s server-status; echo "demo server:"; $(MAKE) -s demo-status
 
-cloud-deploy:  ## deploy the current code to both (one after the other: they share the web build folder)
+cloud-backup:  ## copy both servers' databases now
+	@$(MAKE) -s server-backup && $(MAKE) -s demo-backup
+
+cloud-deploy:  ## deploy the current code to both, each after a copy of its database (they share the web build folder)
 	@$(MAKE) -s server-deploy && $(MAKE) -s demo-deploy
 
 cloud-links:
@@ -290,6 +312,6 @@ cloud-links:
 
 .PHONY: help local local-api local-app local-site local-stop local-worker local-docker local-docker-stop local-demo-data local-llm-key local-booking-google \
         server-status server-start server-stop server-ssh server-tunnel server server-logs server-restart server-public \
-        server-link server-llm-key server-deploy deploy demo-status demo-start demo-stop demo-ssh demo-tunnel demo-logs \
+        server-link server-llm-key server-deploy server-backup demo-backup _demo-backup cloud-backup deploy demo-status demo-start demo-stop demo-ssh demo-tunnel demo-logs \
         demo-restart demo-public demo-link demo-llm-key demo-deploy demo-booking-keys _booking-keys demo-reset cloud-start cloud-stop cloud-status \
         cloud-deploy cloud-links

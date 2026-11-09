@@ -12,15 +12,16 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, timedelta
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from rcm.admin import branches
+from rcm.db.models import Tenant
 from rcm.db.world_models import (
+    ApprovalLink,
     Claim,
     ClaimDecision,
     ClaimDocument,
@@ -34,11 +35,12 @@ from rcm.db.world_models import (
     RecoveryResolution,
     RegulationSection,
 )
+from rcm.recovery_agent.deadlines import DeadlineWindows, Window
 from rcm.world import evidence as ev
 from rcm.world.kb import plain_arabic
-from rcm.world.official import RESPONSE_DAYS
 
 WORD = re.compile(r"[A-Za-z؀-ۿ0-9]{3,}")
+NEAR_DAYS = 2  # an approval issued this many days after the service may still be that visit's (a person confirms it)
 
 
 @dataclass
@@ -60,6 +62,7 @@ class ItemView:
     amount: float
     decisions: list[dict]  # every round, oldest first: {round, outcome, approved_qty, approved_amount, reason_codes, remark, info_request, decided_on}
     sbs_code: str | None = None  # the standard code sent to NPHIES, when the hospital's data has it
+    details: dict = field(default_factory=dict)  # admission / discharge dates, days supply, tooth (the sheet's own)
 
     @property
     def last(self) -> dict:
@@ -98,6 +101,9 @@ class CaseView:
     items: list[ItemView]
     documents: list[DocView]
     evidence: Evidence  # the claim header itself
+    # the hospital's own numbers and the visit's people ({"mrn", "visit", "doctor", "sex", "age"}), decrypted: for the
+    # treating doctor's card and the records pull list only, never in a letter
+    identifiers: dict = field(default_factory=dict)
 
     def item(self, seq: int) -> ItemView:
         return next(i for i in self.items if i.seq == seq)
@@ -105,6 +111,13 @@ class CaseView:
     @property
     def decided_on(self) -> date:
         return max(d["decided_on"] for i in self.items for d in i.decisions)
+
+    @property
+    def paid_items(self) -> list[int]:
+        """Items the payer paid something on in its latest answer. Such a claim is never cancelled: NPHIES reverses the
+        adjudication of a cancelled claim, paid items included (IG cancel use case); the unpaid items are answered by a
+        Communication per item (NPHIES re-submission guide, partial approval)."""
+        return [i.seq for i in self.items if i.decisions and i.paid > 0]
 
 
 class Toolbox:
@@ -132,13 +145,13 @@ class Toolbox:
                 by_item.setdefault(d.item_seq, []).append({
                     "round": d.round, "outcome": d.outcome, "approved_qty": d.approved_qty, "approved_amount": d.approved_amount,
                     "reason_codes": list(d.reason_codes or []), "remark": d.remark, "info_request": d.info_request,
-                    "decided_on": d.decided_on})
+                    "decided_on": d.decided_on, "received_on": d.received_on})
             view = CaseView(
                 claim_ref=claim.claim_ref, payer=claim.payer, member_key=claim.member_key, encounter_type=claim.encounter_type,
                 department=claim.department or "", service_date=claim.service_date, submitted_on=claim.submitted_on,
                 diagnoses=list(claim.diagnoses or []), pa_refs=list(claim.pa_refs or []), attachments=list(claim.attachments or []),
                 items=[ItemView(i.seq, i.service_code, i.service_name or "", i.service_category or "", i.quantity, i.unit_price,
-                                i.amount, by_item.get(i.seq, []), i.sbs_code) for i in items],
+                                i.amount, by_item.get(i.seq, []), i.sbs_code, dict(i.details or {})) for i in items],
                 documents=[DocView(d.doc_ref, d.doc_type, d.title, d.doc_ref in (claim.attachments or []), list(d.sections or []))
                            for d in docs],
                 evidence=Evidence(ev.claim_id(claim.claim_ref), "claim",
@@ -146,26 +159,57 @@ class Toolbox:
                                   f"approval references {', '.join(claim.pa_refs or []) or 'none'}.",
                                   {"service_date": claim.service_date, "submitted_on": claim.submitted_on,
                                    "pa_refs": list(claim.pa_refs or []), "lag_days": (claim.submitted_on - claim.service_date).days}),
+                identifiers=dict(claim.identifiers or {}),
             )
         self._log("get_case", [view.evidence.id])
         return view
 
     # ---- approvals -----------------------------------------------------------------------------------------------
-    def find_approvals(self, member_key: str, payer: str, service_code: str, on: date) -> list[Evidence]:
-        """Approvals of this member and service, newest first, each saying whether it covers the date."""
+    def find_approvals(self, member_key: str, payer: str, service_code: str, on: date,
+                       line: tuple[str, int] | None = None) -> list[Evidence]:
+        """Approvals of this member and service, newest first, each saying whether it covers the date. `near_date`:
+        issued within NEAR_DAYS after the service (an emergency visit approved after midnight, an admission approved
+        the next morning): a candidate a person confirms for the line (`line` = claim and item), never linked by the
+        agent alone; once confirmed it counts as valid on the date (`confirmed`)."""
         with self.sessions() as db:
             rows = db.scalars(select(PriorAuthorization).where(
                 PriorAuthorization.tenant_id == self.tenant, PriorAuthorization.member_key == member_key,
                 PriorAuthorization.payer == payer, PriorAuthorization.service_code == service_code)
                 .order_by(PriorAuthorization.decided_on.desc())).all()
-            out = [Evidence(ev.pa_id(r.pa_ref, r.service_code), "approval",
-                            f"Approval {r.pa_ref} for {r.service_code}: {r.approved_qty:g} of {r.requested_qty:g} approved on "
-                            f"{r.decided_on}, valid until {r.valid_until}.",
-                            {"pa_ref": r.pa_ref, "service_code": r.service_code, "status": r.status, "approved_qty": r.approved_qty,
-                             "requested_qty": r.requested_qty, "decided_on": r.decided_on, "valid_until": r.valid_until,
-                             "valid_on_date": r.decided_on <= on <= r.valid_until, "before_date": r.decided_on <= on})
-                   for r in rows]
+            confirmed = set() if line is None else set(db.scalars(select(ApprovalLink.pa_ref).where(
+                ApprovalLink.tenant_id == self.tenant, ApprovalLink.claim_ref == line[0], ApprovalLink.item_seq == line[1])))
+            out = []
+            for r in rows:
+                near = on < r.decided_on <= on + timedelta(days=NEAR_DAYS) and r.valid_until >= r.decided_on
+                linked = r.pa_ref in confirmed and near
+                out.append(Evidence(
+                    ev.pa_id(r.pa_ref, r.service_code), "approval",
+                    f"Approval {r.pa_ref} for {r.service_code}: {r.approved_qty:g} of {r.requested_qty:g} approved on "
+                    f"{r.decided_on}, valid until {r.valid_until}"
+                    + (", confirmed by the hospital as this visit's approval." if linked else "."),
+                    {"pa_ref": r.pa_ref, "service_code": r.service_code, "status": r.status, "approved_qty": r.approved_qty,
+                     "requested_qty": r.requested_qty, "decided_on": r.decided_on, "valid_until": r.valid_until,
+                     "valid_on_date": r.decided_on <= on <= r.valid_until or linked, "before_date": r.decided_on <= on,
+                     "near_date": near and not linked, "confirmed": linked}))
         self._log("find_approvals", [e.id for e in out])
+        return out
+
+    def recovery_setting(self, key: str, default: float) -> float:
+        """The organization's own recovery setting (docs/recovery_change_plan.md: e.g. the MN floor), else the default."""
+        with self.sessions() as db:
+            tenant = db.get(Tenant, self.tenant)
+            value = (((tenant.config_json or {}).get("recovery") or {}) if tenant is not None else {}).get(key)
+        return float(value) if value is not None else default
+
+    def member_approvals(self, member_key: str, payer: str, on: date) -> list[str]:
+        """The services this member's approvals with this payer cover on the date (any service): to say that an
+        approval exists but for another service (BE-1-5, claim information inconsistent with the approval)."""
+        with self.sessions() as db:
+            codes = db.scalars(select(PriorAuthorization.service_code).where(
+                PriorAuthorization.tenant_id == self.tenant, PriorAuthorization.member_key == member_key,
+                PriorAuthorization.payer == payer, PriorAuthorization.decided_on <= on, PriorAuthorization.valid_until >= on))
+            out = sorted(set(codes))
+        self._log("member_approvals", [])
         return out
 
     def approval_used(self, member_key: str, payer: str, pa_ref: str, service_code: str, exclude: str) -> float:
@@ -244,31 +288,32 @@ class Toolbox:
         self._log("payer_setting", [out.id] if out else [])
         return out
 
-    def resubmission_windows(self) -> Callable[[str, date], int]:
-        """Days the hospital has to answer a denial, for many claims at once: the payer setting, else the resubmission
-        clause of the contract in force on the service date, else 15 days (CHI Executive Regulation art. 90-13). The
-        agent's deadline reads the same facts one claim at a time, as evidence."""
+    def resubmission_windows(self) -> DeadlineWindows:
+        """Resolve a target and its evidence once for the whole worklist."""
         with self.sessions() as db:
-            settings = {r.payer: int(v) for r in db.scalars(select(PayerSetting).where(PayerSetting.tenant_id == self.tenant))
-                        if (v := (r.settings or {}).get("resubmission_window_days"))}
+            settings = {}
+            for row in db.scalars(select(PayerSetting).where(PayerSetting.tenant_id == self.tenant)):
+                saved = row.settings or {}
+                value = saved.get("resubmission_window_days")
+                if value and int(value) > 0:
+                    ref = str(saved.get("resubmission_window_source") or "")
+                    settings[row.payer] = Window(int(value), "payer_setting", ref or "Institution payer settings",
+                                                 bool(ref), row.origin == "synthetic")
             contracts = db.scalars(select(Contract).where(Contract.tenant_id == self.tenant)
                                    .order_by(Contract.effective_from.desc())).all()
-            by_contract: dict[int, int] = {}
-            for cid, meaning in db.execute(select(ContractClause.contract_id, ContractClause.meaning).where(
-                    ContractClause.contract_id.in_([c.id for c in contracts]), ContractClause.topic == "resubmission")
+            by_id = {c.id: c for c in contracts}
+            clauses = {}
+            for clause in db.scalars(select(ContractClause).where(
+                    ContractClause.contract_id.in_(by_id), ContractClause.topic == "resubmission")
                     .order_by(ContractClause.id)):
-                if (meaning or {}).get("resubmission_window_days") and cid not in by_contract:
-                    by_contract[cid] = int(meaning["resubmission_window_days"])
-
-        def days(payer: str, on: date) -> int:
-            if payer in settings:
-                return settings[payer]
-            contract = next((c for c in contracts if c.payer == payer and c.effective_from <= on
-                             and (c.effective_to is None or c.effective_to >= on)), None)
-            return by_contract.get(contract.id, RESPONSE_DAYS) if contract is not None else RESPONSE_DAYS
-
+                value = (clause.meaning or {}).get("resubmission_window_days")
+                if value and int(value) > 0 and clause.contract_id not in clauses:
+                    contract = by_id[clause.contract_id]
+                    clauses[contract.id] = Window(int(value), "contract", f"{contract.reference} / {clause.ref}",
+                                                  True, contract.origin == "synthetic")
+            rows = [(c.id, c.payer, c.effective_from, c.effective_to) for c in contracts]
         self._log("resubmission_windows", [])
-        return days
+        return DeadlineWindows(settings, rows, clauses)
 
     # ---- member ----------------------------------------------------------------------------------------------------
     def policy(self, member_key: str, payer: str) -> Evidence | None:
@@ -284,7 +329,7 @@ class Toolbox:
 
     # ---- history ---------------------------------------------------------------------------------------------------
     def claim_history(self, member_key: str, payer: str, service_code: str, exclude: str | None = None) -> list[Evidence]:
-        """Earlier and later claims of this member with the same service, with their first decision."""
+        """Earlier and later claims of this member with the same service and their latest adjudication."""
         with self.sessions() as db:
             rows = db.execute(select(Claim, ClaimItem).join(ClaimItem, ClaimItem.claim_id == Claim.id).where(
                 Claim.tenant_id == self.tenant, Claim.member_key == member_key, Claim.payer == payer,
@@ -295,12 +340,14 @@ class Toolbox:
 
     def paid_items(self, payer: str, service_code: str, since: date | None = None, unit_price: float | None = None,
                    exclude: str | None = None, limit: int = 3) -> list[Evidence]:
-        """Items of this service the payer paid in full (any member), newest first: the payer's own practice."""
+        """Items currently accepted in full (any member), newest first. This does not prove cash collection."""
         with self.sessions() as db:
+            latest = (select(func.max(ClaimDecision.round)).where(ClaimDecision.claim_id == Claim.id,
+                       ClaimDecision.item_seq == ClaimItem.seq).correlate(Claim, ClaimItem).scalar_subquery())
             query = (select(Claim, ClaimItem).join(ClaimItem, ClaimItem.claim_id == Claim.id)
                      .join(ClaimDecision, (ClaimDecision.claim_id == Claim.id) & (ClaimDecision.item_seq == ClaimItem.seq))
                      .where(Claim.tenant_id == self.tenant, Claim.payer == payer, ClaimItem.service_code == service_code,
-                            ClaimDecision.outcome == "approved"))
+                            ClaimDecision.outcome == "approved", ClaimDecision.round == latest))
             if since is not None:
                 query = query.where(Claim.service_date >= since)
             rows = db.execute(query.order_by(Claim.service_date.desc()).limit(200)).all()
@@ -323,14 +370,15 @@ class Toolbox:
         return out
 
     def service_stats(self, payer: str, service_code: str, exclude: str | None = None) -> dict:
-        """How this payer decided this service on first review (other claims than `exclude`): items paid in full, and
-        items refused as not covered."""
+        """Latest adjudications of other service lines, without counting superseded approvals as current coverage."""
         with self.sessions() as db:
+            latest = (select(func.max(ClaimDecision.round)).where(ClaimDecision.claim_id == Claim.id,
+                       ClaimDecision.item_seq == ClaimItem.seq).correlate(Claim, ClaimItem).scalar_subquery())
             query = (select(ClaimDecision.outcome, ClaimDecision.reason_codes)
                      .join(Claim, Claim.id == ClaimDecision.claim_id)
                      .join(ClaimItem, (ClaimItem.claim_id == Claim.id) & (ClaimItem.seq == ClaimDecision.item_seq))
                      .where(Claim.tenant_id == self.tenant, Claim.payer == payer, ClaimItem.service_code == service_code,
-                            ClaimDecision.round == 1))
+                            ClaimDecision.round == latest))
             if exclude is not None:
                 query = query.where(Claim.claim_ref != exclude)
             rows = db.execute(query).all()
@@ -342,7 +390,7 @@ class Toolbox:
     @staticmethod
     def _item_evidence(db: Session, claim: Claim, item: ClaimItem) -> Evidence:
         decision = db.scalar(select(ClaimDecision).where(ClaimDecision.claim_id == claim.id, ClaimDecision.item_seq == item.seq)
-                             .order_by(ClaimDecision.round).limit(1))
+                             .order_by(ClaimDecision.round.desc()).limit(1))
         outcome = decision.outcome if decision else "pending"
         paid = decision.approved_amount if decision else 0.0
         return Evidence(ev.item_id(claim.claim_ref, item.seq), "item",

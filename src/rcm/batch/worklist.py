@@ -87,7 +87,8 @@ def line_issues(line: Mapping[str, Any], lang: str, rules: Mapping[str, Rule], m
     """The issues of one line payload (`batch_routes.line_payload`: texts already in `lang`)."""
     S = strings(lang)
     explanation = line.get("explanation") or {}
-    bullets = explanation.get("bullets") if isinstance(explanation.get("bullets"), list) else []
+    raw_bullets = explanation.get("bullets")
+    bullets = raw_bullets if isinstance(raw_bullets, list) else []
     why = _model_why(line, bullets, lang)
     fix = _first(explanation.get("next_steps")) or _first(line.get("advice"))
     issues: list[dict] = []

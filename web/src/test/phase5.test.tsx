@@ -61,28 +61,21 @@ describe("services", () => {
     expect(productsOf(["insights", "claims"])).toEqual(["recovery", "claims", "insights"]); // claims used to include recovery
   });
 
-  it("the platform's switcher offers only the person's services, recovery first, and a viewer no upload", async () => {
-    mount(<AppHeader />, "/claims", "/claims", "viewer", { products: ["claims", "insights"] });
-    await userEvent.click(screen.getByRole("button", { name: /Claim Check/ })); // it names the service in use
-    const menu = screen.getByRole("menu");
-    const items = within(menu).getAllByRole("menuitem").map((a) => a.getAttribute("href"));
-    expect(items).toEqual(["/recovery", "/claims", "/insights", "/"]);
-    expect(within(menu).getByRole("menuitem", { name: /Claim Check/ })).toHaveAttribute("aria-current", "page");
-    const entries = within(menu).getAllByRole("menuitem");
-    expect(entries[0]).toHaveFocus(); // the keyboard lands inside the menu
-    await userEvent.keyboard("{ArrowDown}");
-    expect(entries[1]).toHaveFocus();
-    await userEvent.keyboard("{Escape}");
-    expect(screen.queryByRole("menu")).toBeNull();
-    expect(screen.queryByRole("link", { name: /Upload a file/ })).toBeNull(); // a viewer does not upload
-    expect(screen.queryByRole("link", { name: /Book the free diagnosis session/ })).toBeNull(); // nothing to sell in the platform
+  it("the header shows the person's services as tabs, recovery first, and no shared upload", async () => {
+    mount(<AppHeader />, "/claims", "/claims", "operator", { products: ["claims", "insights"] });
+    const tabs = within(screen.getByTestId("service-tabs")).getAllByRole("link");
+    expect(tabs.map((a) => a.getAttribute("href"))).toEqual(["/recovery", "/claims", "/insights"]);
+    expect(tabs.map((a) => a.textContent)).toEqual(["Recovery", "Claim check", "Insights"]);
+    expect(within(screen.getByTestId("service-tabs")).getByRole("link", { name: "Claim check" })).toHaveAttribute("aria-current", "page");
+    // each service takes its own file in its own workspace: nothing uploads "for the platform"
+    expect(screen.queryByRole("link", { name: /Upload a file/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /Get a free Denial X-ray/ })).toBeNull(); // nothing to sell in the platform
   });
 
   it("the account menu opens the admin console only for a session from the admin sign-in", async () => {
     mount(<AppHeader />, "/", "/", "admin", { console: "admin", name: "Khaled" });
     await userEvent.click(screen.getByRole("button", { name: /Signed in as Khaled/ }));
     expect(screen.getByRole("menuitem", { name: "Admin console" })).toHaveAttribute("href", "/admin");
-    expect(screen.getByRole("link", { name: /Upload a file/ })).toHaveAttribute("href", "/upload");
   });
 });
 
@@ -123,7 +116,7 @@ describe("WorklistPage", () => {
     await waitFor(() => expect(calls.some((c) => c.url === "/v1/batches/b1/marks")).toBe(true));
     expect(JSON.parse(String(calls.find((c) => c.url === "/v1/batches/b1/marks")!.init!.body))).toMatchObject({ status: "dismissed", reason: "intended" });
     view.unmount();
-    mount(<WorklistPage />, "/worklist/b1", "/worklist/:id", "viewer");
+    mount(<WorklistPage />, "/worklist/b1", "/worklist/:id", "operator", { service_roles: { prior_auth: "viewer", recovery: "approver" } });
     expect(await screen.findByRole("heading", { name: /Request R1/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
   });

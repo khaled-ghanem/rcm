@@ -7,14 +7,20 @@ import { useAuth } from "../auth";
 import { ErrorBanner, Ltr, Spinner } from "../../shared/components/Common";
 import { Icon } from "../../shared/components/Icon";
 import { RiskDot } from "../components/worklist/RiskPill";
+import { IntakeCard } from "../components/Intake";
+import { BranchNote } from "../components/Branch";
+import { RecentFiles, UploadPage } from "./UploadPage";
 import { enumLabel, useLang, useT } from "../../shared/i18n";
 import { useFmt } from "../../shared/i18n/format";
 import { productsOf } from "../../shared/products";
 
+import { canChange } from "../../shared/roles";
+
 const TOP = 5;
 const TREND_MONTHS = 3;
 
-/** "Today": what to correct before sending, from the newest checked file, and the recent denial trend. */
+/** The prior-authorization workspace: its own intake (the draft requests file, checked before it goes to the payer),
+ * then what to correct from the newest checked file, and the recent denial trend. */
 export function TodayPage() {
   const { token, me } = useAuth();
   const t = useT();
@@ -43,14 +49,13 @@ export function TodayPage() {
     getWorklist(token, latestId, { lang, page_size: TOP, open_only: true }).then(setWork).catch(setError);
   }, [token, latestId, lang]);
 
-  const hour = new Date().getHours();
   const open = work ? work.summary.requests - work.summary.corrected : 0;
   return (
     <section aria-labelledby="today-h" className="today">
+      <header className="pa-desk-head"><h2 id="today-h" className="view-title">{t("pa.desk.title")}</h2><p className="lede">{t("pa.desk.lede")}</p></header>
+      <p className="pa-scope">{t("pa.desk.scope")}</p>
       <div className="today-head">
         <div className="today-intro">
-          <p className="muted small">{fmt.date(new Date().toISOString())}</p>
-          <h2 id="today-h" className="view-title">{t(hour < 12 ? "today.morning" : "today.evening")}</h2>
           {work && open > 0 && (
             <p className="today-lede">
               {t("today.summary", { n: fmt.num(open), amount: fmt.amount(work.summary.at_risk) })}
@@ -66,9 +71,15 @@ export function TodayPage() {
               {t("today.start")}<Icon name="arrow" flip />
             </Link>
           )}
-          {me?.role !== "viewer" && <Link className="btn btn-lg" to="/upload?type=requests"><Icon name="upload" />{t("today.upload")}</Link>}
         </div>
       </div>
+      {batches && (
+        <IntakeCard step="1" title={t("intake.pa.title")} lede={t("intake.pa.lede")} hasData={latest != null} template="requests"
+          summary={latest ? t("intake.pa.loaded", { file: latest.filename }) : undefined}>
+          {!canChange(me, "prior_auth") ? <p className="muted">{t("up.viewer")}</p> : <><BranchNote /><UploadPage embedded /></>}
+          <RecentFiles />
+        </IntakeCard>
+      )}
       <ErrorBanner message={error ? errorMessage(error, t) : null} />
       {!batches && !error && <Spinner label={t("common.loading")} />}
 
