@@ -33,3 +33,6 @@ data/*
 # SQLite in write-ahead-log mode (rcm.db.session) keeps two files beside the database
 *.db-wal
 *.db-shm
+
+*.tsbuildinfo
+.platform-*.log
