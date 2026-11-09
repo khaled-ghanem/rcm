@@ -100,15 +100,15 @@ Status: `todo` / `prompt sent` / `in review` / `accepted` / `blocked`.
 | 0.1 | Owner answers D1-D5 | Owner | accepted |
 | 0.2 | Check the in-progress readiness work; checks green; commit; tag `baseline-2026-11-09` | Sol | accepted: stopped on 2 failing tests |
 | 0.2b | Fix the two failures. Fixed by Claude: a correction's kind now travels on the package action (`ItemAction.correction`), the gate reads it; test row gets an invoice number. 160 passed, ruff and mypy clean | Sol, then Claude | accepted |
-| 0.2c | Archive the commercial papers; four commits; full suite and web build; tag `baseline-2026-11-09`; push | Sol | prompt sent |
-| 0.3 | Merge the release branch into `main` by PR; protect `main` (CI required) | Owner, on Claude's checklist | todo |
+| 0.2c | Archive the commercial papers; four commits; full suite and web build; tag `baseline-2026-11-09`; push | Sol | accepted: 1403 passed, web 254, tag on 5d5dc63 |
+| 0.3 | Merge PR #2 into `main` with a merge commit (keeps the commit ids that release records cite) once CI is green. Branch protection needs GitHub Pro on a private repo: instead, `main` changes only by PR merge, and a local pre-push hook (step 1.3) refuses direct pushes | Owner | accepted: merged as c8cac95, CI green |
 
 ### Phase 1: token diet and cleanup
 | Step | Work | Executor | Status |
 |---|---|---|---|
-| 1.1 | Rewrite CLAUDE.md to at most 200 lines of current truth; merge AGENTS.md into it; history stays in Git | Opus | todo |
+| 1.1 | One instruction file for all three executors: AGENTS.md (at most 200 lines of verified current truth; Codex and Copilot read it), CLAUDE.md a few lines that import it; history stays in Git | Opus, review fixes by Claude | accepted: AGENTS.md 199 lines, CLAUDE.md 12, 100 references checked |
 | 1.2 | Docs: about 10 living files (README, ARCHITECTURE, SERVICES per service, OPERATIONS, SECURITY, DECISIONS, DOMAIN glossary, DATA_REQUESTS, reports/); delete the rest after their live facts move | Opus | todo |
-| 1.3 | marketing/ to the parent folder; root leftovers to `~/Desktop/teriaq_archive/`; remove from the Git tree; empty packages and tracked build state | Sol | todo |
+| 1.3 | marketing/ to the parent folder; root leftovers to `~/Desktop/teriaq_archive/`; remove from the Git tree; empty packages; a pre-push hook that refuses direct pushes to `main` | Sol | todo |
 | 1.4 | Purge marketing/ and other large blobs from Git history (git filter-repo), force push all branches and tags; owner confirms first | Sol, owner confirms | todo |
 | 1.5 | Dead code with evidence (vulture + coverage + import graph): API shims, rejected experiments, prototype wrappers | Sol | todo |
 | 1.6 | Tests: markers fast / slow / api, duplicates merged, suite time before and after | Sol | todo |
