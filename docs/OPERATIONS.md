@@ -124,7 +124,7 @@ but is not routed there: Control API paths answer 404 on the customer app.
 | Kind | Tested |
 |---|---|
 | Pre-deploy copy (`docker/backup_db.sh`) | Runs on every deploy; same host only, not an off-host backup |
-| Encrypted backup (`rcm.platform.operations.worker`) | Control only: one run, one isolated restore |
+| Encrypted backup (`rcm.control.worker`) | Control only: one run, one isolated restore |
 | Off-host replica (`RCM_BACKUP_REPLICA_DIR`) | Not configured anywhere |
 
 - Pre-deploy copy: SQLite online backup inside the container, then `integrity_check`. Copies go to
