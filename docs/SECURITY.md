@@ -22,15 +22,15 @@ restores beyond what [OPERATIONS.md](OPERATIONS.md) shows.
 ## Sign-in
 
 - Passwords: stdlib scrypt (N=2^14, r=8, p=1, 16-byte salt; the cost is stored in the hash), constant-time
-  verification, at least 10 characters. An unknown name still costs one hash (`src/rcm/api/accounts.py`).
+  verification, at least 10 characters. An unknown name still costs one hash (`src/rcm/platform/accounts.py`).
 - Doors: `POST /v1/auth/login {username, password, console: app|admin}`. The admin door admits only managers
   (admin, branch_admin; 403 `not_admin`). A wrong name or password both answer 401 `invalid_credentials`.
 - The owner is an admin of `RCM_PLATFORM_TENANT` signed in through the admin door; `require_owner` checks
   tenant, role and console (403 `not_owner`).
 - Rate limits: 8 failed tries per name and 40 per address in 5 minutes (successes never count); refresh 60
   failures per address; MFA 5 wrong codes per account; demo keys share the address limiter.
-- Accounts from the command line: `python -m rcm.api.accounts create|password|mfa-reset --username ...` (asks
-  for the password; audited).
+- Accounts from the command line: `python -m rcm.platform.accounts create|password|mfa-reset --username ...`
+  (asks for the password; audited).
 
 ## Two-step sign-in
 
@@ -105,7 +105,7 @@ restores beyond what [OPERATIONS.md](OPERATIONS.md) shows.
 
 ## Authorization chain
 
-`current_user` (`src/rcm/api/security.py`) decodes the JWT or API key, re-checks the account, applies the
+`current_user` (`src/rcm/platform/identity.py`) decodes the JWT or API key, re-checks the account, applies the
 support scope or the network check, then `enforce`:
 
 1. The route's services intersected with the deployment's (403 `service_unavailable`).

@@ -134,8 +134,8 @@ but is not routed there: Control API paths answer 404 on the customer app.
   hashes and row counts) every `RCM_BACKUP_INTERVAL_HOURS` (24), retried after 30 minutes, kept for
   `RCM_BACKUP_KEEP_DAYS` (14), always keeping the newest. The replica directory gets a checksum-verified copy.
 
-- CLI: `python -m rcm.platform.operations.backups create | restore <artifact> <new dir> | record-verification
-  <receipt>`.
+- CLI: `python -m rcm.platform.operations.backups` (Control: `python -m rcm.control.backups`) `create |
+  restore <artifact> <new dir> | record-verification <receipt>`.
 - A restore writes `.restore-quarantine`; both `create_app` and `create_control_app` refuse to start while it
   exists.
 - The suite stacks do not run the maintenance worker, so the subscriber and demo platforms have no scheduled

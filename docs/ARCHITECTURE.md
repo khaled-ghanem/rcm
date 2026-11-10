@@ -43,12 +43,17 @@ One image; every deployment runs `rcm.api.app:create_app` and `RCM_PRODUCT_PROFI
 
 | Layer | Path | Role |
 |---|---|---|
-| Shared kernel | `src/rcm/platform/` | identity, HTTP install, metering, operations, privacy, workspaces |
+| Shared kernel | `src/rcm/platform/` | errors, identity, accounts, hashing, metering, operations, privacy |
 | Products | `src/rcm/products/<service>/` | each service's HTTP controllers (`api.py` and more) |
-| Control | `src/rcm/control/` | the operator application; imports `rcm.api` and the kernel, never a product |
-| API core | `src/rcm/api/` | app factory, security, auth, admin and owner routes, profile route policy |
+| Control | `src/rcm/control/` | the operator application, with its own worker and backup entry points |
+| API core | `src/rcm/api/` | app factory, sign-in, admin and owner routes, profile route policy |
 | Engines | `recovery_agent`, `claims`, `models`, `rules`, `world`, ... | shared libraries, not services |
 
+- Enforced by import-linter (`[tool.importlinter]` in `pyproject.toml`; `make imports`, part of `make lint`
+  and CI), five contracts: the products are independent; `rcm.api.app` sits above the products and they above
+  the kernel; Control imports no product and no engine; the kernel imports no product, engine, Control or API
+  module (Control's own maintenance passes its pieces in through `rcm.control.worker` and
+  `rcm.control.backups`); engines import no product and no API module.
 - Service routes live under `src/rcm/products/`; `src/rcm/api/` keeps only the shared routes (sign-in, admin,
   owner, plans, codes, knowledge base).
 - There are no network calls between modules: a deployment is one process plus its workers.
@@ -60,7 +65,8 @@ One image; every deployment runs `rcm.api.app:create_app` and `RCM_PRODUCT_PROFI
 | `uvicorn rcm.api.app:create_app --factory` | the product API (profile from the environment) |
 | `uvicorn rcm.control.app:create_control_app --factory` | Control |
 | `python -m rcm.worker.run` | the batch queue worker (`RCM_BATCH_MODE=queue`) |
-| `python -m rcm.platform.operations.worker` | telemetry, backups, retention; in Control also alerts |
+| `python -m rcm.platform.operations.worker` | telemetry, entitlement pulls, backups, retention |
+| `python -m rcm.control.worker` | the same loop in Control, plus alerts and notifications |
 | `python -m rcm.subscriptions.notify` | subscription reminders (30, 14, 7, 1 days; grace; expired) |
 | `python -m rcm.control.provision` | register a deployment in Control |
 | `uvicorn rcm.booking.app:create_booking_app --factory` | the landing site's booking service |
@@ -119,8 +125,8 @@ the scope the organization's admin picks (branches, people), and each person's r
 
 ### Roles
 
-- Global roles (`src/rcm/api/security.py`): viewer < operator = branch_admin < admin. `MANAGERS` = admin and
-  branch_admin. A branch admin manages accounts, branches and activity of their own branches only.
+- Global roles (`src/rcm/platform/identity.py`): viewer < operator = branch_admin < admin. `MANAGERS` = admin
+  and branch_admin. A branch admin manages accounts, branches and activity of their own branches only.
 - Roles per service (`src/rcm/subscriptions/roles.py`, `LEVELS`):
 
 | Service | Levels |
@@ -292,44 +298,6 @@ and the gateway.
   `/documentation/` to three containers and strips the prefix (`/prior-auth/v1/score` reaches `/v1/score`);
   apps take `root_path` from `X-Forwarded-Prefix` and serve `/<prefix>/openapi.json` (in prod key routes
   only), `/<prefix>/healthz`, `/readyz`. The gateway does no authentication; bodies at most 2 MB (audio 26).
-
-### import-linter contract (`pyproject.toml`, step 2.4)
-```toml
-[tool.importlinter]
-root_package = "rcm"
-[[tool.importlinter.contracts]]
-name = "Products do not import each other"
-type = "independence"
-modules = ["rcm.products.recovery", "rcm.products.insights", "rcm.products.prior_auth", "rcm.products.claims",
-           "rcm.products.documentation"]
-[[tool.importlinter.contracts]]
-name = "Composition above products above the kernel"
-type = "layers"
-layers = ["rcm.api.app", "rcm.products", "rcm.platform"]
-[[tool.importlinter.contracts]]
-name = "Control imports no product and no engine"
-type = "forbidden"
-source_modules = ["rcm.control"]
-forbidden_modules = ["rcm.products", "rcm.api.app", "rcm.recovery_agent", "rcm.claims", "rcm.dictation",
-                     "rcm.outcomes", "rcm.models", "rcm.rules", "rcm.advice", "rcm.batch", "rcm.world"]
-[[tool.importlinter.contracts]]
-name = "The kernel imports no product, engine, Control or API module"
-type = "forbidden"
-source_modules = ["rcm.platform"]
-forbidden_modules = ["rcm.products", "rcm.control", "rcm.api", "rcm.recovery_agent", "rcm.claims", "rcm.data",
-                     "rcm.dictation", "rcm.outcomes", "rcm.models", "rcm.rules", "rcm.batch", "rcm.world"]
-[[tool.importlinter.contracts]]
-name = "Engines import no product and no API module"
-type = "forbidden"
-source_modules = ["rcm.recovery_agent", "rcm.claims", "rcm.dictation", "rcm.outcomes", "rcm.models",
-                  "rcm.rules", "rcm.advice", "rcm.batch", "rcm.world"]
-forbidden_modules = ["rcm.products", "rcm.api"]
-```
-Violations today: Control reaches `models`, `batch` and `world` through `api.mfa_routes` and
-`platform.operations.agent`; the kernel imports `rcm.api` (errors, security, accounts), `rcm.control`,
-`world.kb`, `batch.storage` and `data.privacy`; `models.service` imports `api.schemas`. Fixes (2.4):
-`ApiError`, `User`, `require_role`, `hash_identifier` and the Control report schemas into the kernel;
-knowledge-base reads passed in as functions.
 
 ## Known limits
 

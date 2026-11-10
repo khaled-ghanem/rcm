@@ -36,7 +36,7 @@ make test                                   # whole suite in parallel (pytest-xd
 make test-fast                              # without the slow tests, in parallel, about 2 minutes
 make test-api                               # only tests/api (marked api by tests/conftest.py)
 .venv/bin/python -m pytest tests/unit/rules/test_rules.py -q -k name   # one test
-make lint                                   # ruff check src tests
+make lint                                   # ruff, then make imports (the layer contracts, import-linter)
 make typecheck                              # mypy src (keep it at zero errors)
 make local-api                              # the API on :8010 (port 8000 is taken on this machine)
 make local                                  # API :8010 + platform :5173 + site :5175
@@ -60,7 +60,7 @@ in web. CI (`.github/workflows/ci.yml`) runs pytest on Python 3.12 and the web t
 - `admin/`: branches and network ranges, invitations, two-step sign-in, SSO, support sessions, history
   uploads.
 - `advice/`: LLM advice per line (evidence, prompt, clients, verifier); `json_text` strips Markdown fences.
-- `api/`: `create_app` factory, auth, security, schemas, error shape, profile route policy (`products.py`).
+- `api/`: `create_app` factory, sign-in, admin and owner routes, profile route policy (`products.py`).
   Each service's routes live under `src/rcm/products/`, not here.
 - `batch/`: Excel/CSV upload, scoring jobs, result workbook, worklist, encrypted file storage (`storage.py`).
 - `booking/`: the marketing site's booking service (Google Calendar, PayPal, Paymob, page views).
@@ -79,7 +79,7 @@ in web. CI (`.github/workflows/ci.yml`) runs pytest on Python 3.12 and the web t
 - `localize/`: payer, department and service names in Arabic (glossary, stored translations, translator).
 - `models/`: LightGBM heads, calibration, thresholds, registry, Predictor, ScoringService (`service.py`).
 - `outcomes/`: adjudicated answers, Insights intelligence, recovery cases, payer memory, Denial X-ray.
-- `platform/`: shared kernel: identity, HTTP headers, metering, operations, privacy workflows, workspaces.
+- `platform/`: shared kernel: errors, identity (auth, keys), accounts, metering, operations, privacy.
 - `products/`: one folder per service (recovery, prior_auth, claims, documentation, insights) with its routes.
 - `recovery_agent/`: the recovery agent (triage, router, sufficiency, playbooks, verifier, readiness, desks).
 - `rules/`: rule engine, operators, per-tenant store and lifecycle, measurement on history, mining.
@@ -100,8 +100,8 @@ backup), `docker/` (images, compose files per server and per product), `alembic/
   `RCM_PRODUCT_PROFILE` (`suite` default and demo, `recovery`, `insights`, `prior_auth`, `claims`,
   `documentation`, `control`) decides routes and start-up (`src/rcm/api/products.py`, tested in
   `tests/api/test_profiles_split.py`); API profiles take keys and operator accounts; prod needs subscriptions.
-- Layers: `platform` is the shared kernel, `products` hold each service's HTTP layer, `control` imports no
-  product.
+- Layers (enforced, `make imports`): `platform` is the shared kernel, `products` hold each service's HTTP
+  layer, `control` imports no product.
 - Every path that reads a claims export goes through `clean_claims` in `src/rcm/data/claims_parser.py`.
 - Scoring: `ScoringService.prepare` (clean, name aliases, file checks, repeat features) then `score_clean`
   (reference checks, models, outlier penalty, tenant rules, `decision.compose`, reason family).
