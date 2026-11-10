@@ -98,11 +98,53 @@ ADDED_INDEXES = (
 )
 
 
-def create_schema(engine: Engine, *, scope: str = "product") -> None:
-    identity = {"tenants", "user_accounts", "auth_grants", "audit_log", "sites", "sso_connections", "sso_logins",
-                "invitations", "support_sessions", "platform_settings", "operations_backups", "runtime_request_metrics"}
+# Which tables each single-service database holds (docs/ARCHITECTURE.md, "Service split", "Tables"): the kernel in
+# every one, then the profile's own. Used only with RCM_SCHEMA_SCOPE=profile; with "all" (the default) a product
+# database holds every product table, as before. A table a profile needs but this map misses fails
+# tests/unit/db/test_schema_scope.py, not production.
+KERNEL_TABLES = frozenset({
+    "tenants", "platform_settings", "audit_log", "user_accounts", "auth_grants", "invitations", "sites",
+    "sso_connections", "sso_logins", "support_sessions", "subscriptions", "subscription_notices", "api_keys",
+    "demo_invites", "api_usage_plans", "api_usage_buckets", "api_usage_minutes", "api_usage_operations",
+    "api_usage_subjects", "runtime_request_metrics", "operations_backups", "product_activations",
+    "organization_data_policies", "privacy_requests", "privacy_file_deletions", "privacy_deletion_tombstones",
+    "workspace_owners", "batches", "kb_payers", "kb_contracts", "kb_contract_prices", "kb_contract_clauses",
+    "kb_regulation_sections",
+})
+CLAIMS_TABLES = frozenset({"claims", "claim_items", "claim_decisions", "claim_documents", "members", "pa_records",
+                           "approval_links", "upload_profiles"})
+PROFILE_TABLES: dict[str, frozenset[str]] = {
+    "recovery": CLAIMS_TABLES | {"recovery_packages", "recovery_resolutions", "recovery_line_states",
+                                 "recovery_chats", "clinicians", "clinician_links", "criteria_cards",
+                                 "criteria_card_versions", "payer_criteria", "reviewer_labels", "style_guides",
+                                 "benefit_tables", "work_events"},
+    "insights": frozenset({"recovery_cases", "name_aliases", "name_translations"}),
+    "prior_auth": frozenset({"scored_lines", "unseen_names", "name_aliases", "name_translations", "advice_cache",
+                             "rules", "rule_versions", "rule_events", "training_runs", "worklist_marks",
+                             "member_events", "feedback"}),
+    "claims": CLAIMS_TABLES | {"code_mappings"},
+    "documentation": frozenset({"clinical_dictation_encounters", "dictation_samples", "name_aliases",
+                                "code_mappings"}),
+}
+CONTROL_IDENTITY = frozenset({"tenants", "user_accounts", "auth_grants", "audit_log", "sites", "sso_connections",
+                              "sso_logins", "invitations", "support_sessions", "platform_settings",
+                              "operations_backups", "runtime_request_metrics"})
+
+
+def schema_profile(settings) -> str | None:
+    """The profile whose tables alone this deployment creates, or None for every product table (the default)."""
+    profile = getattr(settings, "product_profile", "suite")
+    return profile if getattr(settings, "schema_scope", "all") == "profile" and profile in PROFILE_TABLES else None
+
+
+def create_schema(engine: Engine, *, scope: str = "product", profile: str | None = None) -> None:
+    """Create the tables (and the columns and indexes added since) a database needs. `profile` limits a product
+    database to the kernel and that profile's tables (RCM_SCHEMA_SCOPE=profile, through `schema_profile`)."""
     if scope == "control":
-        tables = [t for t in Base.metadata.sorted_tables if t.name in identity or t.name.startswith("control_")]
+        tables = [t for t in Base.metadata.sorted_tables if t.name in CONTROL_IDENTITY or t.name.startswith("control_")]
+    elif scope == "product" and profile is not None:
+        wanted = KERNEL_TABLES | PROFILE_TABLES[profile]
+        tables = [t for t in Base.metadata.sorted_tables if t.name in wanted]
     elif scope == "product":
         tables = [t for t in Base.metadata.sorted_tables if not t.name.startswith("control_")]
     else:

@@ -46,7 +46,7 @@ from rcm.db.crypto import MissingKey
 from rcm.db.member_history import member_history
 from rcm.db.models import Batch, ScoredLine, SupportSession, Tenant, UserAccount
 from rcm.db.review import record_unseen
-from rcm.db.session import create_schema, make_engine, make_session_factory
+from rcm.db.session import create_schema, make_engine, make_session_factory, schema_profile
 from rcm.dictation.service import DictationService
 from rcm.jsonutil import json_safe  # noqa: F401  (re-exported)
 from rcm.localize.factory import make_localizer
@@ -141,7 +141,7 @@ def create_app(
     app = FastAPI(title="RCM denial prevention", version="0.1.0", docs_url="/docs" if docs else None,
                   redoc_url=None, openapi_url="/openapi.json" if docs else None)
     engine = make_engine(secret_value(settings.database_url))
-    create_schema(engine)
+    create_schema(engine, profile=schema_profile(settings))
     app.state.settings = settings
     app.state.sessions = make_session_factory(engine)
     app.state.meter = Meter(app.state.sessions, settings)

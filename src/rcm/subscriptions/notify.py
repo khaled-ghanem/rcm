@@ -149,7 +149,7 @@ def run_once(sessions: sessionmaker[Session], settings, mailer=None, today: date
 
 def main(argv: list[str] | None = None) -> int:
     from rcm.config import get_settings
-    from rcm.db.session import create_schema, make_engine, make_session_factory
+    from rcm.db.session import create_schema, make_engine, make_session_factory, schema_profile
 
     ap = argparse.ArgumentParser(description="Send the subscription reminders that are due")
     ap.add_argument("--today", type=date.fromisoformat, default=None)
@@ -158,7 +158,7 @@ def main(argv: list[str] | None = None) -> int:
     settings = get_settings()
     configure_logging(settings.log_level, settings.log_json)
     engine = make_engine(secret_value(settings.database_url))
-    create_schema(engine)
+    create_schema(engine, profile=schema_profile(settings))
     for n in run_once(make_session_factory(engine), settings, today=args.today, dry_run=args.dry_run):
         print(f"{n.tenant_id} {n.service} {n.kind} (ends {n.ends_on})")
     return 0

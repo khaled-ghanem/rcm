@@ -23,7 +23,7 @@ from rcm.config.settings import secret_value
 from rcm.db.member_history import member_history
 from rcm.db.models import Batch
 from rcm.db.review import record_unseen
-from rcm.db.session import create_schema, make_engine, make_session_factory
+from rcm.db.session import create_schema, make_engine, make_session_factory, schema_profile
 from rcm.localize.factory import make_localizer
 from rcm.localize.translator import NameLocalizer
 from rcm.logging import configure_logging, get_logger
@@ -78,7 +78,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     configure_logging(settings.log_level, settings.log_json)
     engine = make_engine(secret_value(settings.database_url))
-    create_schema(engine)
+    create_schema(engine, profile=schema_profile(settings))
     sessions = make_session_factory(engine)
     configure_store(settings)  # the batch files the API wrote are in S3 when a bucket is set
     # Only the suite and prior_auth load the prediction model; an Insights worker reads answer files without it.

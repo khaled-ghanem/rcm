@@ -21,7 +21,7 @@ from sqlalchemy.engine import make_url
 
 from rcm.config import get_settings
 from rcm.config.settings import SERVICE_PROFILES, secret_value
-from rcm.db.session import create_schema, make_engine, make_session_factory
+from rcm.db.session import create_schema, make_engine, make_session_factory, schema_profile
 from rcm.platform.metering.models import UsageMinute, UsageOperation
 from rcm.platform.metering.service import utc
 from rcm.platform.operations.agent import collect, send
@@ -118,7 +118,8 @@ def main() -> None:
         raise ValueError("Configure a dedicated deployment agent identity before starting a reporter")
     engine = reporter_engine(secret_value(settings.database_url)) if args.report_only else make_engine(secret_value(settings.database_url))
     if not args.report_only:
-        create_schema(engine, scope="control" if settings.product_profile == "control" else "product")
+        create_schema(engine, scope="control" if settings.product_profile == "control" else "product",
+                      profile=schema_profile(settings))
     sessions = make_session_factory(engine)
     stopped = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):

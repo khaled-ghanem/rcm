@@ -70,8 +70,11 @@ Both factories refuse to start while `<data_dir>/.restore-quarantine` exists.
 
 - One SQL database per deployment: `RCM_DATABASE_URL` (or `DATABASE_URL`), default `sqlite:///./rcm.db`.
   SQLite runs in WAL mode with a 15 s busy timeout. Postgres works through the `postgres` extra.
-- `create_schema(engine, scope=)` runs at start. Scope `product` creates every table except `control_*`; scope
-  `control` creates the identity tables plus `control_*`. Then it applies `ADDED_COLUMNS` and `ADDED_INDEXES`.
+- `create_schema` builds every deployment's schema at start (API, workers, CLIs); no deploy runs Alembic.
+  Scope `product` creates every table except `control_*`, or with `RCM_SCHEMA_SCOPE=profile` only the kernel
+  and the profile's tables (`PROFILE_TABLES` in `src/rcm/db/session.py`; tested on every profile, turned on in
+  step 3.5); scope `control` creates the identity tables plus `control_*`. Then it applies `ADDED_COLUMNS` and
+  `ADDED_INDEXES`.
 - Alembic is one linear chain (`alembic/versions/`, 0001 onward). A new column on an existing table needs both
   an `ADDED_COLUMNS` entry in `src/rcm/db/session.py` and a revision.
 - Control uses `RCM_CONTROL_DATABASE_URL` (else `<data_dir>/control/control.db`), refuses to share the product
@@ -267,7 +270,7 @@ and the gateway.
   `auth_grants`, `invitations`, `sites`, `sso_connections`, `sso_logins`, `support_sessions`, `subscriptions`,
   `subscription_notices`, `api_keys`, `demo_invites`, five `api_usage_*`, `runtime_request_metrics`,
   `operations_backups`, `product_activations`, `organization_data_policies`, three `privacy_*`,
-  `workspace_owners`, `batches`, five `kb_*`. Every database keeps every table until step 3.5.
+  `workspace_owners`, `batches`, five `kb_*`. Code shared by profiles (privacy, `kb`) skips absent tables.
 - `recovery`: `claims`, `claim_items`, `claim_decisions`, `claim_documents`, `members`, `pa_records`,
   `approval_links`, `upload_profiles` (these eight also in claims), `recovery_packages`,
   `recovery_resolutions`, `recovery_line_states`, `recovery_chats`, `clinicians`, `clinician_links`,
@@ -275,9 +278,9 @@ and the gateway.
   `benefit_tables`, `work_events`.
 - `prior_auth`: `scored_lines`, `unseen_names`, `name_aliases`, `name_translations`, `advice_cache`, `rules`,
   `rule_versions`, `rule_events`, `training_runs`, `worklist_marks`, `member_events`, `feedback` (never
-  written). `insights`: `recovery_cases`. `claims`: `code_mappings`. `documentation`:
-  `clinical_dictation_encounters`, `dictation_samples`. `control`: fifteen `control_*`, kernel identity
-  tables. Booking (retired, D1): `bookings`, `site_visits`.
+  written). `insights`: `recovery_cases`, `name_aliases`, `name_translations`. `claims`: `code_mappings`.
+  `documentation`: `clinical_dictation_encounters`, `dictation_samples`, `name_aliases`, `code_mappings`.
+  `control`: fifteen `control_*`, kernel identity tables. Booking (retired, D1): `bookings`, `site_visits`.
 - Written by two products in one database today: the claims tables (`rcm.claims`, `rcm.recovery_agent`,
   `rcm.dictation.link`), `batches` (prior_auth, insights), `kb_*`, `recovery_cases`.
 

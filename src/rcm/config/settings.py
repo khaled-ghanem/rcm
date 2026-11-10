@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     # Independent deployments share code, but expose only their product's operations. The demo uses the default.
     product_profile: ProductProfile = "suite"
     control_database_url: SecretStr = SecretStr("")
+    # "profile": a single-service database holds only the kernel and its own tables (rcm.db.session.PROFILE_TABLES)
+    schema_scope: Literal["all", "profile"] = "all"
     control_agent_url: str = ""
     control_agent_key: SecretStr = SecretStr("")
     control_webhook_url: SecretStr = SecretStr("")

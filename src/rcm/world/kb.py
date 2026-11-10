@@ -23,7 +23,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 import pandas as pd
-from sqlalchemy import delete, func, insert, or_, select
+from sqlalchemy import delete, func, insert, inspect, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from rcm.data.archive import check_zip
@@ -78,10 +78,16 @@ class NotFound(LookupError):
 
 
 # ---- tenant state --------------------------------------------------------------------------------------------------
+def _present(db: Session, model) -> bool:
+    """Whether this database holds the table: a single-service database holds only its own (RCM_SCHEMA_SCOPE)."""
+    return inspect(db.get_bind()).has_table(model.__tablename__)
+
+
 def origins(db: Session, tenant_id: str) -> set[str]:
     found: set[str] = set()
     for model in TENANT_TABLES:
-        found |= set(db.scalars(select(model.origin).where(model.tenant_id == tenant_id).distinct()))
+        if _present(db, model):
+            found |= set(db.scalars(select(model.origin).where(model.tenant_id == tenant_id).distinct()))
     found |= set(db.scalars(select(RegulationSection.origin).where(RegulationSection.tenant_id == tenant_id).distinct()))
     return found
 
@@ -608,7 +614,8 @@ def summary(db: Session, tenant_id: str) -> dict:
     """What the tenant has on file, and the payers it deals with that have no contract or settings yet."""
     contracts = list_contracts(db, tenant_id)
     settings = payer_settings(db, tenant_id)
-    claim_payers = set(db.scalars(select(Claim.payer).where(Claim.tenant_id == tenant_id).distinct()))
+    claims = _present(db, Claim)  # a prior-authorization database holds no claims
+    claim_payers = set(db.scalars(select(Claim.payer).where(Claim.tenant_id == tenant_id).distinct())) if claims else set()
     with_contract = {c["payer"] for c in contracts}
     with_settings = {s["payer"] for s in settings}
     shared = db.scalar(select(func.count()).select_from(RegulationSection).where(RegulationSection.tenant_id.is_(None)))
@@ -618,7 +625,7 @@ def summary(db: Session, tenant_id: str) -> dict:
         "contracts": len(contracts), "payers_with_contract": sorted(with_contract),
         "payers_with_settings": sorted(with_settings),
         "regulation_sections": {"shared": shared, "tenant": own},
-        "claims": db.scalar(select(func.count()).select_from(Claim).where(Claim.tenant_id == tenant_id)),
+        "claims": db.scalar(select(func.count()).select_from(Claim).where(Claim.tenant_id == tenant_id)) if claims else 0,
         "gaps": {"payers_without_contract": sorted(claim_payers - with_contract),
                  "payers_without_settings": sorted(claim_payers - with_settings)},
     }

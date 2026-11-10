@@ -147,7 +147,7 @@ def account_payload(row: UserAccount) -> dict:
 
 def main(argv: list[str] | None = None) -> int:
     from rcm.config import get_settings
-    from rcm.db.session import create_schema, make_engine, make_session_factory
+    from rcm.db.session import create_schema, make_engine, make_session_factory, schema_profile
 
     ap = argparse.ArgumentParser(description="Make or change a web sign-in account")
     sub = ap.add_subparsers(dest="command", required=True)
@@ -162,8 +162,9 @@ def main(argv: list[str] | None = None) -> int:
                                             "(Teriaq's owner: the only way back in; check who asks first)")
     lost.add_argument("--username", required=True)
     args = ap.parse_args(argv)
-    engine = make_engine(secret_value(get_settings().database_url))
-    create_schema(engine)
+    settings = get_settings()
+    engine = make_engine(secret_value(settings.database_url))
+    create_schema(engine, profile=schema_profile(settings))
     sessions = make_session_factory(engine)
     if args.command == "mfa-reset":
         from rcm.admin import mfa

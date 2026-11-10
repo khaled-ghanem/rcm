@@ -114,6 +114,8 @@ but is not routed there: Control API paths answer 404 on the customer app.
   `RCM_PAYMOB_*`, `RCM_BOOKING_*`, contact and site settings) and refuses any other key.
 - `docker/set_llm_key.py` reads a provider and key on stdin (`make server-llm-key`, `demo-llm-key`,
   `local-llm-key`), hides the key at the prompt and recreates the API.
+- `RCM_SCHEMA_SCOPE` (`all` default; `profile` from step 3.5): a single-service database holds only the kernel
+  and its own tables.
 - Keep a separately protected copy of the data key and the hash secret. Losing the hash secret breaks patient
   linkage and API keys; losing the data key makes encrypted clinical text and backups unrecoverable.
 

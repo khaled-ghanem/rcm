@@ -333,7 +333,7 @@ def record_restore_verification(sessions, receipt_path: Path, keys: str) -> dict
 
 def main() -> int:
     from rcm.config import get_settings
-    from rcm.db.session import create_schema, make_engine, make_session_factory
+    from rcm.db.session import create_schema, make_engine, make_session_factory, schema_profile
     from rcm.services.s3_storage import configure
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -355,7 +355,8 @@ def main() -> int:
             result = restore_backup(args.artifact, args.target, secret_value(settings.data_key))
         else:
             engine = make_engine(secret_value(settings.database_url))
-            create_schema(engine, scope="control" if settings.product_profile == "control" else "product")
+            create_schema(engine, scope="control" if settings.product_profile == "control" else "product",
+                      profile=schema_profile(settings))
             sessions = make_session_factory(engine)
             result = (create_backup(settings, sessions, configure(settings)) if args.command == "create" else
                       record_restore_verification(sessions, args.receipt, secret_value(settings.data_key)))

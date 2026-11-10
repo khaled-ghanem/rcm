@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, inspect, or_, select
 
 from rcm.data.privacy import hash_identifier
 from rcm.db.dictation_models import ClinicalDictationEncounter, DictationSample
@@ -41,45 +41,60 @@ def keys(patient_id: str, tenant: str, secret: str) -> tuple[str, str]:
     return hash_identifier(patient, f"{secret}:{tenant}"), "p:" + hash_identifier(patient, f"{secret}:{tenant}:member")[:32]
 
 
+def tables(db) -> set[str]:
+    """The tables this database holds: a single-service database holds only its own (RCM_SCHEMA_SCOPE=profile)."""
+    return set(inspect(db.get_bind()).get_table_names())
+
+
 def groups(db, tenant: str, member_key: str, history_key: str) -> dict:
-    claims = list(db.scalars(select(Claim).where(Claim.tenant_id == tenant, Claim.member_key == member_key)))
+    """Every row about one patient, by table; a table this database does not hold gives no rows."""
+    here = tables(db)
+
+    def rows(model, query) -> list:
+        return list(db.scalars(query)) if model.__tablename__ in here else []
+
+    claims = rows(Claim, select(Claim).where(Claim.tenant_id == tenant, Claim.member_key == member_key))
     ids, refs = [c.id for c in claims], [c.claim_ref for c in claims]
-    packages = list(db.scalars(select(RecoveryPackage).where(RecoveryPackage.tenant_id == tenant,
-                                                            RecoveryPackage.claim_ref.in_(refs))))
+    packages = rows(RecoveryPackage, select(RecoveryPackage).where(RecoveryPackage.tenant_id == tenant,
+                                                                   RecoveryPackage.claim_ref.in_(refs)))
     result = {"claims": claims, "recovery_packages": packages}
     for child in (ClaimItem, ClaimDecision, ClaimDocument):
         query = select(child).where(child.claim_id.in_(ids))
         if child is ClaimDocument:
             query = query.where(ClaimDocument.tenant_id == tenant)
-        result[child.__tablename__] = list(db.scalars(query))
+        result[child.__tablename__] = rows(child, query)
     for related in BY_CLAIM:
-        result[related.__tablename__] = list(db.scalars(select(related).where(related.tenant_id == tenant, related.claim_ref.in_(refs))))
-    result["recovery_chats"] = list(db.scalars(select(RecoveryChat).where(
-        RecoveryChat.tenant_id == tenant, RecoveryChat.package_id.in_([p.id for p in packages]))))
-    result["clinical_dictation_encounters"] = list(db.scalars(select(ClinicalDictationEncounter).where(
+        result[related.__tablename__] = rows(related, select(related).where(related.tenant_id == tenant,
+                                                                            related.claim_ref.in_(refs)))
+    result["recovery_chats"] = rows(RecoveryChat, select(RecoveryChat).where(
+        RecoveryChat.tenant_id == tenant, RecoveryChat.package_id.in_([p.id for p in packages])))
+    result["clinical_dictation_encounters"] = rows(ClinicalDictationEncounter, select(ClinicalDictationEncounter).where(
         ClinicalDictationEncounter.tenant_id == tenant, or_(ClinicalDictationEncounter.member_id == member_key,
-                                                           ClinicalDictationEncounter.claim_ref.in_(refs)))))
+                                                           ClinicalDictationEncounter.claim_ref.in_(refs))))
     for identity in (Member, PriorAuthorization):
-        result[identity.__tablename__] = list(db.scalars(select(identity).where(identity.tenant_id == tenant, identity.member_key == member_key)))
-    result["member_events"] = list(db.scalars(select(MemberEvent).where(MemberEvent.tenant_id == tenant,
-                                                                       MemberEvent.member_key == history_key)))
-    result["scored_lines"] = list(db.scalars(select(ScoredLine).where(ScoredLine.tenant_id == tenant,
-                                                                       ScoredLine.member_key == history_key)))
+        result[identity.__tablename__] = rows(identity, select(identity).where(identity.tenant_id == tenant,
+                                                                               identity.member_key == member_key))
+    result["member_events"] = rows(MemberEvent, select(MemberEvent).where(MemberEvent.tenant_id == tenant,
+                                                                         MemberEvent.member_key == history_key))
+    result["scored_lines"] = rows(ScoredLine, select(ScoredLine).where(ScoredLine.tenant_id == tenant,
+                                                                      ScoredLine.member_key == history_key))
     return result
 
 
 def coverage(db, tenant: str) -> dict:
+    here = tables(db)
+
+    def count(model, *where) -> int:
+        if model.__tablename__ not in here:
+            return 0
+        return db.scalar(select(func.count()).select_from(model).where(model.tenant_id == tenant, *where)) or 0
+
     return {
-        "unindexed_scored_lines": db.scalar(select(func.count()).select_from(ScoredLine).where(
-            ScoredLine.tenant_id == tenant, ScoredLine.member_key.is_(None))) or 0,
-        "shared_batch_exports": db.scalar(select(func.count()).select_from(Batch).where(
-            Batch.tenant_id == tenant, Batch.result_path.is_not(None))) or 0,
-        "unindexed_training_files": db.scalar(select(func.count()).select_from(TrainingRun).where(
-            TrainingRun.tenant_id == tenant, TrainingRun.file_key.is_not(None))) or 0,
-        "unindexed_training_models": db.scalar(select(func.count()).select_from(TrainingRun).where(
-            TrainingRun.tenant_id == tenant, TrainingRun.started_at.is_not(None))) or 0,
-        "unindexed_dictation_samples": db.scalar(select(func.count()).select_from(DictationSample).where(
-            DictationSample.tenant_id == tenant, DictationSample.origin == "uploaded")) or 0,
+        "unindexed_scored_lines": count(ScoredLine, ScoredLine.member_key.is_(None)),
+        "shared_batch_exports": count(Batch, Batch.result_path.is_not(None)),
+        "unindexed_training_files": count(TrainingRun, TrainingRun.file_key.is_not(None)),
+        "unindexed_training_models": count(TrainingRun, TrainingRun.started_at.is_not(None)),
+        "unindexed_dictation_samples": count(DictationSample, DictationSample.origin == "uploaded"),
     }
 
 
@@ -108,7 +123,7 @@ def erase(db, tenant: str, member_key: str, history_key: str, subject_hash: str,
         for row in found[name]:
             db.delete(row)
         db.flush()
-    if request_hashes:
+    if request_hashes and ScoredLine.__tablename__ in tables(db):
         db.execute(delete(ScoredLine).where(ScoredLine.tenant_id == tenant, ScoredLine.request_hash.in_(request_hashes)))
     # A shared idempotency response is discarded as a whole; another patient's data is never exported with it.
     operations = db.scalars(select(UsageOperation).where(UsageOperation.tenant_id == tenant,
