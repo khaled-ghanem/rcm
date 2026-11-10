@@ -56,6 +56,7 @@ dev = [
     "pytest>=8",
     "pytest-cov>=5",
     "pytest-xdist>=3.5",
+    "import-linter>=2.1",
     "hypothesis>=6.100",
     "ruff>=0.4",
     "mypy>=1.9",
@@ -100,3 +101,39 @@ python_version = "3.11"
 ignore_missing_imports = true
 check_untyped_defs = false
 exclude = ["src/rcm/data/eda_claims.py", "src/rcm/data/claims_parser.py"]
+
+# The layers (docs/ARCHITECTURE.md, "Layers"), checked by `make imports` and in CI.
+[tool.importlinter]
+root_package = "rcm"
+
+[[tool.importlinter.contracts]]
+name = "Products do not import each other"
+type = "independence"
+modules = ["rcm.products.recovery", "rcm.products.insights", "rcm.products.prior_auth", "rcm.products.claims",
+           "rcm.products.documentation"]
+
+[[tool.importlinter.contracts]]
+name = "Composition above products above the kernel"
+type = "layers"
+layers = ["rcm.api.app", "rcm.products", "rcm.platform"]
+
+[[tool.importlinter.contracts]]
+name = "Control imports no product and no engine"
+type = "forbidden"
+source_modules = ["rcm.control"]
+forbidden_modules = ["rcm.products", "rcm.api.app", "rcm.recovery_agent", "rcm.claims", "rcm.dictation",
+                     "rcm.outcomes", "rcm.models", "rcm.rules", "rcm.advice", "rcm.batch", "rcm.world"]
+
+[[tool.importlinter.contracts]]
+name = "The kernel imports no product, engine, Control or API module"
+type = "forbidden"
+source_modules = ["rcm.platform"]
+forbidden_modules = ["rcm.products", "rcm.control", "rcm.api", "rcm.recovery_agent", "rcm.claims", "rcm.data",
+                     "rcm.dictation", "rcm.outcomes", "rcm.models", "rcm.rules", "rcm.batch", "rcm.world"]
+
+[[tool.importlinter.contracts]]
+name = "Engines import no product and no API module"
+type = "forbidden"
+source_modules = ["rcm.recovery_agent", "rcm.claims", "rcm.dictation", "rcm.outcomes", "rcm.models",
+                  "rcm.rules", "rcm.advice", "rcm.batch", "rcm.world"]
+forbidden_modules = ["rcm.products", "rcm.api"]
