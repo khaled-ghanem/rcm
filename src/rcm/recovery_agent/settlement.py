@@ -114,7 +114,6 @@ def approve(db: Session, tenant: str, payer: str, rows: list[dict[str, Any]], us
 
 def is_approved(record: dict[str, Any] | None, rows: list[dict[str, Any]]) -> bool:
     return record is not None and record.get("keys") == sorted(f"{r['claim']}|{r['item']}" for r in rows)
-    return bool(record) and record.get("keys") == sorted(f"{r['claim']}|{r['item']}" for r in rows)
 
 
 def dossier(rows: list[dict[str, Any]], approved: dict[str, dict[str, Any]], lang: str = "ar",
