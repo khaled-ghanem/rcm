@@ -54,6 +54,7 @@ from rcm.logging import configure_logging, get_logger
 from rcm.models.registry import Registry
 from rcm.models.service import ScoringService
 from rcm.outcomes.appeal import AppealService
+from rcm.outcomes.ingest import load_names
 from rcm.platform.metering.routes import register_routes as register_metering_routes
 from rcm.platform.metering.service import Meter
 from rcm.platform.operations.entitlements import stale as entitlements_stale
@@ -164,6 +165,8 @@ def create_app(
                                          reviewer_client=reviewer_client(settings), secret=secret_value(settings.hash_secret))
     app.state.claims = ClaimsService(app.state.sessions,
                                     settings.registry_dir if "claims" in products else None, secret_value(settings.hash_secret))
+    # Insights without the model still cleans answer files with the served model's names (rcm.outcomes.ingest)
+    app.state.answer_names = load_names(settings.registry_dir) if "insights" in products else None
     app.state.store = configure_store(settings)  # S3 when a bucket is set (EC2), else data_dir
     app.state.privacy = PrivacyService(app.state.sessions, settings, app.state.store)
     app.state.dictation_limiter = RateLimiter(settings.dictation_per_minute, 60.0)
@@ -385,7 +388,8 @@ def create_app(
     register_outcome_routes(app, get_db, _work_dir, secret_value(settings.hash_secret))
 
     def _run_batch_task(batch_id: str, suffix: str, work_dir, lang: str) -> None:
-        run_batch(batch_id, app.state.sessions, app.state.service, work_dir, suffix, lang, app.state.localizer)
+        run_batch(batch_id, app.state.sessions, app.state.service, work_dir, suffix, lang, app.state.localizer,
+                  app.state.answer_names)
 
     def _owned_batch(db: Session, user: User, batch_id: str) -> Batch:
         batch = db.get(Batch, batch_id)

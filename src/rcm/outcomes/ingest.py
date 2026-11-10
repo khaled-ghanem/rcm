@@ -1,6 +1,6 @@
 """An adjudicated upload (the payer's answers included) turned into one tidy outcomes table.
 
-`build_outcomes` is pure: a cleaned frame (rcm.data.claims_parser.clean_claims, via ScoringService.prepare) in, one row
+`build_outcomes` is pure: a cleaned frame (`clean_answers`: the one normalizer, then the saved aliases) in, one row
 per line out. `process_adjudicated` is the file-level step used by the batch runner. The table holds no patient data:
 no age, diagnosis, complaint, patient id or member key.
 
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Iterable, Mapping
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pandas as pd
@@ -19,6 +20,9 @@ import pandas as pd
 from rcm.batch.excel import UploadError, read_original, read_upload
 from rcm.batch.report import detect_file_kind
 from rcm.data.claims_parser import AMOUNT_TOL, clean_claims, extract_chi_codes, reason_group
+from rcm.data.name_mapping import apply_name_mapping
+from rcm.models.reference import ReferenceProfile
+from rcm.models.registry import Registry, RegistryError
 from rcm.models.service import ScoringService
 
 DENIED_OUTCOMES = ("rejected", "approved_partial")
@@ -144,6 +148,31 @@ def summary_of(batch_id: str, filename: str, outcomes: pd.DataFrame, kind_info: 
     }
 
 
+@dataclass(frozen=True)
+class AnswerNames:
+    """What names an answer file is cleaned with: the model version's service-code map and reference names."""
+
+    service_map: dict[str, str] = field(default_factory=dict)
+    reference: ReferenceProfile | None = None
+
+
+def load_names(registry_dir: str | Path, alias: str = "production") -> AnswerNames:
+    """The names of the model version the suite serves, without loading the model (an Insights deployment). With no
+    model on disk the file is cleaned without them, as the suite would clean it without a model."""
+    try:
+        service_map, reference = Registry(registry_dir).names("full", alias)
+    except (RegistryError, FileNotFoundError, ValueError):
+        return AnswerNames()
+    return AnswerNames(service_map, reference)
+
+
+def clean_answers(full: pd.DataFrame, names: AnswerNames, aliases: Mapping[str, Mapping[str, str]] | None) -> pd.DataFrame:
+    """The one way an answer file is cleaned, on every profile: the one normalizer with the service-code map, then the
+    tenant's saved aliases and formatting-only matches against the reference names (similar names never)."""
+    clean, _ = clean_claims(full, date_order="MDY", service_map=names.service_map, trust_clinical=True)
+    return apply_name_mapping(clean, names.reference, aliases)
+
+
 def outcome_paths(work_dir: Path, batch_id: str) -> tuple[Path, Path]:
     return work_dir / f"{batch_id}_outcomes_summary.json", work_dir / f"{batch_id}_outcomes.parquet"
 
@@ -151,11 +180,12 @@ def outcome_paths(work_dir: Path, batch_id: str) -> tuple[Path, Path]:
 def process_adjudicated(
     service: ScoringService | None, input_path: str | Path, summary_path: Path, outcomes_path: Path, batch_id: str,
     tenant_id: str = "", aliases: Mapping[str, Mapping[str, str]] | None = None,
-    localize: Callable[[Iterable[str]], Mapping[str, str]] | None = None,
+    localize: Callable[[Iterable[str]], Mapping[str, str]] | None = None, names: AnswerNames | None = None,
 ) -> dict[str, int]:
     """Read the file with the payer's answers, tabulate every line, also score it blind for the back-test, write both files.
 
-    Without a model (an Insights deployment) the file is cleaned by the one normalizer alone and nothing is scored."""
+    Both paths clean the file the same way (`clean_answers`); with a model the names are the served model's, without
+    one (an Insights deployment) `names` carries the same files read from the registry, and nothing is scored."""
     original = read_original(input_path)
     info = detect_file_kind(original)
     if info["kind"] != "adjudicated":
@@ -163,11 +193,10 @@ def process_adjudicated(
             "This file has no payer answers (status of each line). Upload it in the Auditor, or export it again with the status columns."
         )
     full = read_upload(input_path, keep_response=True)
-    if service is None:
-        clean, scored = clean_claims(full, date_order="MDY", trust_clinical=True)[0], None
-    else:
-        clean = service.prepare(full, aliases)
-        scored = service.score_frame(read_upload(input_path), tenant_id, "en", aliases)  # the Auditor's view: answers blanked
+    if service is not None:
+        names = AnswerNames(service.service_map, service.reference)
+    clean = clean_answers(full, names or AnswerNames(), aliases)
+    scored = None if service is None else service.score_frame(read_upload(input_path), tenant_id, "en", aliases)  # blind
     outcomes = build_outcomes(clean, scored)
     if localize is not None:
         outcomes = add_arabic(outcomes, localize(texts_to_localize(outcomes)))

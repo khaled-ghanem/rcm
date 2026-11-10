@@ -32,8 +32,9 @@ One image; every deployment runs `rcm.api.app:create_app` and `RCM_PRODUCT_PROFI
 - On API profiles a person outside `RCM_PLATFORM_TENANT` gets 403 `operator_only` except on `/v1/me`, sign-in
   and the organization's own API keys; hospitals call by key, and a support session counts as the operator.
 - Only `suite` and `prior_auth` load the prediction model (API and queue worker); insights reads answer files
-  through `clean_claims` alone (no back-test), documentation's check answers `not_assessed`. `/readyz` answers
-  503 `not_ready` when the database fails or prior_auth's model is missing.
+  as the suite does, with the served model's names and the saved aliases (`clean_answers`; no back-test),
+  documentation's check answers `not_assessed`. `/readyz` answers 503 `not_ready` when the database fails or
+  prior_auth's model is missing.
 - `enforce` intersects a route's services with the deployment's (none left: 403 `service_unavailable`); in
   prod a restricted profile denies a service without an explicit subscription. Setting the retired
   `prediction` fails with a message naming `prior_auth` and `claims`.
