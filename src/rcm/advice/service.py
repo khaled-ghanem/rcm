@@ -16,6 +16,7 @@ from rcm.advice.prompt import JUDGE_SYSTEM, WRITER_SYSTEM, judge_prompt, writer_
 from rcm.advice.verifier import Rejected, parse_advice, verify
 from rcm.db.models import AdviceCache
 from rcm.logging import get_logger
+from rcm.platform.clinical_text import tenant_scope
 
 log = get_logger(__name__)
 SOURCE_LLM, SOURCE_TEMPLATE = "llm", "template"
@@ -55,7 +56,8 @@ class AdviceService:
         if row is not None:
             return Advice(SOURCE_LLM, **row.payload, model=row.model, cached=True)
         try:
-            advice = self._write_and_check(evidence)
+            with tenant_scope(tenant_id):  # an external model only for the tenants the guard allows
+                advice = self._write_and_check(evidence)
         except (LlmError, Rejected) as exc:
             log.warning("advice fell back: %s", exc)
             return standard_advice(evidence, str(exc))

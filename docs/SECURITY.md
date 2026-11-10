@@ -135,6 +135,11 @@ route as an outsider and fails on any 500 or an error outside the standard shape
 - Prediction stores hashes, flags and probabilities, never raw clinical inputs; batch outputs omit raw patient
   fields; the member history keeps only (HMAC member, service, date, HMAC request) for
   `RCM_MEMBER_HISTORY_DAYS` (120).
+- Clinical text (dictations, papers, remarks, claim notes) reaches an external model provider (`anthropic`,
+  `gemini`) only for the synthetic demo tenant (`RCM_DEMO_TENANT`) or when `RCM_ALLOW_EXTERNAL_LLM_CLINICAL`
+  is set (off by default). Every external client asks `src/rcm/platform/clinical_text.py` before each request,
+  with the tenant set by the caller; a refusal sends nothing, the caller takes its template, and the log
+  carries the reason code only. The local model is always allowed.
 
 ## HTTP headers and limits
 

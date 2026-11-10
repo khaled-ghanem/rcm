@@ -214,7 +214,8 @@ organization setting (`PUT /v1/admin/settings/recovery`): the package's creator 
 - `src/rcm/services/llm_engine.py`: `clients(settings)` picks by `RCM_LLM_PROVIDER` (`local_qwen` default,
   `anthropic`, `gemini`, `none`), in-process llama.cpp (`RCM_LLM_GGUF_PATH`) or an OpenAI-compatible server
   (`RCM_LOCAL_LLM_BASE_URL`). Without a model every task takes its rule or template path. The product template
-  turns every model off.
+  turns every model off. External providers pass the clinical-text guard
+  (`src/rcm/platform/clinical_text.py`).
 
 ## Web app
 

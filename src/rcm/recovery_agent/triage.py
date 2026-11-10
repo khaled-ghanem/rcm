@@ -64,6 +64,7 @@ from rcm.db.world_models import (
 from rcm.explain.nphies import error_name, is_error_code, reason_name
 from rcm.localize.glossary import arabic_name
 from rcm.logging import get_logger
+from rcm.platform.clinical_text import bind
 from rcm.recovery_agent import (
     benefits,
     bulk,
@@ -699,7 +700,7 @@ class TriageService:
                                                          for r in day_rows if r["quote"]], [] if enough else [day_kind])
         else:
             assessment = sufficiency.assess(request, sections or [], item.service_name, (item.service_code, item.sbs_code),
-                                            None if synthetic else self.client, others)
+                                            None if synthetic else bind(self.client, tenant), others)
         quantity_check: dict[str, Any] | None = None
         if request.doc_type == "prescription" and router.service_kind(item) == router.MEDICATION:  # C25
             quantity_check = pharmacy.check(float(item.quantity or 0), sections or [])
@@ -817,7 +818,7 @@ class TriageService:
         result = reviewer.review(choice, [(s["ref"], s.get("text") or "") for s in doc.sections], item.service_name,
                                  (item.service_code, item.sbs_code), tuple(i.service_name for i in case.items if i.seq != seq),
                                  list(case.diagnoses), denied.at_stake, float(settings["mn_floor"]),
-                                 client=self.reviewer_client, scrubber=scrubber)
+                                 client=bind(self.reviewer_client, tenant), scrubber=scrubber)
         if result.get("model") is None:
             return False
         with self.sessions() as db:

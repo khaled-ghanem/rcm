@@ -171,7 +171,8 @@ def clients(settings, provider: str | None = None) -> tuple[LlmClient | None, Ll
     """(reader, writer) of a provider: the reader for many short reads (records, remarks, advice), the writer for letters.
 
     `local_qwen` (the default) is one local model for both. An external provider is used only when it is named and its
-    key is set; with none usable both are None and every task keeps to its rules and templates.
+    key is set, and then only for the tenants the clinical-text guard allows (rcm.platform.clinical_text); with none
+    usable both are None and every task keeps to its rules and templates.
     """
     provider = provider or settings.llm_provider
     if provider in ("local_qwen", "local"):
@@ -179,11 +180,12 @@ def clients(settings, provider: str | None = None) -> tuple[LlmClient | None, Ll
         return client, client
     if provider == "anthropic" and secret_value(settings.anthropic_api_key):
         try:
-            return (ClaudeClient(secret_value(settings.anthropic_api_key), settings.recovery_reader_model, effort="low"),
-                    ClaudeClient(secret_value(settings.anthropic_api_key), settings.recovery_writer_model, effort="medium"))
+            key = secret_value(settings.anthropic_api_key)
+            return (ClaudeClient(key, settings.recovery_reader_model, effort="low", guard=settings),
+                    ClaudeClient(key, settings.recovery_writer_model, effort="medium", guard=settings))
         except ImportError:
             log.error("the anthropic package is not installed (pip install '.[claude]')")
     if provider == "gemini" and secret_value(settings.gemini_api_key):
-        gemini = GeminiClient(secret_value(settings.gemini_api_key), settings.llm_model)
+        gemini = GeminiClient(secret_value(settings.gemini_api_key), settings.llm_model, guard=settings)
         return gemini, gemini
     return None, None

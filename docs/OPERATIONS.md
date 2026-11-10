@@ -214,6 +214,8 @@ Volumes: subscriber `runtime-data`, `appdata`, `batches` (+ read-only models and
 - In-process mode: `RCM_LLM_GGUF_PATH`, `llm_n_ctx` 8192, `llm_threads` 0 (llama.cpp chooses). Without weights
   or a server, every task falls back to rules and templates.
 - Model choice and the verifier are in [services/documentation.md](services/documentation.md).
+- `RCM_ALLOW_EXTERNAL_LLM_CLINICAL` (default off): only when set may an external provider read real tenants'
+  clinical text; without it `anthropic` and `gemini` serve the synthetic demo tenant alone.
 
 ## Storage, S3 and IAM
 

@@ -1,6 +1,10 @@
 """Language-model access. One small interface (`LlmClient.generate_json`), two implementations (Gemini over HTTP,
 Claude through the official SDK), nothing logged from the content.
 
+Both are external providers: before every request they ask the clinical-text guard (rcm.platform.clinical_text)
+whether the tenant in scope may send text out, with the deployment's settings given as `guard`. A refusal raises
+LlmError before anything is sent, so every caller takes its template or empty fallback.
+
 Each client keeps `usage` (calls and tokens) so a run can report what it cost (`PRICES`, USD per million tokens as the
 providers list them in October 2026; check before budgeting). An optional JSON schema asks for structured output.
 """
@@ -14,6 +18,7 @@ from typing import Protocol
 import httpx
 
 from rcm.logging import get_logger
+from rcm.platform.clinical_text import ExternalRefused, check_external
 
 log = get_logger(__name__)
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
@@ -53,6 +58,14 @@ class LlmClient(Protocol):
     def generate_json(self, system: str, prompt: str, schema: dict | None = None) -> str: ...
 
 
+def guarded(guard) -> None:
+    """The clinical-text guard, before an external request; LlmError (nothing sent) when it refuses."""
+    try:
+        check_external(guard)
+    except ExternalRefused as refused:
+        raise LlmError(f"external model refused: {refused.reason}") from None
+
+
 def new_usage() -> dict:
     return {"calls": 0, "input_tokens": 0, "output_tokens": 0}
 
@@ -65,12 +78,15 @@ def cost_usd(model: str, usage: dict) -> float | None:
 
 
 class GeminiClient:
+    external = True
+
     def __init__(
         self, api_key: str, model: str = "gemini-2.5-flash", timeout: float = 20.0, retries: int = 2,
-        transport: httpx.BaseTransport | None = None, sleep=time.sleep,
+        transport: httpx.BaseTransport | None = None, sleep=time.sleep, *, guard=None,
     ) -> None:
         if not api_key:
             raise ValueError("api_key is required")
+        self.guard = guard  # the deployment's settings, for the clinical-text guard
         self.model = model
         self._key = api_key
         self._retries = retries
@@ -79,6 +95,7 @@ class GeminiClient:
         self.usage = new_usage()
 
     def generate_json(self, system: str, prompt: str, schema: dict | None = None) -> str:
+        guarded(self.guard)
         body = {
             "systemInstruction": {"parts": [{"text": system}]},
             "contents": [{"role": "user", "parts": [{"text": prompt}]}],
@@ -112,16 +129,20 @@ class ClaudeClient:
     turns on structured output, and for Opus-tier models a refused request is re-run on `fallback_model` server-side.
     """
 
+    external = True
+
     def __init__(self, api_key: str = "", model: str = "claude-opus-5-5", effort: str | None = None, timeout: float = 120.0,
-                 retries: int = 2, fallback_model: str | None = "claude-opus-4-8", client=None) -> None:
+                 retries: int = 2, fallback_model: str | None = "claude-opus-4-8", client=None, *, guard=None) -> None:
         import anthropic
 
+        self.guard = guard  # the deployment's settings, for the clinical-text guard
         self.model, self.effort, self.fallback_model = model, effort, fallback_model
         self._errors = anthropic
         self._client = client or anthropic.Anthropic(api_key=api_key or None, timeout=timeout, max_retries=retries)
         self.usage = new_usage()
 
     def generate_json(self, system: str, prompt: str, schema: dict | None = None) -> str:
+        guarded(self.guard)
         output_config: dict = {}
         if self.effort:
             output_config["effort"] = self.effort

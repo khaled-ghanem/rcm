@@ -32,6 +32,7 @@ from rcm.db.models import AuditLog, UserAccount
 from rcm.db.world_models import ApprovalLink
 from rcm.jsonutil import json_safe
 from rcm.logging import get_logger
+from rcm.platform.clinical_text import bind
 from rcm.recovery_agent import (
     backtest,
     benefits,
@@ -772,7 +773,8 @@ def register_recovery_routes(app: FastAPI) -> None:
         answer, run = chat_guard(lambda: chat.post(request.app.state.sessions, user.tenant_id, package_id, user.user_id,
                                                    body.text, client is not None))
         if run and client is not None:
-            background.add_task(chat.rewrite, request.app.state.sessions, user.tenant_id, answer["id"], client)
+            background.add_task(chat.rewrite, request.app.state.sessions, user.tenant_id, answer["id"],
+                                bind(client, user.tenant_id))
         return answer
 
     @app.post("/v1/recovery/chat/{message_id}/{action}")

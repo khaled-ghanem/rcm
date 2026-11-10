@@ -180,6 +180,9 @@ class Settings(BaseSettings):
     # where it runs (a legal opinion before clinical text leaves the Kingdom); "on" uses the writer model of a hosted
     # provider, never a small local one, and only ever in shadow (C38)
     recovery_reviewer: str = "off"  # off | on
+    # dictations, papers, remarks and claim notes may reach an external model provider (anthropic, gemini) only for the
+    # synthetic demo tenant, unless this is set (rcm.platform.clinical_text); the local model is always allowed
+    allow_external_llm_clinical: bool = False
     ocr: str = "auto"  # auto (read scanned papers when tesseract with ara + eng is installed) | off
     advise_timeout_ms: int = 1500
     alert_webhook_url: SecretStr | None = None

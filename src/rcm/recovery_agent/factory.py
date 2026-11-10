@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from rcm.advice.llm import LlmClient
 from rcm.config import Settings
+from rcm.platform.clinical_text import bind
 from rcm.recovery_agent.agent import PlaybookAgent
 from rcm.recovery_agent.llm_agent import HybridAgent
 from rcm.services.llm_engine import clients
@@ -29,7 +30,7 @@ def agent_factory(settings: Settings) -> Callable[[sessionmaker[Session], str], 
     reader, writer = model_clients(settings)
     if reader is None:
         return PlaybookAgent
-    return lambda sessions, tenant: HybridAgent(sessions, tenant, reader=reader, writer=writer)
+    return lambda sessions, tenant: HybridAgent(sessions, tenant, reader=bind(reader, tenant), writer=bind(writer, tenant))
 
 
 def refiner_factory(settings: Settings) -> Callable[[sessionmaker[Session], str], PlaybookAgent] | None:
@@ -37,7 +38,8 @@ def refiner_factory(settings: Settings) -> Callable[[sessionmaker[Session], str]
     reader, writer = model_clients(settings)
     if reader is None:
         return None
-    return lambda sessions, tenant: HybridAgent(sessions, tenant, reader=reader, writer=writer)
+    # bound to the tenant: an external model reads its text only when the clinical-text guard allows it
+    return lambda sessions, tenant: HybridAgent(sessions, tenant, reader=bind(reader, tenant), writer=bind(writer, tenant))
 
 
 def reviewer_client(settings: Settings) -> LlmClient | None:
