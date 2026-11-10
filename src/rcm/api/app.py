@@ -141,7 +141,8 @@ def create_app(
     app.state.service = service if "prior_auth" in products else None
     app.state.score_limiter = RateLimiter(60, 60.0)  # people trying the API
     app.state.key_limiter = RateLimiter(settings.api_key_per_minute, 60.0)  # hospital systems, per key
-    app.state.localizer = make_localizer(settings, app.state.sessions) if "prior_auth" in products else None
+    # Arabic names for scored lines and for the payers' answer files
+    app.state.localizer = make_localizer(settings, app.state.sessions) if products & {"prior_auth", "insights"} else None
     app.state.advice_limiter = RateLimiter(settings.advice_per_minute, 60.0)
     app.state.advice = advice or AdviceService(
         llm_clients(settings)[0] if settings.product_profile == "suite" else None, settings.llm_judge)
@@ -166,8 +167,10 @@ def create_app(
     app.state.training_options = {}  # tests put a stand-in trainer here (rcm.admin.training.start)
     app.state.sso_http = httpx.Client(follow_redirects=False)  # the hospitals' OpenID providers (tests put a fake here)
     if "documentation" in products:
+        # Outside the suite the documentation service loads no prediction model: its check answers "not_assessed".
         app.state.dictation = DictationService(app.state.sessions, settings, lambda: app.state.service,
-                                               llm_clients(settings)[0], store=app.state.store)
+                                               llm_clients(settings)[0], store=app.state.store,
+                                               predict="prior_auth" in products)
     bootstrap_admin(app.state.sessions, settings.bootstrap_admin_username, settings.bootstrap_admin_password,
                     settings.bootstrap_admin_tenant)
     try:
@@ -330,8 +333,12 @@ def create_app(
     async def upload_batch(request: Request, background: BackgroundTasks, file: UploadFile = File(...),
                            lang: Literal["en", "ar"] = "en", kind: Literal["audit", "adjudicated"] = "audit",
                            site_id: int | None = None,
-                           user: User = Depends(require_role("operator")), svc: ScoringService = Depends(get_service),
-                           db: Session = Depends(get_db)):
+                           user: User = Depends(require_role("operator")), db: Session = Depends(get_db)):
+        # Prior-authorization files need the model; the payers' answer files (Insights) are read without it.
+        if kind == "audit":
+            if "prior_auth" not in products:
+                raise ApiError(403, "service_unavailable", "This deployment takes only the payers' answer files")
+            get_service(request)
         content = await file.read(MAX_UPLOAD + 1)
         if len(content) > MAX_UPLOAD:
             raise ApiError(413, "payload_too_large", "File is larger than 50 MB")

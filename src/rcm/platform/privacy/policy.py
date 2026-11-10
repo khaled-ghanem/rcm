@@ -9,7 +9,7 @@ from rcm.platform.privacy.models import DataPolicy
 def require_processing(sessions, settings, tenant: str, *, training: bool = False) -> None:
     strict = settings.privacy_enforce
     if strict is None:
-        strict = settings.env == "prod" and settings.product_profile in {"recovery", "prediction"}
+        strict = settings.env == "prod" and settings.product_profile not in {"suite", "control"}  # one service each
     if not strict or tenant == settings.demo_tenant:
         return
     with sessions() as db:

@@ -1690,6 +1690,7 @@ export const ar: Messages = {
   "book.w.legal": "بالحجز توافق على",
   "err.api.service_not_subscribed": "جهتكم غير مشتركة في هذه الخدمة. تواصلوا مع ترياق لإضافتها.",
   "err.api.service_not_assigned": "لم يمنحك المشرف هذه الخدمة.",
+  "err.api.operator_only": "يستخدم نظام المستشفى هذه الخدمة بمفتاح API، وليس بتسجيل الدخول.",
   "err.api.subscription_expired": "انتهى اشتراك هذه الخدمة. تواصلوا مع ترياق لتجديده.",
   "err.api.subscription_read_only": "انتهى الاشتراك: يمكنكم العرض والتصدير، دون أي تغيير حتى التجديد.",
   "err.api.subscription_suspended": "هذه الخدمة موقوفة لجهتكم. تواصلوا مع ترياق.",

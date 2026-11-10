@@ -21,6 +21,7 @@ from sqlalchemy import case, select, update
 from sqlalchemy.exc import IntegrityError
 
 from rcm.api.errors import ApiError
+from rcm.config.settings import API_PROFILES
 from rcm.db.models import ApiKey
 from rcm.jsonutil import json_safe
 from rcm.platform.metering.models import UsageBucket, UsageMinute, UsageOperation, UsagePlan, UsageSubject
@@ -63,7 +64,7 @@ class Meter:
             raise ApiError(422, "idempotency_key", "Use an ASCII Idempotency-Key of at most 200 characters without spaces")
         if idempotency_key and data_cipher(self.settings.data_key) is None:
             raise ApiError(503, "idempotency_encryption", "Encrypted retry storage is not configured")
-        if idempotency_key and not subjects and self.settings.env == "prod" and self.settings.product_profile == "prediction":
+        if idempotency_key and not subjects and self.settings.env == "prod" and self.settings.product_profile in API_PROFILES:
             raise ApiError(422, "idempotency_subject", "A stable patient identifier is required to cache a clinical retry response")
         fingerprint = digest(self.settings.hash_secret, tenant, service,
                              json.dumps(jsonable_encoder(json_safe(payload)), sort_keys=True, separators=(",", ":"), ensure_ascii=False))
@@ -119,7 +120,7 @@ class Meter:
 
     def _check_plan(self, db, tenant: str, service: str, key_id: int | None):
         plan = db.get(UsagePlan, (tenant, service))
-        if plan is None and self.settings.env == "prod" and self.settings.product_profile == "prediction":
+        if plan is None and self.settings.env == "prod" and self.settings.product_profile in API_PROFILES:
             raise ApiError(403, "api_plan_required", "The platform operator must register an API plan, including any unlimited allowance")
         if plan is not None and not plan.enabled:
             raise ApiError(403, "api_license_suspended", "API use is disabled for this organization and service")

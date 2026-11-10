@@ -11,10 +11,15 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, Field, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_SECRETS = {"change-me", "dev-secret", ""}
+# One deployment per service (docs/ARCHITECTURE.md, "Deployments and profiles"); `suite` is the demo, `control` the
+# operator's own application. The three API profiles serve hospital systems by key and only operator accounts.
+ProductProfile = Literal["suite", "recovery", "insights", "prior_auth", "claims", "documentation", "control"]
+API_PROFILES = frozenset({"prior_auth", "claims", "documentation"})
+RETIRED_PROFILES = {"prediction": "The prediction profile was split: set RCM_PRODUCT_PROFILE to prior_auth or claims"}
 
 
 class Settings(BaseSettings):
@@ -22,7 +27,7 @@ class Settings(BaseSettings):
 
     env: Literal["dev", "test", "prod"] = "dev"
     # Independent deployments share code, but expose only their product's operations. The demo uses the default.
-    product_profile: Literal["suite", "recovery", "prediction", "control"] = "suite"
+    product_profile: ProductProfile = "suite"
     control_database_url: str = ""
     control_agent_url: str = ""
     control_agent_key: str = ""
@@ -167,6 +172,13 @@ class Settings(BaseSettings):
     ocr: str = "auto"  # auto (read scanned papers when tesseract with ara + eng is installed) | off
     advise_timeout_ms: int = 1500
     alert_webhook_url: str | None = None
+
+    @field_validator("product_profile", mode="before")
+    @classmethod
+    def _name_the_replacement_of_a_retired_profile(cls, value):
+        if isinstance(value, str) and value in RETIRED_PROFILES:
+            raise ValueError(RETIRED_PROFILES[value])
+        return value
 
     @model_validator(mode="after")
     def _reject_default_secrets_in_prod(self) -> Settings:

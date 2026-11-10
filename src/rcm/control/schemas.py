@@ -8,6 +8,8 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
+from rcm.config.settings import ProductProfile
+
 
 class Strict(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -16,7 +18,7 @@ class Strict(BaseModel):
 class DeploymentIn(Strict):
     name: str = Field(min_length=1, max_length=100)
     environment: Literal["production", "staging", "demo"]
-    product: Literal["suite", "recovery", "prediction", "control"]
+    product: ProductProfile
     region: str = Field(default="unverified", max_length=64)
     console_url: str | None = Field(default=None, max_length=300, pattern=r"^https://[^\s]+$")
 

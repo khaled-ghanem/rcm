@@ -12,7 +12,7 @@ x-runtime: &runtime
   environment: &environment
     RCM_RELEASE: ${RCM_IMAGE_TAG:-unversioned}
     RCM_ENV: prod
-    RCM_PRODUCT_PROFILE: ${RCM_PRODUCT_PROFILE:?Choose recovery or prediction}
+    RCM_PRODUCT_PROFILE: ${RCM_PRODUCT_PROFILE:?Choose recovery, insights, prior_auth, claims or documentation}
     RCM_DATABASE_URL: sqlite:////app/data/db/rcm.db
     RCM_DATA_DIR: /app/data
     RCM_BACKUP_DIR: /app/backups

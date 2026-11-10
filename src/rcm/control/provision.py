@@ -10,10 +10,12 @@ import argparse
 import os
 import secrets
 from pathlib import Path
+from typing import get_args
 
 from sqlalchemy import select
 
 from rcm.config import get_settings
+from rcm.config.settings import ProductProfile
 from rcm.control.config import control_settings
 from rcm.control.models import Deployment
 from rcm.control.schemas import DeploymentIn, ReasonIn
@@ -67,7 +69,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--name", required=True)
     parser.add_argument("--environment", choices=["production", "staging", "demo"], required=True)
-    parser.add_argument("--product", choices=["suite", "recovery", "prediction", "control"], required=True)
+    parser.add_argument("--product", choices=list(get_args(ProductProfile)), required=True)
     parser.add_argument("--region", default="unverified")
     parser.add_argument("--console-url")
     parser.add_argument("--agent-env", type=Path, required=True)

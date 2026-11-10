@@ -1683,6 +1683,7 @@ export const en = {
   "book.w.legal": "By booking you accept our",
   "err.api.service_not_subscribed": "Your organization does not subscribe to this service. Contact Teriaq to add it.",
   "err.api.service_not_assigned": "Your administrator has not given you this service.",
+  "err.api.operator_only": "This service is used by your hospital system with an API key, not by signing in.",
   "err.api.subscription_expired": "This service's subscription has ended. Contact Teriaq to renew it.",
   "err.api.subscription_read_only": "The subscription has ended: you can still view and export, but not change anything until it is renewed.",
   "err.api.subscription_suspended": "This service is suspended for your organization. Contact Teriaq.",
