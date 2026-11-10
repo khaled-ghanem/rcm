@@ -8,6 +8,8 @@ SHELL := /bin/bash
 .DEFAULT_GOAL := help
 PY ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python)
 RAW ?= data/raw/approval_data_sent_to_cand.csv
+# pytest-xdist workers: 16 workers fill this laptop's 15 GB and its swap; 6 keep the suite fast without swapping
+WORKERS ?= 6
 
 ##@ Build and check
 
@@ -21,11 +23,11 @@ setup:  ## install the Python package and the development tools
 hooks:  ## once per clone: install the pre-push hook that refuses direct pushes to main
 	git config core.hooksPath scripts/git-hooks
 
-test:  ## the whole suite, in parallel (pytest-xdist, one worker per core)
-	$(PY) -m pytest tests -q -n auto
+test:  ## the whole suite, in parallel (pytest-xdist, WORKERS=6 by default)
+	$(PY) -m pytest tests -q -n $(WORKERS)
 
 test-fast:  ## the suite without the slow tests (markers in pytest.ini), in parallel
-	$(PY) -m pytest tests -q -n auto -m "not slow"
+	$(PY) -m pytest tests -q -n $(WORKERS) -m "not slow"
 
 test-api:  ## only the tests under tests/api
 	$(PY) -m pytest tests -q -m api
