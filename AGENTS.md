@@ -16,7 +16,7 @@ services.
 5. Documentation and coding: a dictation becomes a clinical form, then ICD-10-AM and SBS codes a doctor ticks.
 
 Control is the operator's own application (deployments, heartbeats, usage, finance ledger); it holds no
-clinical data. Issuing subscriptions and keys from Control is planned (`MASTER_PLAN.md` step 2.3). The
+clinical data; it also issues organizations, subscriptions and API keys that each deployment pulls signed. The
 demo is the `suite` profile on synthetic data only. Today: the subscribers' platform and the demo run the
 `suite` profile on two EC2 servers; Control runs on its own at control.teriaqhealth.com. The target (one
 deployment per service, one server) is in `MASTER_PLAN.md`.

@@ -155,28 +155,53 @@ organization setting (`PUT /v1/admin/settings/recovery`): the package's creator 
 ## Control
 
 - Control holds deployments, receipts, customers, usage, contracts, invoices, payments, costs, alerts,
-  notifications and its own audit (`control_*` tables), and no clinical tables or routes.
+  notifications, its own audit, and the entitlements: organizations, per-service subscriptions, API keys and
+  pulls (15 `control_*` tables). No clinical tables or routes.
 - Products report aggregates to `POST /v1/control/ingest` with `X-Control-Agent-Key` (stored as an HMAC; 300 s
   clock window; `control_receipts` dedupes events; older snapshots are ignored) every
   `RCM_OPERATIONS_INTERVAL_SECONDS`. Every other `/v1/control/*` route needs the owner.
-- Today Control only reads: licences, branches, API plans and workspace ownership are set in each product's
-  owner console. Issuing subscriptions and keys from Control is in [MASTER_PLAN.md](../MASTER_PLAN.md).
+- Entitlements (`src/rcm/control/entitlements.py`, owner only, each change a row of `control_audit`):
+  `/v1/control/organizations`, `/subscriptions` (plan, status trial, active, suspended or cancelled, dates,
+  grace, seats, branches, `per_minute`, `monthly_limit`, `max_lines`, `provider_id`) and `/api-keys` (one
+  service, a usable subscription, expiry at most 366 days, shown once, kept as SHA-256; revoking needs a
+  reason).
+- Pull (`src/rcm/control/pull.py`): `GET /v1/control/entitlements` with the deployment's agent key answers its
+  own service only (a single-service profile; otherwise 409), as canonical JSON signed with Ed25519
+  (`RCM_CONTROL_SIGNING_KEY`). The version is the newest entitlement audit id. Each pull is recorded; 5
+  minutes of silence raise `entitlements_not_pulled` (critical after an hour).
+- On the product (`src/rcm/platform/operations/entitlements.py`) the operations worker pulls every
+  `RCM_ENTITLEMENT_SYNC_SECONDS`. A snapshot is applied only when the signature verifies with
+  `RCM_CONTROL_PUBLIC_KEY`, it names this service, it was issued within 300 s and its version is not older: in
+  one transaction to `tenants`, `subscriptions`, `api_usage_plans` and `api_keys`, with the signed copy in
+  `platform_settings`. An organization the snapshot leaves out loses the service; a key it leaves out is
+  revoked. A rejection changes nothing and is logged by reason code only.
+- Fail closed: in prod a single-service deployment whose last valid snapshot is older than
+  `RCM_ENTITLEMENT_GRACE_HOURS` (72) answers 503 `entitlements_stale`, except health, readiness, sign-in,
+  `/v1/me`, `/v1/site` and the emergency revoke. `suite`, `control` and non-prod do not pull.
+- Branches, network ranges and workspace ownership stay in each product's owner console; Control does not call
+  into a product.
 
 ## API keys and metering
 
-- Keys are `tq_live_` + a random token, shown once, stored as an HMAC with a 12-character `prefix`, a role
-  (viewer or operator, never admin), `services` (subset of prior_auth, claims, documentation), `expires_at`
-  (90 days by default, at most 366), `provider_id` and `site_id`. Routes: `/v1/admin/api-keys`.
-- Header `X-API-Key`; a Bearer token wins when both are sent. Every call looks the key up live, so revocation
-  and expiry apply at once. The principal is `key:<prefix>`.
-- `MACHINE_PATHS` limits a key to scoring, the claim check, code lookups, the dictation API and `/v1/me`;
-  anything else, or a service the key lacks, answers 403 `api_key_scope`.
-- In prod on an API profile, issuing a key needs an enabled `api_usage_plans` row (403 `api_plan_required`)
-  and a matching provider (403 `api_provider`).
-- Limits: `/v1/score` allows 60 calls a minute per person and `RCM_API_KEY_PER_MINUTE` per key (429
-  `rate_limited`). The SQL meter (`src/rcm/platform/metering/`) then applies per organization and service a
-  per-minute limit, a monthly quota and lines per request (`RCM_API_MAX_LINES`), answering 429
-  `api_rate_limit`, 429 `api_monthly_quota` or 422 `api_line_limit`; a request holds at most 500 lines.
+- Control keys are `tq_pa_`, `tq_cl_` or `tq_doc_` plus 32 random characters, one service each. A deployment
+  holds their SHA-256 in `api_keys.key_hash` (`created_by` `control`). Another service's prefix answers 403
+  `api_key_service` before any lookup. A key revoked in Control fails after the next sync; one revoked on the
+  deployment stays revoked.
+- `tq_live_` keys (an organization admin's, from `/v1/admin/api-keys` on the suite; 403 `keys_from_control` on
+  an API profile) are HMACs with the deployment's hash secret and are read until the cut-over. Any other key
+  answers 401.
+- Emergency: Teriaq's operator revokes a key on an API deployment with `POST
+  /v1/owner/tenants/{tenant_id}/api-keys/{prefix}/revoke` and a reason, audited.
+- Header `X-API-Key`; a Bearer token wins when both are sent. Every call reads the key record, so revocation
+  and expiry apply at once. The principal is `key:<prefix>`. `MACHINE_PATHS` limits a key to scoring, the
+  claim check, code lookups, the dictation API and `/v1/me`; anything else, or a service the key lacks,
+  answers 403 `api_key_scope`.
+- Limits: `/v1/score` allows 60 calls a minute per person (in memory). The SQL meter
+  (`src/rcm/platform/metering/`) counts each key's minute (`RCM_API_KEY_PER_MINUTE`, 60; 429
+  `api_key_rate_limit`) next to the organization's per-minute limit (600 without a plan), monthly quota and
+  lines per request (`RCM_API_MAX_LINES`): 429 `api_rate_limit`, 429 `api_monthly_quota`, 422
+  `api_line_limit`; a request holds at most 500 lines. In prod an API profile needs the organization's plan
+  row (synced from Control; 403 `api_plan_required`).
 - Usage is reserved before work, settled on success and released on failure. An `Idempotency-Key` replays the
   original result (encrypted) for 24 hours. The demo tenant is not metered.
 
@@ -233,7 +258,8 @@ organization setting (`PUT /v1/admin/settings/recovery`): the package's creator 
 
 ## Service split (design, 2026-11)
 
-Still to build: keys and subscriptions from Control, a database per profile, the gateway.
+Still to build: per-key usage in the Control heartbeat, the Control pages (step 2.3b), a database per profile
+and the gateway.
 
 ### Tables
 - Kernel, in every product database: `tenants`, `platform_settings`, `audit_log`, `user_accounts`,
@@ -249,42 +275,16 @@ Still to build: keys and subscriptions from Control, a database per profile, the
 - `prior_auth`: `scored_lines`, `unseen_names`, `name_aliases`, `name_translations`, `advice_cache`, `rules`,
   `rule_versions`, `rule_events`, `training_runs`, `worklist_marks`, `member_events`, `feedback` (never
   written). `insights`: `recovery_cases`. `claims`: `code_mappings`. `documentation`:
-  `clinical_dictation_encounters`, `dictation_samples`. `control`: eleven `control_*`, kernel identity tables.
-  Booking (retired, D1): `bookings`, `site_visits`.
+  `clinical_dictation_encounters`, `dictation_samples`. `control`: fifteen `control_*`, kernel identity
+  tables. Booking (retired, D1): `bookings`, `site_visits`.
 - Written by two products in one database today: the claims tables (`rcm.claims`, `rcm.recovery_agent`,
   `rcm.dictation.link`), `batches` (prior_auth, insights), `kb_*`, `recovery_cases`.
-
-### API keys
-- One key, one service: `tq_pa_`, `tq_cl_`, `tq_doc_` plus 32 random characters; another prefix is refused
-  before any lookup (403 `api_key_service`). `tq_live_` stays readable until the cut-over (D4).
-- The owner issues and revokes keys in Control; shown once, kept as `sha256(key)` (a 192-bit random key needs
-  no slow hash or shared secret). Deployments check the synced `api_keys` on each request; revocation lands at
-  the next sync (60 s), or on the deployment itself during an outage (audited).
-- Limits move from the per-process `key_limiter` to the SQL meter: 60 a minute per key; per organization and
-  service `per_minute` (600), `monthly_limit`, `max_lines` (200).
 
 ### Gateway
 - One nginx container on api.teriaqhealth.com (Cloudflare Tunnel) sends `/prior-auth/`, `/claims/`,
   `/documentation/` to three containers and strips the prefix (`/prior-auth/v1/score` reaches `/v1/score`);
   apps take `root_path` from `X-Forwarded-Prefix` and serve `/<prefix>/openapi.json` (in prod key routes
   only), `/<prefix>/healthz`, `/readyz`. The gateway does no authentication; bodies at most 2 MB (audio 26).
-
-### Control entitlements
-- Entities: organization (`tenant_id`, name, kind, status); subscription per organization and service (plan,
-  status, period, grace, seats, branches, limits, `provider_id`); API key; deployment plus its service. New
-  `control_organizations`, `control_subscriptions`, `control_api_keys`.
-- Pull: every 60 s (`RCM_ENTITLEMENT_SYNC_SECONDS`) the operations worker calls `GET /v1/control/entitlements`
-  with its `X-Control-Agent-Key` (`tq_agent_`, as for ingest) and gets a full Ed25519-signed snapshot for its
-  service (version, issued_at, organizations, subscriptions, keys). It verifies it (`RCM_CONTROL_PUBLIC_KEY`,
-  300 s clock window), applies only a newer version to `tenants`, `subscriptions`, `api_keys`,
-  `api_usage_plans` in one transaction and keeps the signed copy in `platform_settings`.
-- Step 2.3 builds this: `control/` models, routes and signing, `platform/operations/entitlements.py`, key
-  prefixes and sha256 in `api/security.py`, fail closed in `subscriptions/access.py`, the per-key limit, no
-  key issuing on API profiles, the Control pages. Its tests: another service's key refused, a revoked key
-  failing after a sync, bad signatures ignored, prod failing closed at 73 hours.
-- Unreachable: serve the last valid snapshot; in prod, 72 hours after the last valid sync
-  (`RCM_ENTITLEMENT_GRACE_HOURS`) fail closed with 503 `entitlements_stale`, health up. Usage returns through
-  `POST /v1/control/ingest` with per-key counts; Control never calls a product.
 
 ### import-linter contract (`pyproject.toml`, step 2.4)
 ```toml
