@@ -95,6 +95,10 @@ def current_user(request: Request, authorization: str | None = Header(default=No
         user = authenticate(request.app.state.sessions, settings.hash_secret, x_api_key, request.url.path,
                             services=None if settings.product_profile == "suite"
                             else PROFILE_SERVICES[settings.product_profile])
+        from rcm.platform.metering.service import limit_key
+
+        if user.key_id is not None:  # every key call, metered or not
+            limit_key(request.app.state.sessions, settings, user.tenant_id, user.key_id)
     else:
         raise ApiError(401, "unauthorized", "Missing bearer token or API key")
     if user.support is None and user.key_id is None and not user.user_id.startswith("demo:"):

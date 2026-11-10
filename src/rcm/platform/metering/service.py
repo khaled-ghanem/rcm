@@ -36,6 +36,23 @@ def key_bucket(key_id: int) -> str:
     return f"key:{key_id}"
 
 
+def limit_key(sessions, settings, tenant: str, key_id: int, at: datetime | None = None) -> None:
+    """Count one call of a hospital-system key in its minute; 429 `api_key_rate_limit` past RCM_API_KEY_PER_MINUTE.
+
+    Every key-callable route passes here (rcm.api.security.current_user), metered or not, on every worker alike."""
+    minute = (at or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M")
+    bucket = key_bucket(key_id)
+    with sessions.begin() as db:
+        db.execute(insert_for(db, UsageMinute).values(tenant_id=tenant, service=bucket, minute=minute,
+                   requests=0).on_conflict_do_nothing())
+        changed = db.execute(update(UsageMinute).where(UsageMinute.tenant_id == tenant, UsageMinute.service == bucket,
+                               UsageMinute.minute == minute,
+                               UsageMinute.requests < settings.api_key_per_minute).values(
+                                   requests=UsageMinute.requests + 1))
+        if changed.rowcount != 1:
+            raise ApiError(429, "api_key_rate_limit", "This API key has reached its requests-per-minute limit")
+
+
 def utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
 
@@ -163,16 +180,6 @@ class Meter:
                                    requests=UsageMinute.requests + 1))
         if changed.rowcount != 1:
             raise ApiError(429, "api_rate_limit", "The organization has reached its requests-per-minute limit")
-        if key_id is not None:  # each hospital-system key has its own minute, shared by every worker
-            bucket = key_bucket(key_id)
-            db.execute(insert_for(db, UsageMinute).values(tenant_id=tenant, service=bucket, minute=minute,
-                       requests=0).on_conflict_do_nothing())
-            changed = db.execute(update(UsageMinute).where(UsageMinute.tenant_id == tenant, UsageMinute.service == bucket,
-                                   UsageMinute.minute == minute,
-                                   UsageMinute.requests < self.settings.api_key_per_minute).values(
-                                       requests=UsageMinute.requests + 1))
-            if changed.rowcount != 1:
-                raise ApiError(429, "api_key_rate_limit", "This API key has reached its requests-per-minute limit")
 
     def complete(self, hold: Hold, response: dict[str, Any], model_version: str | None = None) -> None:
         if hold.operation_id is None or hold.replay is not None:

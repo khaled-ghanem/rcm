@@ -149,3 +149,30 @@ def platform_settings_for_control(settings, tmp_path):
         "bootstrap_admin_password": "Synthetic-Test-Password-123", "control_signing_key": SecretStr(PRIVATE)})
     product = {"control_public_key": PUBLIC, "control_agent_url": "http://control-api/v1/control/ingest"}
     return control, product
+
+
+def test_every_key_call_counts_in_the_keys_minute(deployment):
+    app = deployment("documentation", api_key_per_minute=2)
+    key = "tq_doc_" + "m" * 32
+    add_key(app, key, ["documentation"])
+    with TestClient(app) as client:
+        assert [client.get("/v1/me", headers={"X-API-Key": key}).status_code for _ in range(2)] == [200, 200]
+        limited = client.get("/v1/dictation/encounters/E1", headers={"X-API-Key": key})
+        assert limited.status_code == 429 and limited.json()["error"]["code"] == "api_key_rate_limit"
+
+
+def test_documentation_calls_reserve_and_settle_usage(deployment, tmp_path):
+    from tests.api.test_dictation_routes import TEXT, FakeClient, FakeTranscriber
+
+    from rcm.platform.metering.models import UsageBucket
+
+    app = deployment("documentation")
+    app.state.dictation.client, app.state.dictation.transcriber = FakeClient(), FakeTranscriber()
+    operator = person(app, "teriaq")
+    period = datetime.now(UTC).strftime("%Y-%m")
+    with TestClient(app) as client:
+        assert client.post("/v1/dictation/process", headers=operator, data={"text": TEXT}).status_code == 201
+        assert client.post("/v1/dictation/process", headers=operator, data={}).status_code == 422  # released
+    with app.state.sessions() as db:
+        bucket = db.get(UsageBucket, ("teriaq", "documentation", period))
+        assert (bucket.used, bucket.reserved, bucket.completed_requests) == (1, 0, 1)

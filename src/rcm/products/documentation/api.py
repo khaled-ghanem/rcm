@@ -8,6 +8,9 @@
 | GET /v1/dictation/encounters/{id}/claims; POST /v1/dictation/encounters/{id}/link {claim_ref} | viewer / operator |
 | GET /v1/dictation/samples, POST /v1/dictation/samples/upload (multipart, replace=) | operator / admin |
 
+Processing and approving are metered like prior_auth's scoring and the claim check (rcm.platform.metering: one unit
+per call, the organization's per-minute and monthly limits); every key call also counts in the key's own minute.
+
 Processing runs the speech and language models (seconds on a GPU, a minute or more on a CPU), so it runs off the event
 loop and has its own rate limit (`RCM_DICTATION_PER_MINUTE`). With `RCM_DICTATION_ASYNC=1` (CPU servers) `process`
 answers 202 with the encounter `processing` and the work, like a high-risk necessity note, continues in the background;
@@ -83,6 +86,19 @@ def register_dictation_routes(app: FastAPI, get_db: Callable) -> None:
         except StoreError as exc:
             raise ApiError(503, "storage", "The file store is not reachable") from exc
 
+    def metered(request: Request, user: User, operation: str, call: Callable[[], Any]) -> Any:
+        """Reserve one unit, then settle it when the call succeeds or release it when it fails."""
+        meter = request.app.state.meter
+        hold = meter.begin(user.tenant_id, "documentation", user.user_id, {"operation": operation}, 1, None,
+                           site_id=user.site_id, key_id=user.key_id)
+        try:
+            out = call()
+        except BaseException:
+            meter.fail(hold)
+            raise
+        meter.complete(hold, {})
+        return out
+
     @app.post("/v1/dictation/process", status_code=201)
     async def process(request: Request, background: BackgroundTasks, file: UploadFile | None = File(default=None),
                       text: str | None = Form(default=None),
@@ -100,9 +116,10 @@ def register_dictation_routes(app: FastAPI, get_db: Callable) -> None:
                                   "payer": payer, "department": department, "member_id": member_id,
                                   "provider_id": provider_id}
         if not request.app.state.settings.dictation_async:
-            return await run_in_threadpool(guarded, lambda: dictation.process(
-                user.tenant_id, user.user_id, language=lang, **fields))
-        started = await run_in_threadpool(guarded, lambda: dictation.start(user.tenant_id, user.user_id, **fields))
+            return await run_in_threadpool(metered, request, user, "process", lambda: guarded(lambda: dictation.process(
+                user.tenant_id, user.user_id, language=lang, **fields)))
+        started = await run_in_threadpool(metered, request, user, "process", lambda: guarded(
+            lambda: dictation.start(user.tenant_id, user.user_id, **fields)))
         background.add_task(dictation.complete, started["encounter_id"], audio=fields["audio"], language=lang)
         return JSONResponse(jsonable_encoder(started), status_code=202)
 
@@ -121,10 +138,10 @@ def register_dictation_routes(app: FastAPI, get_db: Callable) -> None:
         aliases = load_aliases(db, user.tenant_id)
         dictation = service(request)
         defer = bool(request.app.state.settings.dictation_async)
-        out = await run_in_threadpool(guarded, lambda: dictation.approve_and_predict(
+        out = await run_in_threadpool(metered, request, user, "approve", lambda: guarded(lambda: dictation.approve_and_predict(
             user.tenant_id, user.user_id, encounter_id, form=body.clinical_form, diagnoses=body.diagnoses,
             procedures=[p.model_dump() for p in body.procedures], payer=body.payer, department=body.department,
-            age_years=body.age_years, lang=body.lang, aliases=aliases, defer_note=defer))
+            age_years=body.age_years, lang=body.lang, aliases=aliases, defer_note=defer)))
         if (out.get("necessity_note") or {}).get("source") == "pending":
             background.add_task(dictation.write_note, user.tenant_id, encounter_id)
         return out
