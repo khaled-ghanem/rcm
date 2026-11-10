@@ -161,7 +161,7 @@ route as an outsider and fails on any 500 or an error outside the standard shape
 
 ## Privacy workflows
 
-- Independent production deployments (prod with profile `recovery` or `prediction`, or `RCM_PRIVACY_ENFORCE`)
+- Single-service production deployments (prod, any profile but `suite` or `control`, or `RCM_PRIVACY_ENFORCE`)
   need a recorded `organization_data_policies` row before clinical processing (403 `privacy_policy_required`);
   training needs a separate authorization (403 `training_not_authorized`).
 - Requests (`/v1/privacy/requests`): identity verified first, approved by a different admin (403

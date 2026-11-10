@@ -1,8 +1,8 @@
 # Denial Insights and the Denial X-ray
 
 Insights reads the payers' answer files and shows where money is lost, why, and what to fix first. The Denial
-X-ray is the same numbers on one printable page for a prospect. Insights runs in the `suite` profile; the
-target gives it its own deployment (see [MASTER_PLAN.md](../../MASTER_PLAN.md)).
+X-ray is the same numbers on one printable page for a prospect. Profiles `insights` (answer files read without
+the prediction model, so no back-test) and `suite`.
 
 ## Input
 

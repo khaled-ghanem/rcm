@@ -33,7 +33,7 @@ def suffix_for(filename: str | None) -> str:
 def run_batch(
     batch_id: str,
     sessions: sessionmaker[Session],
-    service: ScoringService,
+    service: ScoringService | None,
     work_dir: Path,
     suffix: str | None = None,
     lang: str | None = None,
@@ -48,7 +48,9 @@ def run_batch(
         if batch is None or batch.status in ("done", "cancelled"):
             return
         batch.status, batch.started_at = "running", datetime.now(UTC)
-        batch.model_version, batch.rules_version = service.model_info.version, service.rules_for(batch.tenant_id).version
+        if service is not None:  # an Insights deployment reads answer files without the prediction model
+            batch.model_version = service.model_info.version
+            batch.rules_version = service.rules_for(batch.tenant_id).version
         db.commit()
         suffix = suffix or suffix_for(batch.filename)
         lang = lang or batch.lang
@@ -63,6 +65,8 @@ def run_batch(
                 counts = process_adjudicated(service, source, summary_path, outcomes_path, batch_id, batch.tenant_id, aliases, localize)
                 batch.status = "done"
             else:
+                if service is None:  # a prior-authorization file always needs the model
+                    raise UploadError("The prediction model is not loaded")
                 summary_path, lines_path = report_paths(work_dir, batch_id)
                 counts = process_file(service, source, target, lang, batch.tenant_id, aliases,
                                       report=(batch_id, summary_path, lines_path), localize=localize)

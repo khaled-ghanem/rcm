@@ -96,10 +96,10 @@ backup), `docker/` (images, compose files per server and per product), `alembic/
 
 ## Architecture in brief
 
-- One codebase, one image. `RCM_PRODUCT_PROFILE` (`suite` default, `recovery`, `prediction`, `control`)
-  decides which services and routes a deployment publishes (`src/rcm/api/products.py`); restricted profiles in
-  production require explicit subscriptions. Entry points: `rcm.api.app:create_app`,
-  `rcm.products.recovery.app`, `rcm.products.prior_auth.app`, `rcm.control.app:create_control_app`.
+- One image, one entry point `rcm.api.app:create_app` (Control: `rcm.control.app:create_control_app`).
+  `RCM_PRODUCT_PROFILE` (`suite` default and demo, `recovery`, `insights`, `prior_auth`, `claims`,
+  `documentation`, `control`) decides routes and start-up (`src/rcm/api/products.py`, tested in
+  `tests/api/test_profiles_split.py`); API profiles take keys and operator accounts; prod needs subscriptions.
 - Layers: `platform` is the shared kernel, `products` hold each service's HTTP layer, `control` imports no
   product.
 - Every path that reads a claims export goes through `clean_claims` in `src/rcm/data/claims_parser.py`.

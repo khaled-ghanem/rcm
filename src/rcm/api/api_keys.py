@@ -57,7 +57,7 @@ def register_api_key_routes(app: FastAPI) -> None:
         key = PREFIX + secrets.token_urlsafe(24)
         with request.app.state.sessions() as db:
             settings = request.app.state.settings
-            from rcm.api.products import PROFILE_SERVICES
+            from rcm.api.products import API_PROFILES, PROFILE_SERVICES
 
             entitled = tenant_access(db, user.tenant_id, allow_legacy=settings.product_profile == "suite"
                                      or settings.env != "prod")
@@ -69,7 +69,7 @@ def register_api_key_routes(app: FastAPI) -> None:
             expires = utc(body.expires_at) if body.expires_at else datetime.now(UTC) + timedelta(days=90)
             if expires <= datetime.now(UTC) or expires > datetime.now(UTC) + timedelta(days=366):
                 raise ApiError(422, "api_key_expiry", "Choose an expiry in the next 366 days")
-            if settings.env == "prod" and settings.product_profile == "prediction":
+            if settings.env == "prod" and settings.product_profile in API_PROFILES:
                 for service in scopes:
                     plan = db.get(UsagePlan, (user.tenant_id, service))
                     if plan is None or not plan.enabled:

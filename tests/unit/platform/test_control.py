@@ -32,7 +32,7 @@ def control(platform_settings, tmp_path):
 
 def node(control):
     result = control.post("/v1/control/deployments", json={"name": "Test hospital service", "environment": "production",
-                                                         "product": "prediction", "region": "unverified"})
+                                                         "product": "prior_auth", "region": "unverified"})
     assert result.status_code == 201
     return result.json()
 

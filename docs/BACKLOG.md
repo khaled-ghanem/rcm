@@ -61,6 +61,9 @@ questions in [DECISIONS.md](DECISIONS.md). The current refactor steps are in
 - Read answer files in any layout through the column mapper (today the export layout only).
 - Flag "this month against usual" spikes per payer and service for contracting.
 - Scheduled drops (SFTP) of payer answers and statements.
+- An Insights deployment cleans answer files with `clean_claims` alone: no service-name map and no saved
+  aliases (both come with the prediction model today), so its groups can differ from `suite`. Load the
+  aliases from the database and ship the service map without the model. No back-test there either.
 
 ## Prior-auth prediction
 

@@ -137,8 +137,8 @@ Status: `todo` / `prompt sent` / `in review` / `accepted` / `blocked`.
 ### Phase 2: five services and Control
 | Step | Work | Executor | Status |
 |---|---|---|---|
-| 2.1 | Design: the five profiles' routes, tables, key prefixes, gateway paths; Control entitlement model and pull sync; import-linter contract. Output: ARCHITECTURE section + one decision record | Opus | todo |
-| 2.2 | Profiles: `prediction` split into `prior_auth` and `claims`; new `insights` and `documentation`; route policy, OpenAPI per profile, tests that other services' routes are absent | Sol | todo |
+| 2.1 | Design: the five profiles' routes, tables, key prefixes, gateway paths; Control entitlement model and pull sync; import-linter contract. Output: ARCHITECTURE section + one decision record | Opus | accepted: section "Service split" in docs/ARCHITECTURE.md (83 tables owned, key prefixes tq_pa_/tq_cl_/tq_doc_, signed pull every 60 s, fail closed after 72 h, import-linter contracts) |
+| 2.2 | Profiles: `prediction` split into `prior_auth` and `claims`; new `insights` and `documentation`; route policy, OpenAPI per profile, tests that other services' routes are absent | Opus (Sol is out of credit until 2026-11-12) | accepted: seven profiles, `prediction` retired with a message, one factory (`create_app`); routes per profile: suite 257, recovery 186, insights 96, prior_auth 130, claims 113, documentation 98, control 36; API profiles refuse hospital people (403 `operator_only`); 29 profile tests |
 | 2.3 | Control: organizations, per-service subscriptions, API keys issued in Control; the deployments' pull agent; usage per service and key; Control pages | Opus | todo |
 | 2.4 | import-linter in CI; fix violations | Sol | todo |
 | 2.5 | Web: Recovery and Insights as separate builds, each showing only its own service | Opus | todo |

@@ -876,6 +876,7 @@ const API_CODE_KEYS: Record<string, MsgKey> = {
   invalid_account: "err.api.invalid_account", no_demo: "err.api.no_demo",
   invalid_demo_key: "err.api.invalid_demo_key", demo_key_expired: "err.api.demo_key_expired",
   service_not_subscribed: "err.api.service_not_subscribed", service_not_assigned: "err.api.service_not_assigned",
+  operator_only: "err.api.operator_only",
   subscription_expired: "err.api.subscription_expired", subscription_read_only: "err.api.subscription_read_only",
   subscription_suspended: "err.api.subscription_suspended", seats_full: "err.api.seats_full", not_owner: "err.api.not_owner",
   tenant_exists: "err.api.tenant_exists", invalid_tenant: "err.api.invalid_tenant", gate_failed: "err.api.gate_failed",

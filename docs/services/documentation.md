@@ -2,8 +2,8 @@
 
 A doctor's recording or typed note becomes a faithful English clinical form, then ICD-10-AM and SBS
 suggestions the doctor ticks, then a pre-submission check of the services with a medical-necessity note when
-the risk is high. Every code is a suggestion; nothing unapproved is used. Profile `suite` (the target gives it
-its own API deployment).
+the risk is high. Every code is a suggestion; nothing unapproved is used. Profiles `documentation` (keys; no
+prediction, the check answers `not_assessed`) and `suite`.
 
 ## Flow
 

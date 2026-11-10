@@ -18,7 +18,7 @@ import pandas as pd
 
 from rcm.batch.excel import UploadError, read_original, read_upload
 from rcm.batch.report import detect_file_kind
-from rcm.data.claims_parser import AMOUNT_TOL, extract_chi_codes, reason_group
+from rcm.data.claims_parser import AMOUNT_TOL, clean_claims, extract_chi_codes, reason_group
 from rcm.models.service import ScoringService
 
 DENIED_OUTCOMES = ("rejected", "approved_partial")
@@ -149,11 +149,13 @@ def outcome_paths(work_dir: Path, batch_id: str) -> tuple[Path, Path]:
 
 
 def process_adjudicated(
-    service: ScoringService, input_path: str | Path, summary_path: Path, outcomes_path: Path, batch_id: str,
+    service: ScoringService | None, input_path: str | Path, summary_path: Path, outcomes_path: Path, batch_id: str,
     tenant_id: str = "", aliases: Mapping[str, Mapping[str, str]] | None = None,
     localize: Callable[[Iterable[str]], Mapping[str, str]] | None = None,
 ) -> dict[str, int]:
-    """Read the file with the payer's answers, tabulate every line, also score it blind for the back-test, write both files."""
+    """Read the file with the payer's answers, tabulate every line, also score it blind for the back-test, write both files.
+
+    Without a model (an Insights deployment) the file is cleaned by the one normalizer alone and nothing is scored."""
     original = read_original(input_path)
     info = detect_file_kind(original)
     if info["kind"] != "adjudicated":
@@ -161,8 +163,11 @@ def process_adjudicated(
             "This file has no payer answers (status of each line). Upload it in the Auditor, or export it again with the status columns."
         )
     full = read_upload(input_path, keep_response=True)
-    clean = service.prepare(full, aliases)
-    scored = service.score_frame(read_upload(input_path), tenant_id, "en", aliases)  # the Auditor's view: answers blanked
+    if service is None:
+        clean, scored = clean_claims(full, date_order="MDY", trust_clinical=True)[0], None
+    else:
+        clean = service.prepare(full, aliases)
+        scored = service.score_frame(read_upload(input_path), tenant_id, "en", aliases)  # the Auditor's view: answers blanked
     outcomes = build_outcomes(clean, scored)
     if localize is not None:
         outcomes = add_arabic(outcomes, localize(texts_to_localize(outcomes)))

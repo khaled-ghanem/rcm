@@ -7,8 +7,7 @@ portal.
 
 Code: `src/rcm/recovery_agent/` (engine), `src/rcm/products/recovery/` (HTTP), `src/rcm/world/` (synthetic
 world and knowledge base), `web/src/app/components/claims/` (screens). Words are defined in
-[DOMAIN.md](../DOMAIN.md). It runs alone (`rcm.products.recovery.app:create_recovery_app`, profile `recovery`)
-or inside `suite`.
+[DOMAIN.md](../DOMAIN.md). It runs alone (profile `recovery`) or inside `suite`.
 
 ## Flow
 

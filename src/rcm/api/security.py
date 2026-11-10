@@ -15,6 +15,7 @@ from rcm.api.errors import (  # noqa: F401  (re-exported: the routes import them
     ApiError,
     RateLimiter,
 )
+from rcm.config.settings import API_PROFILES
 from rcm.data.privacy import hash_identifier
 from rcm.db.models import ApiKey, UserAccount
 
@@ -109,6 +110,7 @@ def current_user(request: Request, authorization: str | None = Header(default=No
         support.check(request, user)
     else:
         network.check(request, user)
+    _operator_only(request, user)
     enforce(request, user)
     path = request.url.path
     if request.method in {"POST", "PUT", "PATCH"} and path.startswith(("/v1/score", "/v1/claims", "/v1/recovery/", "/v1/dictation/", "/v1/batches")):
@@ -123,6 +125,19 @@ def current_user(request: Request, authorization: str | None = Header(default=No
             if policy and (policy.legal_hold or (policy.preserve_until and policy.preserve_until >= datetime.now(UTC).date())):
                 raise ApiError(409, "privacy_retention_hold", "The organization's retention hold prevents deletion")
     return user
+
+
+# On the three API services hospital systems call by key; people sign in there only from Teriaq's own organization,
+# or through a support session it opened. Until Control issues keys (MASTER_PLAN step 2.3) a hospital's admin may
+# still sign in to manage its keys.
+_HOSPITAL_PEOPLE_ON_API = re.compile(r"^/v1/(me(/.*)?|auth/.*|admin/(api-keys(/[^/]+)?|api-usage))$")
+
+
+def _operator_only(request: Request, user: User) -> None:
+    settings = request.app.state.settings
+    if (settings.product_profile in API_PROFILES and user.key_id is None and user.support is None
+            and user.tenant_id != settings.platform_tenant and not _HOSPITAL_PEOPLE_ON_API.match(request.url.path)):
+        raise ApiError(403, "operator_only", "This service is called with an API key; people use operator accounts")
 
 
 def key_hash(key: str, secret: str) -> str:

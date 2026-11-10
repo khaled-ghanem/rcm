@@ -44,7 +44,8 @@ def claim(sessions: sessionmaker[Session], batch_id: str) -> bool:
 
 
 def process_one(
-    sessions: sessionmaker[Session], service: ScoringService, work_dir: Path, localizer: NameLocalizer | None = None
+    sessions: sessionmaker[Session], service: ScoringService | None, work_dir: Path,
+    localizer: NameLocalizer | None = None,
 ) -> bool:
     """Process the oldest queued batch. Returns True when a batch was handled."""
     batch_id = next_queued_batch_id(sessions)
@@ -79,7 +80,8 @@ def main(argv: list[str] | None = None) -> int:
     create_schema(engine)
     sessions = make_session_factory(engine)
     configure_store(settings)  # the batch files the API wrote are in S3 when a bucket is set
-    service = build_service(settings, sessions)
+    # Only the suite and prior_auth load the prediction model; an Insights worker reads answer files without it.
+    service = build_service(settings, sessions) if settings.product_profile in {"suite", "prior_auth"} else None
     work_dir = settings.data_dir / "batches"
     localizer = make_localizer(settings, sessions)
     stopping = False

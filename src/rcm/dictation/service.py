@@ -79,8 +79,10 @@ def _category(chapter) -> str:
 
 class DictationService:
     def __init__(self, sessions: sessionmaker[Session], settings, scoring: Callable[[], ScoringService | None],
-                 client: LlmClient | None, store=None, transcriber: Transcriber | None = None) -> None:
-        self.sessions, self.settings, self.scoring = sessions, settings, scoring
+                 client: LlmClient | None, store=None, transcriber: Transcriber | None = None, *,
+                 predict: bool = True) -> None:
+        # predict=False: a deployment without the prior-authorization service; the check never scores ("not_assessed")
+        self.sessions, self.settings, self.scoring, self.predict = sessions, settings, scoring, predict
         self.client, self.store = client, store
         self.transcriber = transcriber or Transcriber(settings.whisper_model, settings.whisper_device,
                                                       settings.whisper_compute_type)
@@ -300,9 +302,11 @@ class DictationService:
 
     def _check(self, tenant_id: str, encounter_id: str, form: dict, dx: list[dict], px: list[dict], payer, department,
                age_years, lang: str, aliases) -> dict:
-        service = self.scoring()
         if not px:
             return {"lines": [], "risk": None, "note": "no_services"}
+        if not self.predict:
+            return {"lines": [], "risk": None, "note": "not_assessed"}
+        service = self.scoring()
         if service is None:
             return {"lines": [], "risk": None, "note": "model_unavailable"}
         if not payer:

@@ -2,7 +2,7 @@
 
 Claim Check reads the hospital's own claims and checks each one before it is sent: a scrubber of named
 problems in English and Arabic, and a risk model that stays hidden until it is trained on real claims. The
-same claims tables feed Denial Recovery. Profiles `prediction` and `suite`.
+same claims tables feed Denial Recovery. Profiles `claims` and `suite` (the stored-claim check: `suite` only).
 
 ## Loading claims
 

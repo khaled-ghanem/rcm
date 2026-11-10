@@ -202,7 +202,7 @@ function EntryForm({ action, customers, invoices, period, close, saved }: { acti
   const customerField: Field = { name: "customer_id", label: "customer", options: customers.map((c) => ({ value: c.id, label: c.name })) };
   const fields: Field[] = action === "deployment" ? [
     { name: "name", label: "name" }, { name: "environment", label: "environment", options: options(["production", "staging", "demo"]) },
-    { name: "product", label: "product", options: options(["recovery", "prediction", "suite", "control"]) },
+    { name: "product", label: "product", options: options(["recovery", "insights", "prior_auth", "claims", "documentation", "suite", "control"]) },
     { name: "region", label: "region" }, { name: "console_url", label: "consoleUrl", type: "url", optional: true },
   ] : action === "contract" ? [customerField, { name: "reference", label: "reference" }, { name: "amount", label: "monthly" }, { name: "starts_on", label: "starts", type: "date" }, { name: "ends_on", label: "ends", type: "date" }]
     : action === "invoice" ? [customerField, { name: "number", label: "reference" }, { name: "period", label: "period", type: "month" }, { name: "amount", label: "amount" }, { name: "due_on", label: "due", type: "date" }, { name: "description", label: "description" }]
