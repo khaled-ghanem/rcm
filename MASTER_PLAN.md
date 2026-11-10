@@ -137,7 +137,7 @@ Status: `todo` / `prompt sent` / `in review` / `accepted` / `blocked`.
 ### Phase 2: five services and Control
 | Step | Work | Executor | Status |
 |---|---|---|---|
-| 2.1 | Design: the five profiles' routes, tables, key prefixes, gateway paths; Control entitlement model and pull sync; import-linter contract. Output: ARCHITECTURE section + one decision record | Opus | todo |
+| 2.1 | Design: the five profiles' routes, tables, key prefixes, gateway paths; Control entitlement model and pull sync; import-linter contract. Output: ARCHITECTURE section + one decision record | Opus | in review (batch B2, branch `batch/2a`): ARCHITECTURE "Service split" (150 lines), decision 2026-11-10, five open questions |
 | 2.2 | Profiles: `prediction` split into `prior_auth` and `claims`; new `insights` and `documentation`; route policy, OpenAPI per profile, tests that other services' routes are absent | Sol | todo |
 | 2.3 | Control: organizations, per-service subscriptions, API keys issued in Control; the deployments' pull agent; usage per service and key; Control pages | Opus | todo |
 | 2.4 | import-linter in CI; fix violations | Sol | todo |

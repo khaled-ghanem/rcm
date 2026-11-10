@@ -228,6 +228,157 @@ organization setting (`PUT /v1/admin/settings/recovery`): the package's creator 
 - The unit of recovery is the claim, with issues per denied item and rounds; see
   [services/recovery.md](services/recovery.md).
 
+## Service split (design, 2026-11)
+
+Target of steps 2.2 to 2.4: one profile, database and hostname per deployment; no calls between services.
+
+### Profiles
+- `recovery` (accounts): `products/recovery/api.py`, `desk_api.py` (`/v1/recovery/*`, `/v1/ask/{token}`,
+  `/v1/me/payers|departments`, owner `pilot`), `api/kb_routes.py` (`/v1/admin/kb/*`), the claims storage of
+  `products/claims/api.py` (`/v1/claims` list, get, delete, `upload`, `upload/preview`, `documents`),
+  `/v1/admin/settings/recovery`. Starts RecoveryService, TriageService, OCR, the card library.
+- `insights` (accounts): `products/insights/api.py` (`/v1/outcomes/intelligence`, `/v1/outcomes/lines`);
+  `/v1/batches` of kind `adjudicated`: upload, status, result (`api/app.py`), list, summary, lines
+  (`products/prior_auth/batches.py`). Starts only the kernel.
+- `prior_auth` (`tq_pa_` keys): `products/prior_auth/api.py` (`/v1/score`, `/v1/models`, `/v1/review/names`,
+  `/v1/admin/member-history`, `/v1/admin/reload`), `rules.py` (`/v1/admin/rules*`), `mappings.py`
+  (`/v1/mapping*`, `/v1/reference/options`), code lookups, `/v1/admin/kb/*`, owner `model`, `history`,
+  `training`. Starts ScoringService, localizer, RuleStore, RuleMeasurer.
+- `claims` (`tq_cl_` keys): `POST /v1/claims/check`, `api/code_routes.py` (lookups, `/v1/codes/mappings*`),
+  `/v1/admin/kb/*`, claims upload for the check's history. Starts ClaimsService and its risk model.
+- `documentation` (`tq_doc_` keys): `products/documentation/api.py` (`/v1/dictation/process`, `encounters`,
+  `approve-and-predict`, `samples`), code lookups; no claim link (`.../claims`, `.../link`), its database has
+  no claims. Starts DictationService and the model client.
+- Every profile keeps today's `_CONTROL` routes (health, `/v1/me*`, sign-in, MFA, invitations, SSO, users,
+  branches, audit, support, privacy, workspace, `/v1/site`, API usage). On API profiles only operator accounts
+  (`RCM_PLATFORM_TENANT`, MFA) sign in, and key and subscription routes mirror Control read-only. `control`:
+  `rcm.control.app` plus the routes below (owner; deployment credential). `suite`: everything, the demo,
+  synthetic data only.
+- `prior_auth` and `claims` replace `prediction`; `create_app` with `RCM_PRODUCT_PROFILE` replaces
+  `create_prediction_app` and `create_recovery_app`.
+
+### Tables
+- Kernel, in every product database: `tenants`, `platform_settings`, `audit_log`, `user_accounts`,
+  `auth_grants`, `invitations`, `sites`, `sso_connections`, `sso_logins`, `support_sessions`, `subscriptions`,
+  `subscription_notices`, `api_keys`, `demo_invites`, five `api_usage_*`, `runtime_request_metrics`,
+  `operations_backups`, `product_activations`, `organization_data_policies`, three `privacy_*`,
+  `workspace_owners`, `batches` (`kind` names the service), five `kb_*` (seeded everywhere).
+- `recovery`: `claims`, `claim_items`, `claim_decisions`, `claim_documents`, `members`, `pa_records`,
+  `approval_links`, `upload_profiles` (these eight also in claims), `recovery_packages`,
+  `recovery_resolutions`, `recovery_line_states`, `recovery_chats`, `clinicians`, `clinician_links`,
+  `criteria_cards`, `criteria_card_versions`, `payer_criteria`, `reviewer_labels`, `style_guides`,
+  `benefit_tables`, `work_events`.
+- `prior_auth`: `scored_lines`, `unseen_names`, `name_aliases`, `name_translations`, `advice_cache`, `rules`,
+  `rule_versions`, `rule_events`, `training_runs`, `worklist_marks`, `member_events`, `feedback` (never
+  written). `insights`: `recovery_cases`. `claims`: `code_mappings`. `documentation`:
+  `clinical_dictation_encounters`, `dictation_samples`. `control`: eleven `control_*`, kernel identity tables.
+  Retired with booking (D1): `bookings`, `site_visits`.
+- Two products write today: the claims tables (`rcm.claims`, `rcm.recovery_agent`; `claim_documents` also
+  `rcm.dictation.link`), `batches` (prior_auth, insights), `kb_*` (recovery, claims, prior_auth),
+  `recovery_cases` (insights router, recovery service). After the split each copy has one writer.
+
+### API keys
+- One key, one service: `tq_pa_`, `tq_cl_`, `tq_doc_` plus 32 random characters; another prefix is refused
+  before any lookup (403 `api_key_service`). `tq_live_` stays readable within its `services` until the
+  cut-over deletes it with the test accounts (D4); none are issued after 2.3.
+- Issued and revoked by the owner in Control (role viewer or operator, expiry at most 366 days,
+  `provider_id`), shown once, kept as `sha256(key)`: deployments compare it with no shared secret, and a
+  192-bit random key needs no slow hash. Checked locally against the synced `api_keys` on each request;
+  revocation lands at the next sync (60 s), or on the deployment itself during a Control outage (audited).
+- Limits move from the per-process `key_limiter` to the SQL meter: 60 a minute per key; per organization and
+  service `per_minute` (600), `monthly_limit`, `max_lines` (200, at most 500); 429 or 422 as today.
+
+### Gateway
+- One nginx container on api.teriaqhealth.com (Cloudflare Tunnel) sends `/prior-auth/`, `/claims/`,
+  `/documentation/` to three containers and strips the prefix (`/prior-auth/v1/score` reaches `/v1/score`);
+  apps keep `/v1` and take `root_path` from `X-Forwarded-Prefix`. Each service serves `/<prefix>/openapi.json`
+  (after `restrict_routes`; in prod only key-callable operations), `/<prefix>/healthz` and `/readyz`. The
+  gateway adds no authentication, answers its own `/healthz` and caps bodies at 2 MB (audio 26 MB).
+
+### Control entitlements
+- Entities: organization (`tenant_id`, name, kind, status); subscription per organization and service (plan,
+  status, period, grace, seats, branches, limits, `provider_id`); API key (service, prefix, sha256, role,
+  expiry, revoked, limit); deployment (`control_deployments` plus its service). New `control_organizations`,
+  `control_subscriptions`, `control_api_keys`.
+- Pull: every 60 s (`RCM_ENTITLEMENT_SYNC_SECONDS`) the operations worker calls `GET /v1/control/entitlements`
+  with its `X-Control-Agent-Key` (`tq_agent_`, as for ingest) and gets a full Ed25519-signed snapshot for its
+  service (version, issued_at, organizations, subscriptions, keys). It verifies it (`RCM_CONTROL_PUBLIC_KEY`,
+  300 s clock window), applies only a newer version to `tenants`, `subscriptions`, `api_keys`,
+  `api_usage_plans` in one transaction and keeps the signed copy in `platform_settings`.
+- Unreachable: serve the last valid snapshot (end dates still expire locally); in prod, 72 hours after the
+  last valid sync (`RCM_ENTITLEMENT_GRACE_HOURS`), fail closed: 503 `entitlements_stale`, health up. `suite`
+  and non-prod keep legacy entitlements. Usage returns through `POST /v1/control/ingest` with per-key counts;
+  Control never calls a product.
+
+### import-linter contract (`pyproject.toml`, step 2.4)
+```toml
+[tool.importlinter]
+root_package = "rcm"
+[[tool.importlinter.contracts]]
+name = "Products do not import each other"
+type = "independence"
+modules = ["rcm.products.recovery", "rcm.products.insights", "rcm.products.prior_auth", "rcm.products.claims",
+           "rcm.products.documentation"]
+[[tool.importlinter.contracts]]
+name = "Composition above products above the kernel"
+type = "layers"
+layers = ["rcm.api.app", "rcm.products", "rcm.platform"]
+[[tool.importlinter.contracts]]
+name = "Control imports no product and no engine"
+type = "forbidden"
+source_modules = ["rcm.control"]
+forbidden_modules = ["rcm.products", "rcm.api.app", "rcm.recovery_agent", "rcm.claims", "rcm.dictation",
+                     "rcm.outcomes", "rcm.models", "rcm.rules", "rcm.advice", "rcm.batch", "rcm.world"]
+[[tool.importlinter.contracts]]
+name = "The kernel imports no product, engine, Control or API module"
+type = "forbidden"
+source_modules = ["rcm.platform"]
+forbidden_modules = ["rcm.products", "rcm.control", "rcm.api", "rcm.recovery_agent", "rcm.claims", "rcm.data",
+                     "rcm.dictation", "rcm.outcomes", "rcm.models", "rcm.rules", "rcm.batch", "rcm.world"]
+[[tool.importlinter.contracts]]
+name = "Engines import no product and no API module"
+type = "forbidden"
+source_modules = ["rcm.recovery_agent", "rcm.claims", "rcm.dictation", "rcm.outcomes", "rcm.models",
+                  "rcm.rules", "rcm.advice", "rcm.batch", "rcm.world"]
+forbidden_modules = ["rcm.products", "rcm.api"]
+```
+Expected violations today (contracts follow indirect chains too):
+- Independence, layers: only `products.{prior_auth,recovery}.app`, which import `rcm.api.app`.
+- Control: `control.app -> api.mfa_routes -> api.admin_routes -> models.registry` (and `admin.training ->
+  batch.storage`); `control.notifications -> platform.operations.agent -> world.kb`.
+- Kernel: `api.errors` (`http`, `metering.service`, `privacy.policy`, `privacy.service`,
+  `workspaces.service`), `api.security` (`identity`, `metering.routes`, `privacy.routes`,
+  `workspaces.routes`), `api.accounts` (`workspaces.routes`), `rcm.control` (`operations.agent`, `.worker`,
+  `.backups`), `world.kb` (`operations.agent`, `.metrics`), `batch.storage` and `data.privacy`
+  (`privacy.service`, `.subjects`). Engines: `models.service` imports `api.schemas`.
+- Fixes (2.4): `ApiError`, `User`, `require_role`, `hash_identifier`, Control report schemas into the kernel;
+  knowledge-base reads passed in as functions; no factories in `products/`.
+
+### Steps 2.2 and 2.3
+- 2.2 (B2): `config/settings.py`, `api/products.py` (profiles, `PROFILE_SERVICES`, route sets above);
+  `api/app.py` (start-up per profile, adjudicated upload without `get_service`, DictationService without
+  ScoringService outside `suite`); `db/session.py` (scope per profile); delete
+  `products/{prior_auth,recovery}/app.py` and fix references; the `== "prediction"` checks in
+  `api/api_keys.py`, `platform/metering/service.py` become "an API profile"; new names in
+  `control/provision.py`, `control/schemas.py`.
+- 2.2 tests: each profile publishes exactly its route set (others 404 or 405) and no foreign OpenAPI path;
+  only `prior_auth` loads a model; insights uploads and documentation approves without one.
+- 2.3 (B3): `control/{models,routes,service,schemas}.py` (three tables; owner routes
+  `/v1/control/organizations`, `/subscriptions`, `/api-keys`; `/v1/control/entitlements`; Ed25519); new
+  `platform/operations/entitlements.py` run by `operations/worker.py`; `api/security.py` (prefixes, sha256,
+  `tq_live_`); `subscriptions/access.py` (fail closed); `platform/metering/` (per-key limit);
+  `api/api_keys.py` (no issuing, emergency revoke); `web/src/control/`.
+- 2.3 tests: `tq_cl_` on prior_auth and `tq_pa_` on documentation get 403; a revoked key fails after a sync;
+  bad signatures are ignored; prod fails closed at 73 hours unsynced, serves at 71; non-owners get 403.
+- Later: gateway (3.1), web (2.5), import-linter in CI (2.4), branch-scoped keys and invoices (phase 5).
+
+### Open questions for the owner
+1. Who runs rules, mapping, models and uploads on the API services? Recommended: operator accounts only.
+2. Prior-auth Excel batches and the stored-claim check are people screens. Recommended: `suite` only for now.
+3. `approve-and-predict` uses the prior-auth model. Recommended: documentation answers risk `not_assessed`.
+4. `/v1/outcomes/recovery/*` sits in the insights router. Recommended: in neither split profile; retire it.
+5. Fail-closed grace. Recommended: 72 hours, Control alerting after 5 minutes of silence.
+
 ## Known limits
 
 Tenant isolation is enforced by the application (no Postgres row-level security). Recovery and prediction
