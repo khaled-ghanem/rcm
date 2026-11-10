@@ -1,4 +1,4 @@
-/** The rules studio: the tenant's rules, their versions, measurement on history and lifecycle (rcm/api/rule_routes.py). */
+/** The rules studio: the tenant's rules, their versions, measurement on history and lifecycle (rcm/products/prior_auth/rules.py). */
 import { json } from "./client";
 
 export type Pack = "national" | "payer" | "learned" | "custom";

@@ -1,4 +1,4 @@
-/** Dictation: a doctor's recording or text to a coded clinical form, the approval and the check (rcm/api/dictation_routes.py). */
+/** Dictation: a doctor's recording or text to a coded clinical form, the approval and the check (rcm/products/documentation/api.py). */
 import { json, type Lang, type Light } from "./client";
 
 export const FORM_SECTIONS = ["chief_complaint", "history_of_present_illness", "physical_examination",

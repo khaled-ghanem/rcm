@@ -1,4 +1,4 @@
-/** Denial Intelligence and Denial Recovery: the payers' answers, analysed (see rcm/api/outcome_routes.py). */
+/** Denial Intelligence and Denial Recovery: the payers' answers, analysed (see rcm/products/insights/api.py). */
 import type { Measured } from "./client";
 import { withBranch } from "./branchState";
 import { json, type Lang } from "./client";
