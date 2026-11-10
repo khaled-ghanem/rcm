@@ -76,6 +76,7 @@ const ALERTS: Record<string, [string, string]> = {
   api_error_rate: ["API errors are elevated", "أخطاء الخدمة مرتفعة"],
   invoice_overdue: ["An invoice is overdue", "فاتورة متأخرة عن السداد"],
   api_quota: ["API quota is nearly exhausted", "حصة الخدمة قاربت الانتهاء"],
+  monthly_overage: ["Usage is past the monthly plan (billed as overage; stops above 105%)", "الاستهلاك تجاوز الخطة الشهرية (يُحسب زيادة، ويتوقف بعد 105%)"],
   privacy_overdue: ["A privacy request needs attention", "طلب خصوصية متأخر يحتاج متابعة"],
   entitlements_not_pulled: ["The deployment is not pulling its subscriptions and keys", "بيئة التشغيل لا تسحب اشتراكاتها ومفاتيحها"],
 };

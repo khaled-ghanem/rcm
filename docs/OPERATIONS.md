@@ -180,10 +180,11 @@ Volumes: subscriber `runtime-data`, `appdata`, `batches` (+ read-only models and
 - Three deployments report: subscriber, demo and Control.
 - Request counters are kept per minute by route template, method and status (no URLs or bodies) for 14 days.
 - Alerts (`src/rcm/control/alerts.py`): heartbeat missing (300 s, critical 900 s); API or database down; disk
-  85/95%; memory 90/97%; 5xx rate >= 5% over >= 20 requests; stale API reservations; quota at 80%; privacy
-  requests and invoices overdue; a single-service deployment that has not pulled its entitlements for 5
-  minutes (critical after an hour). Production only: backup overdue (26 h, critical 48 h), backup failed, no
-  replica, restore not verified in 30 days.
+  85/95%; memory 90/97%; 5xx rate >= 5% over >= 20 requests; stale API reservations; quota at 80%; usage past
+  the monthly plan (`monthly_overage`, critical above 105%); privacy requests and invoices overdue; a
+  single-service deployment that has not pulled its entitlements for 5 minutes (critical after an hour).
+  Production only: backup overdue (26 h, critical 48 h), backup failed, no replica, restore not verified in 30
+  days.
 - The outbox posts to `RCM_CONTROL_WEBHOOK_URL` with an `Idempotency-Key`, backing off from 30 s to 1 h,
   failed after 10 tries. No receiver is configured, so alerts are visible only inside Control. There is no
   independent uptime monitor, and Control shares the subscriber host's outage boundary.

@@ -18,7 +18,8 @@ def test_success_counts_lines_not_requests_and_failed_work_releases_reservation(
     meter.fail(second)
     meter.fail(second)
     row = meter.snapshot("a")["services"][0]
-    assert row == {"service": "claims", "used": 3, "reserved": 0, "completed_requests": 1, "monthly_limit": None}
+    assert row == {"service": "claims", "used": 3, "reserved": 0, "overage": 0, "completed_requests": 1,
+                   "monthly_limit": None}
     with sessions() as db:
         stored = db.get(UsageOperation, first.operation_id)
         assert "not patient data" not in stored.response_ciphertext
@@ -174,3 +175,54 @@ def test_each_key_has_its_own_minute_limit_next_to_the_organizations(sessions, p
     meter = Meter(sessions, settings)
     meter.begin("a", "claims", "key:first", {}, 1, None, key_id=1)  # the meter keeps the organization's limits only
     assert platform_settings.api_key_per_minute == 60
+
+
+def test_past_the_plan_requests_succeed_and_record_overage_until_105_percent(sessions, platform_settings):
+    with sessions.begin() as db:
+        db.add(UsagePlan(tenant_id="a", service="claims", monthly_limit=100, per_minute=1000, max_lines=200,
+                         updated_by="owner"))
+    meter = Meter(sessions, platform_settings)
+
+    def settle(units):
+        meter.complete(meter.begin("a", "claims", "HIS", {"units": units}, units, None), {"ok": True})
+        return meter.snapshot("a")["services"][0]
+
+    assert (settle(99)["used"], settle(1)["overage"]) == (99, 0)  # 99%, then exactly 100%
+    row = settle(1)  # 101%: still served, one line past the plan
+    assert (row["used"], row["overage"]) == (101, 1)
+    row = settle(4)  # exactly 105%
+    assert (row["used"], row["overage"]) == (105, 5)
+    with pytest.raises(ApiError) as refused:
+        meter.begin("a", "claims", "HIS", {"units": 1}, 1, None)  # above 105%
+    assert refused.value.detail["code"] == "api_monthly_quota"
+    assert meter.snapshot("a")["services"][0]["reserved"] == 0
+
+
+def test_unlimited_plans_record_no_overage(sessions, platform_settings):
+    with sessions.begin() as db:
+        db.add(UsagePlan(tenant_id="a", service="claims", monthly_limit=None, per_minute=1000, max_lines=500,
+                         updated_by="owner"))
+    meter = Meter(sessions, platform_settings)
+    meter.complete(meter.begin("a", "claims", "HIS", {}, 400, None), {"ok": True})
+    assert meter.snapshot("a")["services"][0]["overage"] == 0
+
+
+def test_concurrent_requests_cannot_jump_past_105_percent(sessions, platform_settings):
+    with sessions.begin() as db:
+        db.add(UsagePlan(tenant_id="a", service="claims", monthly_limit=20, per_minute=1000, max_lines=10,
+                         updated_by="owner"))
+
+    def check(index):
+        meter = Meter(sessions, platform_settings)
+        try:
+            hold = meter.begin("a", "claims", "HIS", {"request": index}, 1, None)
+        except ApiError as exc:
+            assert exc.detail["code"] == "api_monthly_quota"
+            return False
+        meter.complete(hold, {"ok": True})
+        return True
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        outcomes = list(pool.map(check, range(30)))
+    row = Meter(sessions, platform_settings).snapshot("a")["services"][0]
+    assert sum(outcomes) == 21 and (row["used"], row["overage"]) == (21, 1)  # 105% of 20 is 21

@@ -123,7 +123,7 @@ def collect(settings, sessions, client=None) -> dict:
                     "subscriptions": [{"service": s.service, "state": state_of(s, at.date()).state,
                                        "ends_on": s.ends_on.isoformat(), "seats": s.seats} for s in subscriptions],
                     "usage": [{"period": u.period, "service": u.service, "used": u.used, "reserved": u.reserved,
-                        "completed_requests": u.completed_requests,
+                        "completed_requests": u.completed_requests, "overage": u.overage or 0,
                         "monthly_limit": plans[u.service].monthly_limit if u.service in plans and u.period == period else None} for u in usage],
                     "privacy": {"open": db.scalar(select(func.count()).select_from(PrivacyRequest).where(
                         PrivacyRequest.tenant_id == tenant.id, PrivacyRequest.state != "completed")) or 0,

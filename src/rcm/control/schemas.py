@@ -48,11 +48,12 @@ class BackupReport(Strict):
 
 class UsageRow(Strict):
     period: str | None = Field(default=None, pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
-    service: Literal["prior_auth", "claims"]
+    service: Literal["prior_auth", "claims", "documentation"]  # the metered services
     used: int = Field(ge=0)
     reserved: int = Field(ge=0)
     completed_requests: int = Field(ge=0)
     monthly_limit: int | None = Field(default=None, ge=0)
+    overage: int = Field(default=0, ge=0)  # lines settled beyond monthly_limit (billed; refused only past 105%)
 
 
 class SubscriptionRow(Strict):

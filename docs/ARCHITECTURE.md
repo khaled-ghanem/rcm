@@ -200,12 +200,14 @@ organization setting (`PUT /v1/admin/settings/recovery`): the package's creator 
   and expiry apply at once. The principal is `key:<prefix>`. `MACHINE_PATHS` limits a key to scoring, the
   claim check, code lookups, the dictation API and `/v1/me`; anything else, or a service the key lacks,
   answers 403 `api_key_scope`.
-- Limits: `/v1/score` allows 60 calls a minute per person (in memory). The SQL meter
-  (`src/rcm/platform/metering/`) counts each key's minute (`RCM_API_KEY_PER_MINUTE`, 60; 429
-  `api_key_rate_limit`) next to the organization's per-minute limit (600 without a plan), monthly quota and
-  lines per request (`RCM_API_MAX_LINES`): 429 `api_rate_limit`, 429 `api_monthly_quota`, 422
-  `api_line_limit`; a request holds at most 500 lines. In prod an API profile needs the organization's plan
-  row (synced from Control; 403 `api_plan_required`).
+- Limits: `/v1/score` allows 60 calls a minute per person (in memory). Every key call counts in the key's
+  minute at authentication (`RCM_API_KEY_PER_MINUTE`, 60; 429 `api_key_rate_limit`). The SQL meter
+  (`src/rcm/platform/metering/`; scoring, the claim check, dictation) holds the organization's per-minute
+  limit (600 without a plan; 429 `api_rate_limit`) and lines per request (`RCM_API_MAX_LINES`; 422
+  `api_line_limit`; at most 500). Monthly volume: past 100% of `monthly_limit` a request still succeeds and
+  its lines beyond the plan are kept as `overage` (Control raises `monthly_overage`); above 105% it answers
+  429 `api_monthly_quota`, checked atomically. In prod an API profile needs the organization's plan row
+  (synced from Control; 403 `api_plan_required`).
 - Usage is reserved before work, settled on success and released on failure. An `Idempotency-Key` replays the
   original result (encrypted) for 24 hours. The demo tenant is not metered.
 

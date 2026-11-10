@@ -29,6 +29,9 @@ from rcm.platform.operations.metrics import activate
 from rcm.platform.sql import insert_for
 
 ORGANIZATION_PER_MINUTE = 600  # an organization's requests a minute per service when no plan says otherwise
+# Monthly volume (decision 2026-11-10): per-minute limits stay hard; past 100% of monthly_limit a request still
+# succeeds and its lines beyond the plan are recorded as overage (Control alerts); only past 105% is it refused.
+HARD_CAP_PERCENT = 105
 
 
 def key_bucket(key_id: int) -> str:
@@ -165,12 +168,14 @@ class Meter:
                    used=0, reserved=0, completed_requests=0).on_conflict_do_nothing())
         query = update(UsageBucket).where(UsageBucket.tenant_id == tenant, UsageBucket.service == service,
                                          UsageBucket.period == period)
-        if plan is not None and plan.monthly_limit is not None:
-            query = query.where(UsageBucket.used + UsageBucket.reserved + units <= plan.monthly_limit)
+        if plan is not None and plan.monthly_limit is not None:  # the hard stop is 105% of the plan, checked atomically
+            query = query.where((UsageBucket.used + UsageBucket.reserved + units) * 100
+                                <= plan.monthly_limit * HARD_CAP_PERCENT)
         changed = db.execute(query.values(reserved=UsageBucket.reserved + units))
         if changed.rowcount != 1:
             raise ApiError(429, "api_monthly_quota", "The monthly service-line quota is exhausted",
-                           [{"period": period, "limit": plan.monthly_limit if plan else None}])
+                           [{"period": period, "limit": plan.monthly_limit if plan else None,
+                             "hard_cap_percent": HARD_CAP_PERCENT}])
         minute = at.strftime("%Y-%m-%dT%H:%M")
         db.execute(insert_for(db, UsageMinute).values(tenant_id=tenant, service=service, minute=minute,
                    requests=0).on_conflict_do_nothing())
@@ -199,10 +204,14 @@ class Meter:
                                        else_=at + timedelta(hours=24) if encrypted else None)))
             if changed.rowcount != 1:
                 raise ApiError(409, "usage_state", "Another worker settled this reservation")
+            plan = db.get(UsagePlan, (row.tenant_id, row.service))
+            limit = plan.monthly_limit if plan is not None else None
+            used = UsageBucket.used + row.units
+            overage = case((used > limit, used - limit), else_=0) if limit is not None else UsageBucket.overage
             db.execute(update(UsageBucket).where(UsageBucket.tenant_id == row.tenant_id,
                        UsageBucket.service == row.service, UsageBucket.period == row.period).values(
-                           reserved=UsageBucket.reserved - row.units, used=UsageBucket.used + row.units,
-                           completed_requests=UsageBucket.completed_requests + 1))
+                           reserved=UsageBucket.reserved - row.units, used=used,
+                           completed_requests=UsageBucket.completed_requests + 1, overage=overage))
             if row.service == "prior_auth" and any(ln.get("p_cut") is not None for ln in response.get("lines", [])):
                 activate(db, row.tenant_id, row.service, "first_assessed_line")
             elif row.service == "claims" and response.get("items"):
@@ -233,6 +242,7 @@ class Meter:
                                "max_lines": p.max_lines, "provider_id": p.provider_id, "enabled": p.enabled} for p in plans],
                     "services": [{"service": service, "used": usage[service].used if service in usage else 0,
                                   "reserved": usage[service].reserved if service in usage else 0,
+                                  "overage": usage[service].overage if service in usage else 0,
                                   "completed_requests": usage[service].completed_requests if service in usage else 0,
                                   "monthly_limit": planmap[service].monthly_limit if service in planmap else None}
                                  for service in sorted(set(usage) | set(planmap))]}
