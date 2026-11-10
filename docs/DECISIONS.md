@@ -165,6 +165,10 @@ earlier one, only the later one is listed. The target architecture and hosting d
   batches, the stored-claim check, the dictation claim link and `/v1/outcomes/recovery/*` stay in `suite`.
   Outside `suite`, approve-and-predict answers `not_assessed`. The fail-closed grace is 72 hours, with a
   Control alert after 5 minutes of silence. Why: each service stands alone and calls no other.
+- 2026-11-10: Monthly volume. Per-minute limits stay hard (429). When an organization passes 100% of its
+  monthly plan, the meter records the overage and Control alerts the owner; the service keeps answering. It
+  stops (429 `api_monthly_quota`) only above 105% of the plan. Why: a hospital's live integration must not
+  break mid-shift at exactly 100%, and the overage is billed, not lost.
 
 ## Hosting and operations
 

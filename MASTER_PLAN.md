@@ -146,7 +146,7 @@ Status: `todo` / `prompt sent` / `in review` / `accepted` / `blocked`.
 | 2.7 | Clinical-text guard (moved from 5.4 after the 2026-11-10 external review): dictation text, papers and claim notes never reach an external model provider unless the deployment sets `RCM_ALLOW_EXTERNAL_LLM_CLINICAL` (off by default; the demo's synthetic tenant may); one kernel check before every provider call, with tests | Opus | todo |
 | 2.8 | Insights parity: the service-name map and the saved aliases load without the prediction model, so Insights groups answer files exactly as `suite` does; a parity test on the same file | Opus | todo |
 | 2.9 | Schema per profile: the code that creates only a profile's tables (kernel + its own), tested on every profile, so step 3.5 only runs a tested command | Opus | todo |
-| 2.10 | Monthly volume: per-minute limits stay hard (429); at 100% of the monthly plan the meter records overage and Control alerts; a hard stop only above the plan's hard cap. Owner decides the cap | Opus, owner decides | todo |
+| 2.10 | Monthly volume: per-minute limits stay hard (429); at 100% of the monthly plan the meter records overage and Control alerts; a hard stop only above 105% of the plan (owner, 2026-11-10) | Opus | todo |
 
 ### Phase 3: hosting on one server
 | Step | Work | Executor | Status |
