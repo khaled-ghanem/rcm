@@ -17,12 +17,12 @@ from tests.api.test_batches import make_xlsx
 from tests.api.test_dictation_routes import FORM, TEXT, FakeClient, FakeTranscriber
 
 from rcm.api.app import create_app
-from rcm.api.security import create_token, key_hash
 from rcm.codes.sbs import catalog
 from rcm.config import Settings
 from rcm.config.settings import secret_value
 from rcm.control.app import create_control_app
 from rcm.db.models import ApiKey
+from rcm.platform.identity import create_token, key_hash
 from rcm.subscriptions.access import clear_cache
 
 SHARED = {

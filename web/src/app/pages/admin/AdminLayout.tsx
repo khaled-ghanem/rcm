@@ -8,6 +8,7 @@ import { Logo } from "../../../shared/brand/Logo";
 import { Icon, type IconName } from "../../../shared/components/Icon";
 import { LanguageToggle } from "../../../shared/components/LanguageToggle";
 import { useT, useTitle, type MsgKey } from "../../../shared/i18n";
+import { SERVICE } from "../../../shared/target";
 
 export interface AdminSection {
   to: string;
@@ -24,10 +25,11 @@ export interface AdminSection {
   branch?: boolean;
 }
 
-/** The sections this admin sees: the owner's console for the owner, and the sections of the hospital's services. */
+/** The sections this admin sees: the owner's console for the owner, and the sections of the hospital's services (a
+ * single-service build has only its own service's sections). */
 export function adminSections(me: { platform_owner?: boolean; products?: string[]; support?: unknown; role?: string } | null | undefined): AdminSection[] {
   return ADMIN_SECTIONS.filter((s) => (!s.owner || me?.platform_owner) && !(s.data && me?.support)
-    && (me?.role !== "branch_admin" || s.branch)
+    && (me?.role !== "branch_admin" || s.branch) && (!SERVICE || !s.services || s.services.includes(SERVICE))
     && (!s.services || !me?.products || s.services.some((x) => me.products!.includes(x))));
 }
 

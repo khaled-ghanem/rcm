@@ -21,7 +21,8 @@ from rcm.db.dictation_models import APPROVED, CHECKED, ClinicalDictationEncounte
 from rcm.db.models import AuditLog
 from rcm.db.world_models import ORIGIN_UPLOADED, Claim, ClaimDecision, ClaimDocument
 from rcm.dictation.form import NOT_DOCUMENTED, SECTION_LABELS, SECTIONS
-from rcm.world.kb import SandboxConflict, is_sandbox
+from rcm.platform.sandbox import is_sandbox
+from rcm.world.kb import SandboxConflict
 
 DOC_TYPE = "clinical_note"
 MAX_SUGGESTIONS = 10

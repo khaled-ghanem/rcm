@@ -1,6 +1,6 @@
 """Ownership invariants apply to team edits and credential recovery, independently of HTTP composition."""
-from rcm.api.errors import ApiError
 from rcm.db.models import UserAccount
+from rcm.platform.errors import ApiError
 from rcm.platform.workspaces.models import WorkspaceOwner
 
 

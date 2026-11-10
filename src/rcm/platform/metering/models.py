@@ -35,6 +35,8 @@ class UsageBucket(Base):
     used: Mapped[int] = mapped_column(Integer, default=0)
     reserved: Mapped[int] = mapped_column(Integer, default=0)
     completed_requests: Mapped[int] = mapped_column(Integer, default=0)
+    # lines settled beyond the plan's monthly_limit (the owner's decision of 2026-11-10: billed, not refused, up to 105%)
+    overage: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
 
 class UsageMinute(Base):

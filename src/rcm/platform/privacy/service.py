@@ -16,11 +16,11 @@ from datetime import UTC, datetime, timedelta
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import func, select, update
 
-from rcm.api.errors import ApiError
 from rcm.config.settings import secret_value
-from rcm.data.privacy import hash_identifier
 from rcm.db.models import AuditLog, Tenant
 from rcm.jsonutil import json_safe
+from rcm.platform.errors import ApiError
+from rcm.platform.hashing import hash_identifier
 from rcm.platform.metering.service import data_cipher, digest, utc
 from rcm.platform.operations.models import BackupRun
 from rcm.platform.privacy.models import DataPolicy, DeletionTombstone, FileDeletion, PrivacyRequest
@@ -165,7 +165,7 @@ class PrivacyService:
                 if total > self.settings.privacy_export_max_bytes:
                     raise ApiError(413, "privacy_export_size", "Arrange a protected offline export for this volume")
                 # Uploaded objects can be sealed by the clinical file layer. Deliver the original only after decryption.
-                from rcm.batch.storage import MAGIC
+                from rcm.platform.sealing import MAGIC
 
                 if content.startswith(MAGIC):
                     content = self.cipher().decrypt(content[len(MAGIC):])

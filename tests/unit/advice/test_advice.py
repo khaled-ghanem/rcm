@@ -1,4 +1,5 @@
 import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -116,7 +117,9 @@ class TestVerifier:
 
 class TestGeminiClient:
     def client(self, handler, **kw):
-        return GeminiClient("key", transport=httpx.MockTransport(handler), sleep=lambda s: None, **kw)
+        # the clinical-text guard is passed every time; here the deployment allows external models
+        guard = SimpleNamespace(allow_external_llm_clinical=True, demo_tenant="")
+        return GeminiClient("key", transport=httpx.MockTransport(handler), sleep=lambda s: None, guard=guard, **kw)
 
     def answer(self, text):
         return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": text}]}}]})

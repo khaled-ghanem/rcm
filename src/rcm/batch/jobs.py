@@ -17,7 +17,7 @@ from rcm.db.models import Batch
 from rcm.localize.translator import NameLocalizer
 from rcm.logging import get_logger
 from rcm.models.service import ScoringService
-from rcm.outcomes.ingest import outcome_paths, process_adjudicated
+from rcm.outcomes.ingest import AnswerNames, outcome_paths, process_adjudicated
 
 log = get_logger(__name__)
 
@@ -38,6 +38,7 @@ def run_batch(
     suffix: str | None = None,
     lang: str | None = None,
     localizer: NameLocalizer | None = None,
+    names: AnswerNames | None = None,
 ) -> None:
     """Idempotent: a batch already done or cancelled is left alone. `suffix` and `lang` default to the stored ones.
 
@@ -62,7 +63,8 @@ def run_batch(
             localize = localizer.map if localizer is not None else None
             if batch.kind == "adjudicated":
                 summary_path, outcomes_path = outcome_paths(work_dir, batch_id)
-                counts = process_adjudicated(service, source, summary_path, outcomes_path, batch_id, batch.tenant_id, aliases, localize)
+                counts = process_adjudicated(service, source, summary_path, outcomes_path, batch_id, batch.tenant_id, aliases,
+                                             localize, names)
                 batch.status = "done"
             else:
                 if service is None:  # a prior-authorization file always needs the model

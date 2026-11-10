@@ -159,6 +159,14 @@ class Registry:
         self.set_alias(model.name, version, "latest")
         return version
 
+    def names(self, name: str = "full", version_or_alias: str = "latest") -> tuple[dict[str, str], ReferenceProfile | None]:
+        """A version's service-code map and reference names, read without loading the model itself (Insights cleans
+        the payers' answer files with them, exactly as the suite does)."""
+        folder = self._model_dir(name) / self.resolve(name, version_or_alias)
+        service_map = json.loads((folder / "service_code_map.json").read_text("utf-8"))
+        reference = folder / REFERENCE_FILE
+        return service_map, ReferenceProfile.loads(reference.read_text("utf-8")) if reference.exists() else None
+
     def load(self, name: str, version_or_alias: str = "latest") -> LoadedModel:
         version = self.resolve(name, version_or_alias)
         folder = self._model_dir(name) / version

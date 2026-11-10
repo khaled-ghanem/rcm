@@ -1,6 +1,5 @@
-"""The API's error shape and its request limiter, in a module of their own: the booking service of the public site
-(rcm.booking) answers the same way without loading the platform (pandas, the models). rcm.api.security re-exports
-both, so the platform's imports stay as they were.
+"""The error shape and the request limiter of every service, in the shared kernel: the products, Control, the kernel's
+own routes and the booking service of the public site (rcm.booking, without pandas or the models) answer alike.
 
 Every error is {"error": {"code", "message", "details"}}.
 """

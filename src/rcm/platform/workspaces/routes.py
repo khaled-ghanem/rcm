@@ -11,11 +11,11 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from rcm.admin import mfa
-from rcm.api.accounts import account_payload, verify_password
-from rcm.api.security import ApiError, User, require_role
 from rcm.config.settings import secret_value
 from rcm.db.models import AuditLog, Tenant, UserAccount
-from rcm.platform.identity import require_owner
+from rcm.platform.accounts import account_payload, verify_password
+from rcm.platform.errors import ApiError
+from rcm.platform.identity import User, require_owner, require_role
 from rcm.platform.workspaces.models import WorkspaceOwner
 from rcm.platform.workspaces.service import protect_owner  # noqa: F401 (compatibility export)
 

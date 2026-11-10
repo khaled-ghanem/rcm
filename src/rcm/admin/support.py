@@ -82,7 +82,7 @@ _seen: dict[int, tuple[float, bool]] = {}
 
 def check(request: Request, user) -> None:
     """A support token: its session must still be open, the path must be administration, and changes are audited."""
-    from rcm.api.security import ApiError  # the security module imports this one
+    from rcm.platform.errors import ApiError
 
     path, method = request.url.path, request.method
     hit = _seen.get(user.support)

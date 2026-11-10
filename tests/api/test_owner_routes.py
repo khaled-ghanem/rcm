@@ -2,8 +2,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from rcm.api.security import create_token
 from rcm.config.settings import secret_value
+from rcm.platform.identity import create_token
 from rcm.subscriptions.access import clear_cache
 
 TODAY = datetime.now(UTC).date()

@@ -23,6 +23,16 @@ API_PROFILES = frozenset({"prior_auth", "claims", "documentation"})
 SERVICE_PROFILES = frozenset({"recovery", "insights", "prior_auth", "claims", "documentation"})
 # An API key names its service: a deployment refuses another service's key before looking it up.
 KEY_PREFIXES = {"prior_auth": "tq_pa_", "claims": "tq_cl_", "documentation": "tq_doc_"}
+# the services each profile publishes (the routes themselves: rcm.api.products)
+PROFILE_SERVICES: dict[str, frozenset[str]] = {
+    "suite": frozenset({"recovery", "prior_auth", "claims", "documentation", "insights"}),
+    "recovery": frozenset({"recovery"}),
+    "insights": frozenset({"insights"}),
+    "prior_auth": frozenset({"prior_auth"}),
+    "claims": frozenset({"claims"}),
+    "documentation": frozenset({"documentation"}),
+    "control": frozenset(),
+}
 LEGACY_KEY_PREFIX = "tq_live_"  # issued by an organization's admin before Control; read until the cut-over
 RETIRED_PROFILES = {"prediction": "The prediction profile was split: set RCM_PRODUCT_PROFILE to prior_auth or claims"}
 
@@ -34,6 +44,8 @@ class Settings(BaseSettings):
     # Independent deployments share code, but expose only their product's operations. The demo uses the default.
     product_profile: ProductProfile = "suite"
     control_database_url: SecretStr = SecretStr("")
+    # "profile": a single-service database holds only the kernel and its own tables (rcm.db.session.PROFILE_TABLES)
+    schema_scope: Literal["all", "profile"] = "all"
     control_agent_url: str = ""
     control_agent_key: SecretStr = SecretStr("")
     control_webhook_url: SecretStr = SecretStr("")
@@ -180,6 +192,9 @@ class Settings(BaseSettings):
     # where it runs (a legal opinion before clinical text leaves the Kingdom); "on" uses the writer model of a hosted
     # provider, never a small local one, and only ever in shadow (C38)
     recovery_reviewer: str = "off"  # off | on
+    # dictations, papers, remarks and claim notes may reach an external model provider (anthropic, gemini) only for the
+    # synthetic demo tenant, unless this is set (rcm.platform.clinical_text); the local model is always allowed
+    allow_external_llm_clinical: bool = False
     ocr: str = "auto"  # auto (read scanned papers when tesseract with ara + eng is installed) | off
     advise_timeout_ms: int = 1500
     alert_webhook_url: SecretStr | None = None

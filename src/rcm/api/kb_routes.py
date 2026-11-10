@@ -16,8 +16,9 @@ from fastapi import Depends, FastAPI, File, UploadFile
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
-from rcm.api.security import ApiError, User, require_role
 from rcm.jsonutil import json_safe
+from rcm.platform.errors import ApiError
+from rcm.platform.identity import User, require_role
 from rcm.world import kb
 
 MAX_PRICE_FILE = 20_000_000

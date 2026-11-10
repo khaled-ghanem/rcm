@@ -15,15 +15,15 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import make_url
 
 from rcm.config.settings import secret_value
-from rcm.control.schemas import Heartbeat
 from rcm.db.models import Subscription, Tenant, UserAccount
 from rcm.db.world_models import Claim, RecoveryPackage
 from rcm.platform.metering.models import UsageBucket, UsageOperation, UsagePlan
 from rcm.platform.metering.service import utc
 from rcm.platform.operations.models import ActivationEvent, BackupRun, RequestMetric
+from rcm.platform.operations.report import Heartbeat
 from rcm.platform.privacy.models import PrivacyRequest
+from rcm.platform.sandbox import is_sandbox
 from rcm.subscriptions.access import state_of
-from rcm.world.kb import is_sandbox
 
 
 def safe_endpoint(url: str, *, allow_local: bool = True) -> str:
@@ -123,7 +123,7 @@ def collect(settings, sessions, client=None) -> dict:
                     "subscriptions": [{"service": s.service, "state": state_of(s, at.date()).state,
                                        "ends_on": s.ends_on.isoformat(), "seats": s.seats} for s in subscriptions],
                     "usage": [{"period": u.period, "service": u.service, "used": u.used, "reserved": u.reserved,
-                        "completed_requests": u.completed_requests,
+                        "completed_requests": u.completed_requests, "overage": u.overage or 0,
                         "monthly_limit": plans[u.service].monthly_limit if u.service in plans and u.period == period else None} for u in usage],
                     "privacy": {"open": db.scalar(select(func.count()).select_from(PrivacyRequest).where(
                         PrivacyRequest.tenant_id == tenant.id, PrivacyRequest.state != "completed")) or 0,

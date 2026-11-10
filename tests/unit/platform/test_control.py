@@ -7,14 +7,14 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, select
 
-from rcm.api.errors import ApiError
-from rcm.api.security import create_token
 from rcm.config.settings import secret_value
 from rcm.control.app import create_control_app
 from rcm.control.models import Customer, Invoice, Notification
 from rcm.control.notifications import deliver
 from rcm.control.schemas import PaymentIn
 from rcm.control.service import record_payment
+from rcm.platform.errors import ApiError
+from rcm.platform.identity import create_token
 
 
 @pytest.fixture()
@@ -227,3 +227,21 @@ def test_exhausted_notifications_can_be_requeued_without_sql_or_changing_the_eve
         row = db.get(Notification, identifier)
         assert row.state == "pending" and row.attempts == 0
     assert any(e["action"] == "notification_retry_requested" for e in control.get("/v1/control/audit").json()["events"])
+
+
+def test_past_the_plan_raises_a_monthly_overage_alert_and_past_105_percent_a_critical_one(control):
+    deployment = node(control)
+    body = report()
+    body["customers"][0]["usage"] = [{"service": "documentation", "used": 103, "reserved": 0, "completed_requests": 50,
+                                      "monthly_limit": 100, "overage": 3}]
+    assert ingest(control, deployment, body).status_code == 200
+    alerts = {row["code"]: row for row in control.get("/v1/control/overview").json()["alerts"]}
+    assert alerts["monthly_overage"]["severity"] == "warning" and "api_quota" not in alerts
+    body = report()
+    body["customers"][0]["usage"] = [{"service": "documentation", "used": 105, "reserved": 1, "completed_requests": 51,
+                                      "monthly_limit": 100, "overage": 5}]
+    assert ingest(control, deployment, body).status_code == 200
+    alerts = {row["code"]: row for row in control.get("/v1/control/overview").json()["alerts"]}
+    assert alerts["monthly_overage"]["severity"] == "critical"
+    assert ingest(control, deployment, report()).status_code == 200  # back under the plan: the alert resolves
+    assert "monthly_overage" not in {row["code"] for row in control.get("/v1/control/overview").json()["alerts"]}

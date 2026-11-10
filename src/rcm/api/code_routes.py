@@ -15,12 +15,14 @@ from fastapi import Depends, FastAPI, Request
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
-from rcm.api.security import ApiError, User, require_role
 from rcm.codes import mapping
 from rcm.codes import search as code_search
 from rcm.codes.matcher import default_matcher
 from rcm.codes.sbs import catalog
 from rcm.jsonutil import json_safe
+from rcm.platform.clinical_text import bind
+from rcm.platform.errors import ApiError
+from rcm.platform.identity import User, require_role
 from rcm.recovery_agent.factory import model_clients
 
 
@@ -94,7 +96,7 @@ def register_code_routes(app: FastAPI) -> None:
     async def suggest(body: SuggestIn, request: Request, user: User = Depends(require_role("operator"))):
         """Propose SBS codes for internal services (sent, or taken from the stored claims). Decisions stay."""
         sessions = request.app.state.sessions
-        client = model_clients(request.app.state.settings)[0] if body.rerank else None
+        client = bind(model_clients(request.app.state.settings)[0], user.tenant_id) if body.rerank else None
 
         def run() -> dict:
             items = [i.model_dump() for i in body.items]

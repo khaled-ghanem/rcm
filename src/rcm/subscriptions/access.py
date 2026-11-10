@@ -195,12 +195,12 @@ def desks_of(sessions: sessionmaker[Session], user) -> frozenset[str]:
 
 def enforce(request: Request, user) -> None:
     """Refuse a call to a service the tenant does not have (or not now), or that this person was not given."""
-    from rcm.api.security import ApiError  # the security module imports this one
+    from rcm.platform.errors import ApiError
 
     services = services_for(request.method, request.url.path)
     if services is None:
         return
-    from rcm.api.products import PROFILE_SERVICES
+    from rcm.config.settings import PROFILE_SERVICES
 
     settings = request.app.state.settings
     services = services & PROFILE_SERVICES[settings.product_profile]

@@ -32,23 +32,23 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from rcm.admin import managers, mfa
+from rcm.admin.org_settings import settings_payload
 from rcm.api import grants
-from rcm.api.accounts import account_payload
-from rcm.api.admin_routes import settings_payload
-from rcm.api.security import (
-    ALGORITHM,
-    ApiError,
-    RateLimiter,
-    User,
-    create_token,
-    current_user,
-    require_manager,
-    require_role,
-)
 from rcm.config.settings import secret_value
 from rcm.db.models import AuditLog, Tenant, UserAccount
 from rcm.jsonutil import json_safe
-from rcm.platform.identity import require_owner
+from rcm.platform.accounts import account_payload
+from rcm.platform.errors import ApiError, RateLimiter
+from rcm.platform.identity import (
+    ALGORITHM,
+    User,
+    create_token,
+    current_user,
+    password_print,
+    require_manager,
+    require_owner,
+    require_role,
+)
 from rcm.platform.workspaces.service import protect_owner_credentials
 
 TICKET_MINUTES = 5
@@ -111,7 +111,7 @@ def finish_sign_in(db, request: Request, row: UserAccount, console: str, how: st
         grants.queue_cookie(request, grants.device_cookie(row.username, grants.cookie_prefix(request)), token, settings.trusted_device_days)
     db.commit()
     return issue_session(settings, row.username, row.tenant_id, row.role, console, row.display_name,
-                         session_stamp=grants.password_print(row))
+                         session_stamp=password_print(row))
 
 
 def trusted_browser(db, request: Request, row: UserAccount) -> bool:

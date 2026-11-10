@@ -31,16 +31,18 @@ function shareTags(siteUrl: string): Plugin {
   };
 }
 
-// Two builds from one project (docs/ARCHITECTURE.md, "Web app"): `vite build --mode app` -> dist/app (the platform, also the demo),
-// `vite build --mode site` -> dist/site (the marketing site, static). `.env.app` / `.env.site` set VITE_TARGET.
-// APP_BASE serves the platform under a path (one address for both, e.g. the dev server: the site at /, the platform
-// at /app/); on its own domain it stays "/".
+// Builds from one project (docs/ARCHITECTURE.md, "Web app"): `vite build --mode app` -> dist/app (the platform, also the
+// demo), `--mode site` -> dist/site (the marketing site, static), `--mode control`, and the single-service platforms
+// `--mode recovery` and `--mode insights` (src/shared/target.ts). `.env.app` / `.env.site` set VITE_TARGET; the other
+// modes get it here. APP_BASE serves the platform under a path (one address for both, e.g. the dev server: the site
+// at /, the platform at /app/); on its own domain it stays "/".
+const DEFINED = new Set(["control", "recovery", "insights"]);
 export default defineConfig(({ mode }) => ({
-  define: mode === "control" ? { "import.meta.env.VITE_TARGET": JSON.stringify("control") } : {},
+  define: DEFINED.has(mode) ? { "import.meta.env.VITE_TARGET": JSON.stringify(mode) } : {},
   base: mode === "site" ? "/" : process.env.APP_BASE ?? "/",
   plugins: [react(), shareTags(loadEnv(mode, ".", "VITE_").VITE_SITE_URL ?? "")],
   server: { proxy: { "/v1": target, "/healthz": target } },
-  build: { outDir: mode === "site" ? "dist/site" : mode === "control" ? "dist/control" : "dist/app", emptyOutDir: true },
+  build: { outDir: `dist/${DEFINED.has(mode) || mode === "site" ? mode : "app"}`, emptyOutDir: true },
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],

@@ -114,6 +114,8 @@ but is not routed there: Control API paths answer 404 on the customer app.
   `RCM_PAYMOB_*`, `RCM_BOOKING_*`, contact and site settings) and refuses any other key.
 - `docker/set_llm_key.py` reads a provider and key on stdin (`make server-llm-key`, `demo-llm-key`,
   `local-llm-key`), hides the key at the prompt and recreates the API.
+- `RCM_SCHEMA_SCOPE` (`all` default; `profile` from step 3.5): a single-service database holds only the kernel
+  and its own tables.
 - Keep a separately protected copy of the data key and the hash secret. Losing the hash secret breaks patient
   linkage and API keys; losing the data key makes encrypted clinical text and backups unrecoverable.
 
@@ -122,7 +124,7 @@ but is not routed there: Control API paths answer 404 on the customer app.
 | Kind | Tested |
 |---|---|
 | Pre-deploy copy (`docker/backup_db.sh`) | Runs on every deploy; same host only, not an off-host backup |
-| Encrypted backup (`rcm.platform.operations.worker`) | Control only: one run, one isolated restore |
+| Encrypted backup (`rcm.control.worker`) | Control only: one run, one isolated restore |
 | Off-host replica (`RCM_BACKUP_REPLICA_DIR`) | Not configured anywhere |
 
 - Pre-deploy copy: SQLite online backup inside the container, then `integrity_check`. Copies go to
@@ -132,8 +134,8 @@ but is not routed there: Control API paths answer 404 on the customer app.
   hashes and row counts) every `RCM_BACKUP_INTERVAL_HOURS` (24), retried after 30 minutes, kept for
   `RCM_BACKUP_KEEP_DAYS` (14), always keeping the newest. The replica directory gets a checksum-verified copy.
 
-- CLI: `python -m rcm.platform.operations.backups create | restore <artifact> <new dir> | record-verification
-  <receipt>`.
+- CLI: `python -m rcm.platform.operations.backups` (Control: `python -m rcm.control.backups`) `create |
+  restore <artifact> <new dir> | record-verification <receipt>`.
 - A restore writes `.restore-quarantine`; both `create_app` and `create_control_app` refuse to start while it
   exists.
 - The suite stacks do not run the maintenance worker, so the subscriber and demo platforms have no scheduled
@@ -178,10 +180,11 @@ Volumes: subscriber `runtime-data`, `appdata`, `batches` (+ read-only models and
 - Three deployments report: subscriber, demo and Control.
 - Request counters are kept per minute by route template, method and status (no URLs or bodies) for 14 days.
 - Alerts (`src/rcm/control/alerts.py`): heartbeat missing (300 s, critical 900 s); API or database down; disk
-  85/95%; memory 90/97%; 5xx rate >= 5% over >= 20 requests; stale API reservations; quota at 80%; privacy
-  requests and invoices overdue; a single-service deployment that has not pulled its entitlements for 5
-  minutes (critical after an hour). Production only: backup overdue (26 h, critical 48 h), backup failed, no
-  replica, restore not verified in 30 days.
+  85/95%; memory 90/97%; 5xx rate >= 5% over >= 20 requests; stale API reservations; quota at 80%; usage past
+  the monthly plan (`monthly_overage`, critical above 105%); privacy requests and invoices overdue; a
+  single-service deployment that has not pulled its entitlements for 5 minutes (critical after an hour).
+  Production only: backup overdue (26 h, critical 48 h), backup failed, no replica, restore not verified in 30
+  days.
 - The outbox posts to `RCM_CONTROL_WEBHOOK_URL` with an `Idempotency-Key`, backing off from 30 s to 1 h,
   failed after 10 tries. No receiver is configured, so alerts are visible only inside Control. There is no
   independent uptime monitor, and Control shares the subscriber host's outage boundary.
@@ -214,6 +217,8 @@ Volumes: subscriber `runtime-data`, `appdata`, `batches` (+ read-only models and
 - In-process mode: `RCM_LLM_GGUF_PATH`, `llm_n_ctx` 8192, `llm_threads` 0 (llama.cpp chooses). Without weights
   or a server, every task falls back to rules and templates.
 - Model choice and the verifier are in [services/documentation.md](services/documentation.md).
+- `RCM_ALLOW_EXTERNAL_LLM_CLINICAL` (default off): only when set may an external provider read real tenants'
+  clinical text; without it `anthropic` and `gemini` serve the synthetic demo tenant alone.
 
 ## Storage, S3 and IAM
 

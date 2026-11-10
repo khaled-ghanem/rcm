@@ -36,7 +36,6 @@ from rcm.codes.sbs import hyphenate
 from rcm.config import get_settings
 from rcm.data.archive import ArchiveError, check_zip
 from rcm.data.claims_parser import normalize_payer
-from rcm.data.privacy import hash_identifier
 from rcm.db.crypto import encrypting
 from rcm.db.models import AuditLog
 from rcm.db.world_models import (
@@ -48,6 +47,7 @@ from rcm.db.world_models import (
     Member,
     PriorAuthorization,
 )
+from rcm.platform.hashing import hash_identifier
 from rcm.world.kb import KbError, NotFound, _guard_upload
 
 MAX_ROWS = 200_000

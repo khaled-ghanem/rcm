@@ -11,8 +11,8 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from rcm.api.errors import ApiError
 from rcm.db.models import UserAccount
+from rcm.platform.errors import ApiError
 
 STAFF = ("viewer", "operator")
 Scope = frozenset[int] | None  # None: the whole organization (an admin)

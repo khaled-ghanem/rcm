@@ -39,7 +39,7 @@ services:
       retries: 3
   maintenance:
     <<: *runtime
-    command: [python, -m, rcm.platform.operations.worker]
+    command: [python, -m, rcm.control.worker]
     depends_on:
       api:
         condition: service_started

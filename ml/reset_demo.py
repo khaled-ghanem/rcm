@@ -35,7 +35,6 @@ sys.path.insert(0, str(ROOT))
 
 from ml.build_world import main as build_world  # noqa: E402
 from ml.make_demo_export import main as make_export  # noqa: E402
-from rcm.api.security import create_token  # noqa: E402
 from rcm.batch.storage import remove_file  # noqa: E402
 from rcm.config import get_settings  # noqa: E402
 from rcm.data.clean_cli import main as clean  # noqa: E402
@@ -44,8 +43,9 @@ from rcm.db.models import Batch, MemberEvent, ScoredLine, WorklistMark  # noqa: 
 from rcm.db.session import create_schema, make_engine, make_session_factory  # noqa: E402
 from rcm.db.world_models import ORIGIN_UPLOADED, RecoveryPackage  # noqa: E402
 from rcm.logging import configure_logging, get_logger  # noqa: E402
+from rcm.platform.identity import create_token  # noqa: E402
+from rcm.platform.sandbox import origins  # noqa: E402
 from rcm.recovery_agent.evaluation.bench import write_bench  # noqa: E402
-from rcm.world.kb import origins  # noqa: E402
 
 log = get_logger("reset_demo")
 

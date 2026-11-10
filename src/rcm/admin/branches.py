@@ -22,8 +22,8 @@ from collections.abc import Iterable
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from rcm.api.errors import ApiError
 from rcm.db.models import ApiKey, Site, Subscription, UserAccount
+from rcm.platform.errors import ApiError
 
 Reach = frozenset[int] | None  # the branches whose data one may see; None = all of the organization's
 UNASSIGNED = 0  # in a scope: data filed for the whole organization (no branch) is visible too

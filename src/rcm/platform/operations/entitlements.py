@@ -204,7 +204,7 @@ def refuse_if_managed(settings) -> None:
     """A single-service deployment that pulls from Control takes its organizations, subscriptions and plans from
     there: the owner console may not change them locally (409 `managed_by_control`). The suite is unchanged."""
     if settings.product_profile in SERVICE_PROFILES and settings.control_agent_url:
-        from rcm.api.errors import ApiError
+        from rcm.platform.errors import ApiError
 
         raise ApiError(409, "managed_by_control", "This service's organizations and subscriptions are set in Teriaq Control")
 

@@ -8,13 +8,26 @@ import { ServiceGlyph } from "../../shared/components/ServiceGlyph";
 import { menuKeys, useFocusFirst, usePopover } from "../../shared/hooks";
 import { enumLabel, useT } from "../../shared/i18n";
 import { SERVICES, productOf, productsOf, type Product } from "../../shared/products";
+import { SERVICE } from "../../shared/target";
 import { inAdminConsole, isManager, useAuth } from "../auth";
 import { BranchSwitcher } from "./Branch";
 
-/** The services this person has (the tenant's subscriptions they were given), recovery first. */
+/** The services this person has (the tenant's subscriptions they were given), recovery first; a single-service build
+ * has only its own. */
 function useMyServices(): Product[] {
   const { me } = useAuth();
-  return productsOf(me?.products);
+  return SERVICE ? [SERVICE] : productsOf(me?.products);
+}
+
+/** A single-service build names its one service, with no switcher. */
+function ServiceName({ id }: { id: Product }) {
+  const t = useT();
+  const here = productOf(useLocation().pathname) === id;
+  return (
+    <div className="app-tabs" data-testid="service-name">
+      <Link to={SERVICES[id].home} className="app-tab is-active" aria-current={here ? "page" : undefined}>{t(`svc.${id}.name`)}</Link>
+    </div>
+  );
 }
 
 /** The person's services as tabs, the one in use marked: each one is its own workspace with its own intake. */
@@ -22,6 +35,7 @@ function ServiceTabs() {
   const t = useT();
   const list = useMyServices();
   const here = productOf(useLocation().pathname);
+  if (SERVICE) return <ServiceName id={SERVICE} />;
   if (!list.length) return null;
   return (
     <div className="app-tabs" data-testid="service-tabs">

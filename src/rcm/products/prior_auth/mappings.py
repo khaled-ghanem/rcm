@@ -11,13 +11,14 @@ from fastapi import Depends, FastAPI, File, Request, UploadFile
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from rcm.api.security import ApiError, User, require_role
 from rcm.batch.excel import UploadError, read_upload
 from rcm.batch.jobs import suffix_for
 from rcm.data.name_mapping import FIELDS, codes_by_service, search_known
 from rcm.db.aliases import AliasError, delete_alias, list_aliases, load_aliases, save_alias
 from rcm.db.models import AuditLog
 from rcm.models.service import ScoringService
+from rcm.platform.errors import ApiError
+from rcm.platform.identity import User, require_role
 
 MAX_UPLOAD = 50_000_000
 Field_ = Literal["payer", "department", "service"]

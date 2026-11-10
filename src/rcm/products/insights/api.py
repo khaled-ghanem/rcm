@@ -15,8 +15,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from rcm.admin import branches
-from rcm.api.security import ApiError, User, require_role
-from rcm.data.privacy import hash_identifier
 from rcm.db.models import RecoveryCase
 from rcm.jsonutil import json_safe
 from rcm.models.measured import measured_for
@@ -39,7 +37,11 @@ from rcm.outcomes.recovery import (
 )
 from rcm.outcomes.store import batch_files, combine
 from rcm.outcomes.words import WORDS, label
-from rcm.world.kb import is_sandbox
+from rcm.platform.clinical_text import tenant_scope
+from rcm.platform.errors import ApiError
+from rcm.platform.hashing import hash_identifier
+from rcm.platform.identity import User, require_role
+from rcm.platform.sandbox import is_sandbox
 
 MAX_PAGE_SIZE = 100
 MIN_TRACKED = 5  # closed cases a payer and reason need before our own appeal history is shown
@@ -269,6 +271,7 @@ def register_outcome_routes(
         appeals: AppealService = request.app.state.appeals
         if appeals.enabled:
             request.app.state.advice_limiter.check(user.user_id)
-        letter = appeals.draft(match.iloc[0].to_dict(), body.lang)
+        with tenant_scope(user.tenant_id):  # an external model only for the tenants the guard allows
+            letter = appeals.draft(match.iloc[0].to_dict(), body.lang)
         return {"source": letter.source, "subject": letter.subject, "body": letter.body, "model": letter.model,
                 "fallback_reason": letter.fallback_reason, "enclosures": letter.enclosures}

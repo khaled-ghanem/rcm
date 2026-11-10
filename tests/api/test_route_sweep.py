@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from rcm.api.security import create_token
 from rcm.config.settings import secret_value
+from rcm.platform.identity import create_token
 from rcm.subscriptions.access import clear_cache
 from rcm.world import kb
 from rcm.world.base import BasePopulation

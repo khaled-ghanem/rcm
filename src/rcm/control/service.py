@@ -8,9 +8,9 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
-from rcm.api.errors import ApiError
 from rcm.control.models import Contract, Cost, Deployment, Invoice, OperatorAudit, Payment
 from rcm.jsonutil import json_safe
+from rcm.platform.errors import ApiError
 from rcm.platform.metering.service import digest
 
 

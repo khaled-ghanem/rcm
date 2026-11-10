@@ -15,11 +15,12 @@ from fastapi import Depends, FastAPI, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
-from rcm.api.security import ApiError, User, require_role
 from rcm.config.settings import secret_value
-from rcm.data.privacy import hash_identifier
 from rcm.db.models import AuditLog, DemoInvite
 from rcm.jsonutil import json_safe
+from rcm.platform.errors import ApiError
+from rcm.platform.hashing import hash_identifier
+from rcm.platform.identity import User, require_role
 
 PREFIX = "tq_demo_"
 

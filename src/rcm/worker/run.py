@@ -23,12 +23,13 @@ from rcm.config.settings import secret_value
 from rcm.db.member_history import member_history
 from rcm.db.models import Batch
 from rcm.db.review import record_unseen
-from rcm.db.session import create_schema, make_engine, make_session_factory
+from rcm.db.session import create_schema, make_engine, make_session_factory, schema_profile
 from rcm.localize.factory import make_localizer
 from rcm.localize.translator import NameLocalizer
 from rcm.logging import configure_logging, get_logger
 from rcm.models.registry import Registry
 from rcm.models.service import ScoringService
+from rcm.outcomes.ingest import AnswerNames, load_names
 from rcm.rules.store import RuleStore, seeds_from_yaml
 from rcm.services.s3_storage import configure as configure_store
 from rcm.world.kb import pa_thresholds
@@ -46,14 +47,14 @@ def claim(sessions: sessionmaker[Session], batch_id: str) -> bool:
 
 def process_one(
     sessions: sessionmaker[Session], service: ScoringService | None, work_dir: Path,
-    localizer: NameLocalizer | None = None,
+    localizer: NameLocalizer | None = None, names: AnswerNames | None = None,
 ) -> bool:
     """Process the oldest queued batch. Returns True when a batch was handled."""
     batch_id = next_queued_batch_id(sessions)
     if batch_id is None or not claim(sessions, batch_id):
         return False
     log.info("processing batch %s", batch_id)
-    run_batch(batch_id, sessions, service, work_dir, localizer=localizer)
+    run_batch(batch_id, sessions, service, work_dir, localizer=localizer, names=names)
     return True
 
 
@@ -78,13 +79,14 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     configure_logging(settings.log_level, settings.log_json)
     engine = make_engine(secret_value(settings.database_url))
-    create_schema(engine)
+    create_schema(engine, profile=schema_profile(settings))
     sessions = make_session_factory(engine)
     configure_store(settings)  # the batch files the API wrote are in S3 when a bucket is set
     # Only the suite and prior_auth load the prediction model; an Insights worker reads answer files without it.
     service = build_service(settings, sessions) if settings.product_profile in {"suite", "prior_auth"} else None
     work_dir = settings.data_dir / "batches"
     localizer = make_localizer(settings, sessions)
+    names = load_names(settings.registry_dir) if service is None else None  # Insights: the served model's names
     stopping = False
 
     def _stop(*_: object) -> None:
@@ -97,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
     if requeued:
         log.warning("requeued %d stale batches", requeued)
     while not stopping:
-        if process_one(sessions, service, work_dir, localizer):
+        if process_one(sessions, service, work_dir, localizer, names):
             continue
         if args.once:
             break

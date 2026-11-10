@@ -26,7 +26,8 @@ from rcm.db.models import AuditLog
 from rcm.db.world_models import ORIGIN_SYNTHETIC, ORIGIN_UPLOADED
 from rcm.dictation.form import NOT_DOCUMENTED, SECTIONS, clean_section, numbers_in
 from rcm.dictation.synthetic import samples as synthetic_samples
-from rcm.world.kb import KbError, SandboxConflict, is_sandbox
+from rcm.platform.sandbox import is_sandbox
+from rcm.world.kb import KbError, SandboxConflict
 
 MAX_SAMPLES = 5_000
 REQUIRED = ("ref", "transcript")

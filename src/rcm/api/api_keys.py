@@ -18,11 +18,11 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from rcm.admin import network
-from rcm.api.security import ROLES, ApiError, User, clear_key_cache, key_hash, require_role
 from rcm.config.settings import secret_value
 from rcm.db.models import ApiKey, AuditLog, Site
 from rcm.jsonutil import json_safe
-from rcm.platform.identity import require_owner
+from rcm.platform.errors import ApiError
+from rcm.platform.identity import ROLES, User, clear_key_cache, key_hash, require_owner, require_role
 from rcm.platform.metering.models import UsagePlan
 from rcm.platform.metering.service import utc
 from rcm.subscriptions.access import tenant_access
@@ -64,14 +64,14 @@ def register_api_key_routes(app: FastAPI) -> None:
         """The key is in this answer only; keep it in the hospital system's secret store. On the three API services
         keys come from Teriaq Control only (MASTER_PLAN step 2.3): none is issued here."""
         assert body.role in ROLES
-        from rcm.api.products import API_PROFILES
+        from rcm.config.settings import API_PROFILES
 
         if request.app.state.settings.product_profile in API_PROFILES:
             raise ApiError(403, "keys_from_control", "Keys for this service are issued by Teriaq")
         key = PREFIX + secrets.token_urlsafe(24)
         with request.app.state.sessions() as db:
             settings = request.app.state.settings
-            from rcm.api.products import PROFILE_SERVICES
+            from rcm.config.settings import PROFILE_SERVICES
 
             entitled = tenant_access(db, user.tenant_id, allow_legacy=settings.product_profile == "suite"
                                      or settings.env != "prod")

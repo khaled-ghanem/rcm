@@ -31,7 +31,6 @@ from rcm.codes.icd import VALID, icd_catalog
 from rcm.codes.matcher import INVESTIGATION_CHAPTERS
 from rcm.codes.sbs import ACTIVE, catalog
 from rcm.config.settings import secret_value
-from rcm.data.privacy import hash_identifier
 from rcm.db.dictation_models import APPROVED, CHECKED, DRAFT, FAILED, PROCESSING, ClinicalDictationEncounter
 from rcm.db.models import AuditLog
 from rcm.dictation.engine import Transcriber, structure, suggest_codes
@@ -47,6 +46,8 @@ from rcm.dictation.form import (
 )
 from rcm.logging import get_logger
 from rcm.models.service import ScoringService
+from rcm.platform.clinical_text import tenant_scope
+from rcm.platform.hashing import hash_identifier
 from rcm.services.s3_storage import appeal_key, audio_key
 
 log = get_logger(__name__)
@@ -138,6 +139,7 @@ class DictationService:
             typed = (row.raw_transcription or {}).get("text", "")
             suffix = (row.raw_transcription or {}).get("audio_suffix")
             key = row.audio_s3_key
+            tenant_id = row.tenant_id
         try:
             transcription = {"text": typed, "language": None, "duration_s": None}
             if suffix:
@@ -150,7 +152,8 @@ class DictationService:
             transcript = transcription["text"]
             if not transcript:
                 raise DictationError("nothing could be heard in the recording")
-            structured = structure(transcript, self.client)
+            with tenant_scope(tenant_id):  # an external model only for the tenants the clinical-text guard allows
+                structured = structure(transcript, self.client)
             verified = verify_form(structured["clinical_form"], transcript)
             codes = suggest_codes(structured, self.settings.icd_catalog_path)
         except DictationError as exc:
@@ -266,7 +269,8 @@ class DictationService:
             return self.payload(row)
 
     def _stored_note(self, tenant_id: str, encounter_id: str, form: dict, dx: list[dict], px: list[dict]) -> dict:
-        note = self._necessity_note(form, dx, px)
+        with tenant_scope(tenant_id):
+            note = self._necessity_note(form, dx, px)
         if self.store is not None:
             key = appeal_key(tenant_id, f"{encounter_id}-necessity.json")
             self.store.put_bytes(key, seal(json.dumps(note, ensure_ascii=False).encode()), "application/json")

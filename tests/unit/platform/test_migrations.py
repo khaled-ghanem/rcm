@@ -32,3 +32,20 @@ def test_existing_product_schema_can_add_platform_tables_without_losing_old_keys
         assert {"product_activations", "privacy_requests", "workspace_owners", "api_usage_subjects"} <= tables
         assert not any(name.startswith("control_") for name in tables)
     engine.dispose()
+
+
+def test_usage_buckets_gain_the_overage_column_and_keep_their_rows(tmp_path):
+    engine = make_engine(f"sqlite:///{tmp_path / 'overage.db'}")
+    with engine.begin() as db:
+        db.execute(text("CREATE TABLE api_usage_buckets (tenant_id VARCHAR(64), service VARCHAR(24), period VARCHAR(7), "
+                        "used INTEGER, reserved INTEGER, completed_requests INTEGER)"))
+        db.execute(text("INSERT INTO api_usage_buckets VALUES ('old-hospital', 'claims', '2026-10', 7, 0, 3)"))
+        path = Path(__file__).resolve().parents[3] / "alembic/versions/0032_usage_overage.py"
+        spec = importlib.util.spec_from_file_location("overage_migration", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        with Operations.context(MigrationContext.configure(db)):
+            module.upgrade()
+            module.upgrade()  # tolerates an already-upgraded schema
+        assert db.execute(text("SELECT used, overage FROM api_usage_buckets")).one() == (7, 0)
+    engine.dispose()

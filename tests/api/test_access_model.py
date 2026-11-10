@@ -4,12 +4,12 @@ from datetime import date
 
 import pytest
 
-from rcm.api.accounts import create_account
-from rcm.api.security import create_token
 from rcm.claims.service import ClaimsService
 from rcm.config.settings import secret_value
 from rcm.db.models import Site, Subscription, Tenant, UserAccount
 from rcm.db.world_models import Claim, ClaimDecision, ClaimItem
+from rcm.platform.accounts import create_account
+from rcm.platform.identity import create_token
 from rcm.subscriptions.access import clear_cache
 
 PASSWORD = "correct horse battery"

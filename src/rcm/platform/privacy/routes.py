@@ -15,9 +15,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select, update
 from starlette.concurrency import run_in_threadpool
 
-from rcm.api.security import ApiError, User
 from rcm.db.models import Tenant
 from rcm.jsonutil import json_safe
+from rcm.platform.errors import ApiError
+from rcm.platform.identity import User
 from rcm.platform.privacy.models import DataPolicy, PrivacyRequest
 from rcm.platform.privacy.service import PrivacyService, event, policy_json
 from rcm.platform.workspaces.routes import Confirmation, admin, reauthenticate

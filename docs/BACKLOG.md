@@ -61,9 +61,6 @@ questions in [DECISIONS.md](DECISIONS.md). The current refactor steps are in
 - Read answer files in any layout through the column mapper (today the export layout only).
 - Flag "this month against usual" spikes per payer and service for contracting.
 - Scheduled drops (SFTP) of payer answers and statements.
-- An Insights deployment cleans answer files with `clean_claims` alone: no service-name map and no saved
-  aliases (both come with the prediction model today), so its groups can differ from `suite`. Load the
-  aliases from the database and ship the service map without the model. No back-test there either.
 
 ## Prior-auth prediction
 
@@ -110,7 +107,7 @@ questions in [DECISIONS.md](DECISIONS.md). The current refactor steps are in
 - Technical proof of source authenticity for reseller input.
 - A signed licence for a dedicated copy.
 - Remove unused code: settings `llm_enabled`, `llm_base_url`, `advise_timeout_ms`, `alert_webhook_url`,
-  `redis_url`; the API key cache in `src/rcm/api/security.py` (lookups are live) (MASTER_PLAN step 1.5).
+  `redis_url`; the API key cache in `src/rcm/platform/identity.py` (lookups are live) (MASTER_PLAN step 1.5).
 
 ## Web
 

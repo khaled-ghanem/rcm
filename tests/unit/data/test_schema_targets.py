@@ -1,9 +1,10 @@
 import pandas as pd
 import pytest
 
-from rcm.data.privacy import hash_identifier, suppress_small_cells
+from rcm.data.privacy import suppress_small_cells
 from rcm.data.schema import SchemaError, assert_no_leakage, require_columns
 from rcm.data.targets import build_targets
+from rcm.platform.hashing import hash_identifier
 
 
 def test_targets_mapping():

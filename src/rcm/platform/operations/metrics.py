@@ -24,7 +24,7 @@ def record_request(sessions, method: str, route: str, status: int, elapsed_ms: f
 
 
 def activate(db, tenant: str, service: str, event: str) -> None:
-    from rcm.world.kb import is_sandbox
+    from rcm.platform.sandbox import is_sandbox
 
     if is_sandbox(db, tenant):
         return

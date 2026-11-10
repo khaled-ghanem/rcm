@@ -5,10 +5,10 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 from sqlalchemy import func, select
 
-from rcm.api.errors import ApiError
 from rcm.config.settings import secret_value
 from rcm.db.models import Batch, Tenant
 from rcm.db.world_models import Claim, ClaimDocument
+from rcm.platform.errors import ApiError
 from rcm.platform.metering.models import UsageOperation, UsageSubject
 from rcm.platform.metering.service import Meter
 from rcm.platform.operations.models import BackupRun

@@ -7,7 +7,10 @@
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 PY ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python)
+LINT_IMPORTS ?= $(if $(wildcard .venv/bin/lint-imports),.venv/bin/lint-imports,lint-imports)
 RAW ?= data/raw/approval_data_sent_to_cand.csv
+# pytest-xdist workers: 16 workers fill this laptop's 15 GB and its swap; 6 keep the suite fast without swapping
+WORKERS ?= 6
 
 ##@ Build and check
 
@@ -21,17 +24,21 @@ setup:  ## install the Python package and the development tools
 hooks:  ## once per clone: install the pre-push hook that refuses direct pushes to main
 	git config core.hooksPath scripts/git-hooks
 
-test:  ## the whole suite, in parallel (pytest-xdist, one worker per core)
-	$(PY) -m pytest tests -q -n auto
+test:  ## the whole suite, in parallel (pytest-xdist, WORKERS=6 by default)
+	$(PY) -m pytest tests -q -n $(WORKERS)
 
 test-fast:  ## the suite without the slow tests (markers in pytest.ini), in parallel
-	$(PY) -m pytest tests -q -n auto -m "not slow"
+	$(PY) -m pytest tests -q -n $(WORKERS) -m "not slow"
 
 test-api:  ## only the tests under tests/api
 	$(PY) -m pytest tests -q -m api
 
-lint:  ## ruff
+lint:  ## ruff, then the layer contracts (make imports)
 	ruff check src tests
+	$(LINT_IMPORTS)
+
+imports:  ## the layer contracts in pyproject.toml: products apart, the kernel and Control below them (import-linter)
+	$(LINT_IMPORTS)
 
 typecheck:  ## mypy (keep it at zero errors)
 	mypy src
@@ -316,7 +323,7 @@ cloud-deploy:  ## deploy the current code to both, each after a copy of its data
 cloud-links:  ## the public links of both servers
 	@printf "landing page + booking + demo (/app/): "; $(MAKE) -s demo-link; printf "subscribers' platform (/app/):         "; $(MAKE) -s server-link
 
-.PHONY: help setup hooks test test-fast test-api lint typecheck backup local local-api local-app local-site \
+.PHONY: help setup hooks test test-fast test-api lint imports typecheck backup local local-api local-app local-site \
         local-stop api worker web local-docker local-docker-stop local-demo-data local-booking-google \
         local-llm-key clean-data train evaluate tune world mine-rules demo coverage-doc tradeoff text-experiment \
         text-supervised pseudo-member reason-weights server-status server-start server-stop server-ssh \

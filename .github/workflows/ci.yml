@@ -23,6 +23,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng
       - run: pip install -e ".[dev,ocr]"
       - run: ruff check src tests
+      - run: lint-imports  # the layer contracts in pyproject.toml
       - run: python -m pytest tests -q -n auto
         env:
           PYTHONPATH: .
@@ -42,3 +43,6 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run build:control
+      - run: npm run build:recovery
+      - run: npm run build:insights
+      - run: npm run check:bundles

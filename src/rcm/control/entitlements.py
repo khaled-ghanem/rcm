@@ -20,8 +20,6 @@ from fastapi import Depends, FastAPI, Query, Request
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from rcm.api.errors import ApiError
-from rcm.api.security import User
 from rcm.config.settings import KEY_PREFIXES, secret_value
 from rcm.control.models import ControlApiKey, OperatorAudit, Organization, ServiceSubscription
 from rcm.control.schemas import (
@@ -35,7 +33,8 @@ from rcm.control.schemas import (
 from rcm.control.service import audit
 from rcm.db.models import PlatformSetting
 from rcm.jsonutil import json_safe
-from rcm.platform.identity import require_owner
+from rcm.platform.errors import ApiError
+from rcm.platform.identity import User, require_owner
 from rcm.platform.metering.service import utc
 from rcm.platform.sql import insert_for
 

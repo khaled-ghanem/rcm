@@ -69,9 +69,16 @@ def evaluate(db, at: datetime | None = None) -> None:
                 continue
             limit = usage.get("monthly_limit")
             used = usage.get("used", 0) + usage.get("reserved", 0)
-            if limit is not None and ((limit == 0 and used > 0) or (limit > 0 and used >= limit * .8)):
-                add(customer.deployment_id, "api_quota", "critical" if used >= limit else "warning",
-                    {"service": usage["service"], "used": used, "limit": limit}, customer.id + ":" + usage["service"])
+            subject = customer.id + ":" + usage["service"]
+            if limit is None:
+                continue
+            if used > limit:  # past the plan: still served up to 105%, the overage is billed (decision 2026-11-10)
+                add(customer.deployment_id, "monthly_overage", "critical" if used * 100 > limit * 105 else "warning",
+                    {"service": usage["service"], "used": used, "limit": limit,
+                     "overage": max(usage.get("overage", 0), used - limit)}, subject)
+            elif limit > 0 and used >= limit * .8:
+                add(customer.deployment_id, "api_quota", "warning", {"service": usage["service"], "used": used,
+                                                                    "limit": limit}, subject)
     for invoice in db.scalars(select(Invoice).where(Invoice.state == "issued", Invoice.due_on < at.date(),
                                                    Invoice.collected_minor < Invoice.amount_minor)):
         add(None, "invoice_overdue", "warning", {"invoice_id": invoice.id,

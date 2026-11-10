@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from rcm.api.errors import ApiError
+from rcm.platform.errors import ApiError
 from rcm.platform.privacy.models import DataPolicy
 
 

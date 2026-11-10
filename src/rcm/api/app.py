@@ -20,7 +20,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from rcm.adapters.canonical import CanonicalRequest
 from rcm.admin import branches
 from rcm.advice.service import AdviceService
-from rcm.api.accounts import bootstrap_admin
 from rcm.api.admin_routes import register_admin_routes
 from rcm.api.api_keys import register_api_key_routes
 from rcm.api.auth_routes import register_auth_routes
@@ -30,9 +29,7 @@ from rcm.api.kb_routes import register_kb_routes
 from rcm.api.mfa_routes import register_mfa_routes
 from rcm.api.owner_routes import register_owner_routes
 from rcm.api.plan_routes import register_plan_routes
-from rcm.api.products import PROFILE_SERVICES, restrict_routes
-from rcm.api.schemas import ScoreResponse
-from rcm.api.security import ApiError, RateLimiter, User, create_token, current_user, require_role
+from rcm.api.products import restrict_routes
 from rcm.api.sso_routes import register_sso_routes
 from rcm.batch.jobs import run_batch, suffix_for
 from rcm.batch.storage import read_file, write_file
@@ -40,20 +37,25 @@ from rcm.booking.routes import register_booking_routes
 from rcm.booking.service import BookingService
 from rcm.claims.service import ClaimsService
 from rcm.config import Settings, get_settings
-from rcm.config.settings import secret_value
-from rcm.data.privacy import hash_identifier
+from rcm.config.settings import PROFILE_SERVICES, secret_value
 from rcm.db.crypto import MissingKey
 from rcm.db.member_history import member_history
 from rcm.db.models import Batch, ScoredLine, SupportSession, Tenant, UserAccount
 from rcm.db.review import record_unseen
-from rcm.db.session import create_schema, make_engine, make_session_factory
+from rcm.db.session import create_schema, make_engine, make_session_factory, schema_profile
 from rcm.dictation.service import DictationService
 from rcm.jsonutil import json_safe  # noqa: F401  (re-exported)
 from rcm.localize.factory import make_localizer
 from rcm.logging import configure_logging, get_logger
 from rcm.models.registry import Registry
+from rcm.models.schemas import ScoreResponse
 from rcm.models.service import ScoringService
 from rcm.outcomes.appeal import AppealService
+from rcm.outcomes.ingest import load_names
+from rcm.platform.accounts import bootstrap_admin
+from rcm.platform.errors import ApiError, RateLimiter
+from rcm.platform.hashing import hash_identifier
+from rcm.platform.identity import User, create_token, current_user, require_role
 from rcm.platform.metering.routes import register_routes as register_metering_routes
 from rcm.platform.metering.service import Meter
 from rcm.platform.operations.entitlements import stale as entitlements_stale
@@ -141,7 +143,7 @@ def create_app(
     app = FastAPI(title="RCM denial prevention", version="0.1.0", docs_url="/docs" if docs else None,
                   redoc_url=None, openapi_url="/openapi.json" if docs else None)
     engine = make_engine(secret_value(settings.database_url))
-    create_schema(engine)
+    create_schema(engine, profile=schema_profile(settings))
     app.state.settings = settings
     app.state.sessions = make_session_factory(engine)
     app.state.meter = Meter(app.state.sessions, settings)
@@ -164,6 +166,8 @@ def create_app(
                                          reviewer_client=reviewer_client(settings), secret=secret_value(settings.hash_secret))
     app.state.claims = ClaimsService(app.state.sessions,
                                     settings.registry_dir if "claims" in products else None, secret_value(settings.hash_secret))
+    # Insights without the model still cleans answer files with the served model's names (rcm.outcomes.ingest)
+    app.state.answer_names = load_names(settings.registry_dir) if "insights" in products else None
     app.state.store = configure_store(settings)  # S3 when a bucket is set (EC2), else data_dir
     app.state.privacy = PrivacyService(app.state.sessions, settings, app.state.store)
     app.state.dictation_limiter = RateLimiter(settings.dictation_per_minute, 60.0)
@@ -385,7 +389,8 @@ def create_app(
     register_outcome_routes(app, get_db, _work_dir, secret_value(settings.hash_secret))
 
     def _run_batch_task(batch_id: str, suffix: str, work_dir, lang: str) -> None:
-        run_batch(batch_id, app.state.sessions, app.state.service, work_dir, suffix, lang, app.state.localizer)
+        run_batch(batch_id, app.state.sessions, app.state.service, work_dir, suffix, lang, app.state.localizer,
+                  app.state.answer_names)
 
     def _owned_batch(db: Session, user: User, batch_id: str) -> Batch:
         batch = db.get(Batch, batch_id)
