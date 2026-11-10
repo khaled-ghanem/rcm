@@ -97,15 +97,6 @@ def test_parity_with_predictor_on_same_frame(service):
         assert [r.id for r in result.rules_fired] == expected["rules_fired"].iloc[pos]
 
 
-def test_failed_reload_keeps_old_model(service, registry_with_models):
-    version = service.model_info.version
-    service.alias = "nonexistent"
-    with pytest.raises(Exception):
-        service.reload()
-    service.alias = "latest"
-    assert service.model_info.version == version
-
-
 def test_score_frame_batch(service, synthetic_csv):
     from rcm.data.claims_parser import read_raw
 

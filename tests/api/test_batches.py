@@ -25,13 +25,6 @@ def test_upload_status_result_and_tenant_isolation(client, token, synthetic_csv,
     assert client.get(f"/v1/batches/{batch_id}", headers=token("viewer", tenant="other")).status_code == 404
 
 
-def test_bad_upload_marks_failed(client, token, tmp_path):
-    client.app.state.settings.data_dir = tmp_path
-    r = client.post("/v1/batches", files={"file": ("x.xlsx", b"junk", "application/octet-stream")}, headers=token())
-    status = client.get(f"/v1/batches/{r.json()['batch_id']}", headers=token("viewer")).json()
-    assert status["status"] == "failed" and status["error"]
-
-
 def test_result_before_done_and_unknown(client, token):
     assert client.get("/v1/batches/nope", headers=token("viewer")).status_code == 404
 
@@ -118,7 +111,8 @@ def test_upload_is_deleted_and_result_encrypted_with_a_data_key(client, token, s
 def test_failed_upload_is_deleted_too(client, token, tmp_path):
     client.app.state.settings.data_dir = tmp_path
     r = client.post("/v1/batches", files={"file": ("x.xlsx", b"junk", "application/octet-stream")}, headers=token())
-    assert client.get(f"/v1/batches/{r.json()['batch_id']}", headers=token("viewer")).json()["status"] == "failed"
+    status = client.get(f"/v1/batches/{r.json()['batch_id']}", headers=token("viewer")).json()
+    assert status["status"] == "failed" and status["error"]
     assert not list((tmp_path / "batches").glob("*.input*"))
 
 
