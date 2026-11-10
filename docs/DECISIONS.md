@@ -180,6 +180,9 @@ earlier one, only the later one is listed. The target architecture and hosting d
   database and identity, and no new paid resource. Why: the operator plane stays apart from clinical data.
 - 2026-11-09: One AWS server until the first paying customer, one Compose project per deployment; a production
   deployment moves to the Kingdom when the first customer signs (details in MASTER_PLAN.md, "Hosting").
+- 2026-11-10: Consultation booking on the static landing page is a free Google Calendar booking page,
+  embedded or linked (D1). No payment: PayPal and Paymob leave the site, and the booking backend leaves
+  the servers at step 3.4. Why: the Denial X-ray is free anyway, and a free scheduler needs no backend.
 
 ## Open questions
 
