@@ -43,10 +43,10 @@ make local                                  # API :8010 + platform :5173 + site 
 make worker                                 # queue worker, only with RCM_BATCH_MODE=queue
 make help                                   # every target, read from the ## comments in the Makefile
 make hooks                                  # once per clone: refuses direct pushes to main
-cd web && npm run dev                       # platform (app mode); dev:site, dev:control for the others
+cd web && npm run dev                       # platform; dev:site, dev:control, dev:recovery, dev:insights
 cd web && npm test                          # vitest
-cd web && npm run build                     # tsc -b, then the app and site builds; build:control for Control
-cd web && npm run lint                      # tsc --noEmit
+cd web && npm run build                     # app + site; also build:control, build:recovery, build:insights
+cd web && npm run lint                      # tsc --noEmit; npm run check:bundles after the two service builds
 ```
 
 Another API port with a dev sign-in: `RCM_API_TARGET=http://localhost:8010 VITE_DEV_TENANT=sandbox npx vite`
@@ -172,8 +172,8 @@ backup), `docker/` (images, compose files per server and per product), `alembic/
 - Comments are plain sentences about intent and edge cases.
 - Tests: pytest with synthetic data from `tests/synth.py`, frames from `tests/helpers.py`, session fixtures in
   `tests/conftest.py`, API clients and tokens from `tests/api/conftest.py`.
-- Web: React 18 + TypeScript + Vite, function components and hooks, no state library, no UI library, CSS in
-  `web/src/shared/styles.css` and `web/src/shared/site.css`, logical properties only, Latin digits.
+- Web: React 18 + TypeScript + Vite, hooks, no state or UI library; CSS layers `shared/tokens.css`, then
+  `shared/base.css`, then `app/app.css` or `site/site.css` (+ control.css); logical properties; Latin digits.
 - Errors are always `{"error": {"code", "message", "details"}}`. Commit only when asked; never commit to
   `main`.
 
