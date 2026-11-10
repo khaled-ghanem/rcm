@@ -5,10 +5,11 @@ import { json, type MfaChallenge } from "../shared/api/client";
 import { Logo } from "../shared/brand/Logo";
 import { LanguageToggle } from "../shared/components/LanguageToggle";
 import { useT } from "../shared/i18n";
+import Entitlements from "./Entitlements";
 import { useControlText, type Word } from "./words";
 import type { Alert, Audit, Customer, Deployment, Finance, Invoice, Overview, Page, UsageRow } from "./types";
 
-const PAGES: Page[] = ["overview", "customers", "usage", "finance", "servers", "backups", "alerts", "audit", "account"];
+const PAGES: Page[] = ["overview", "customers", "entitlements", "usage", "finance", "servers", "backups", "alerts", "audit", "account"];
 type Action = "deployment" | "contract" | "invoice" | "cost" | "payment";
 type Field = { name: string; label: Word; type?: string; options?: { value: string; label: string }[]; optional?: boolean };
 
@@ -59,7 +60,7 @@ function Dialog({ title, children, close }: { title: string; children: ReactNode
 
 const AUDIT_ACTIONS: Record<string, [string, string]> = {
   notification_retry_requested: ["Failed notifications queued again", "طلب إعادة إرسال التنبيهات المتعذرة"],
-  deployment_registered: ["Deployment registered", "تسجيل بيئة تشغيل"], agent_key_rotated: ["Agent key changed", "تغيير مفتاح الوكيل"], deployment_disabled: ["Agent disabled", "إيقاف الوكيل"], contract_recorded: ["Contract recorded", "تسجيل عقد"], contract_cancelled: ["Contract cancelled", "إلغاء عقد"], invoice_recorded: ["Invoice recorded", "تسجيل فاتورة"], invoice_payment: ["Payment recorded", "تسجيل تحصيل"], invoice_refund: ["Refund recorded", "تسجيل رد مبلغ"], invoice_voided: ["Invoice voided", "إلغاء فاتورة"], cost_recorded: ["Expense recorded", "تسجيل مصروف"], cost_voided: ["Expense voided", "إلغاء مصروف"], alert_acknowledged: ["Alert acknowledged", "تأكيد متابعة تنبيه"],
+  deployment_registered: ["Deployment registered", "تسجيل بيئة تشغيل"], agent_key_rotated: ["Agent key changed", "تغيير مفتاح الوكيل"], deployment_disabled: ["Agent disabled", "إيقاف الوكيل"], contract_recorded: ["Contract recorded", "تسجيل عقد"], contract_cancelled: ["Contract cancelled", "إلغاء عقد"], invoice_recorded: ["Invoice recorded", "تسجيل فاتورة"], invoice_payment: ["Payment recorded", "تسجيل تحصيل"], invoice_refund: ["Refund recorded", "تسجيل رد مبلغ"], invoice_voided: ["Invoice voided", "إلغاء فاتورة"], cost_recorded: ["Expense recorded", "تسجيل مصروف"], cost_voided: ["Expense voided", "إلغاء مصروف"], alert_acknowledged: ["Alert acknowledged", "تأكيد متابعة تنبيه"], organization_created: ["Organization added", "إضافة جهة"], organization_updated: ["Organization changed", "تعديل جهة"], subscription_created: ["Subscription added", "إضافة اشتراك"], subscription_updated: ["Subscription changed", "تعديل اشتراك"], api_key_issued: ["API key issued", "إصدار مفتاح API"], api_key_revoked: ["API key revoked", "إلغاء مفتاح API"],
 };
 const ALERTS: Record<string, [string, string]> = {
   stale_reservations: ["API processing reservations need review", "حجوزات استهلاك قديمة تحتاج مراجعة"],
@@ -76,6 +77,7 @@ const ALERTS: Record<string, [string, string]> = {
   invoice_overdue: ["An invoice is overdue", "فاتورة متأخرة عن السداد"],
   api_quota: ["API quota is nearly exhausted", "حصة الخدمة قاربت الانتهاء"],
   privacy_overdue: ["A privacy request needs attention", "طلب خصوصية متأخر يحتاج متابعة"],
+  entitlements_not_pulled: ["The deployment is not pulling its subscriptions and keys", "بيئة التشغيل لا تسحب اشتراكاتها ومفاتيحها"],
 };
 
 export default function ControlApp() {
@@ -99,7 +101,7 @@ export default function ControlApp() {
   const money = (value: number) => new Intl.NumberFormat(lang === "ar" ? "ar-SA" : "en-SA", { style: "currency", currency: "SAR" }).format(value / 100);
   const number = (value: number) => new Intl.NumberFormat(lang).format(value);
   const date = (value?: string | null) => value ? new Intl.DateTimeFormat(lang === "ar" ? "ar-SA-u-ca-gregory" : "en-GB", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value.length === 10 ? value + "T12:00:00Z" : value)) : t("never");
-  const label = (value: string) => (["production", "staging", "demo", "suite", "recovery", "prediction", "prior_auth", "claims", "documentation", "insights", "hosting", "ai", "support", "other", "active", "trial", "grace", "expired", "suspended", "scheduled", "issued", "void", "control", "completed", "failed", "running", "cancelled"] as string[]).includes(value) ? t(value as Word) : value;
+  const label = (value: string) => (["production", "staging", "demo", "suite", "recovery", "prior_auth", "claims", "documentation", "insights", "hosting", "ai", "support", "other", "active", "trial", "grace", "expired", "suspended", "scheduled", "issued", "void", "control", "completed", "failed", "running", "cancelled"] as string[]).includes(value) ? t(value as Word) : value;
   useEffect(() => {
     document.title = `${t(page)} · ${t("brand")}`;
   }, [page, lang]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -161,6 +163,7 @@ export default function ControlApp() {
         <Table headers={[t("customer"), t("environment"), t("members"), t("subscription"), t("activated"), t("lastSeen")]}>{customers.map((c) => <tr key={c.id}><td><strong>{c.name}</strong><small dir="ltr">{c.tenant_id}</small></td><td>{nodeName(c.deployment_id)}</td><td>{number(c.members)}</td><td>{c.subscriptions.map((s) => <span className="ctl-subscription" key={s.service}>{label(s.service)}: {label(s.state)}</span>)}</td><td>{c.activation.length ? c.activation.map((a) => label(a.service)).join("، ") : t("none")}</td><td>{date(c.seen_at)}</td></tr>)}</Table>
         {!customers.length && <p className="ctl-empty">{t("empty")}</p>}
       </Section>}
+      {page === "entitlements" && <Entitlements nodes={nodes} />}
       {page === "usage" && <Section title={t("usage")}><p className="ctl-hint">{t("usageHint")}</p>
         <Table headers={[t("customer"), t("product"), t("period"), t("used"), t("reserved"), t("limit"), t("requests")]}>{usageRows.map((u) => <tr key={`${u.customer_id}-${u.service}`}><td>{customerName(u.customer_id)}</td><td>{label(u.service)}</td><td dir="ltr">{u.period}</td><td>{number(u.used)}</td><td>{number(u.reserved)}</td><td>{u.monthly_limit == null ? t("unlimited") : <><span>{number(u.monthly_limit)}</span><progress value={u.used + u.reserved} max={Math.max(1, u.monthly_limit)} aria-label={`${customerName(u.customer_id)}: ${label(u.service)}`} /></>}</td><td>{number(u.completed_requests)}</td></tr>)}</Table>
       </Section>}

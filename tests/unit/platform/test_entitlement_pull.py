@@ -178,7 +178,9 @@ def test_a_deployment_that_stops_pulling_raises_an_alert(control, platform_setti
     codes = {a["code"] for a in control.get("/v1/control/overview").json()["alerts"]}
     assert "entitlements_not_pulled" in codes
     assert entitlements.sync_once(settings_for(platform_settings, node), product, control) == "applied"
-    assert "entitlements_not_pulled" not in {a["code"] for a in control.get("/v1/control/overview").json()["alerts"]}
+    overview = control.get("/v1/control/overview").json()
+    assert "entitlements_not_pulled" not in {a["code"] for a in overview["alerts"]}
+    assert overview["deployments"][0]["entitlements_pulled_at"] is not None  # shown on the Control page
     with control.app.state.sessions() as db:
         assert db.scalar(select(Alert).where(Alert.code == "entitlements_not_pulled")).state == "resolved"
 

@@ -21,6 +21,7 @@ from rcm.control.models import (
     Customer,
     CustomerUsage,
     Deployment,
+    EntitlementPull,
     Invoice,
     Notification,
     OperatorAudit,
@@ -34,13 +35,14 @@ from rcm.platform.identity import require_owner
 from rcm.platform.metering.service import digest, utc
 
 
-def node_public(node: Deployment, at: datetime | None = None) -> dict:
+def node_public(node: Deployment, at: datetime | None = None, pulled_at: datetime | None = None) -> dict:
+    """`pulled_at`: the deployment's last entitlement pull (rcm.control.pull), None when it never pulled."""
     at = at or datetime.now(UTC)
     return json_safe({"id": node.id, "name": node.name, "environment": node.environment, "product": node.product,
                       "region": node.region, "console_url": node.console_url, "key_prefix": node.key_prefix,
                       "enabled": node.enabled, "last_seen": node.last_seen, "observed_at": node.observed_at,
                       "stale": node.last_seen is None or (at - utc(node.last_seen)).total_seconds() > 300,
-                      "snapshot": node.snapshot})
+                      "snapshot": node.snapshot, "entitlements_pulled_at": pulled_at})
 
 
 def register_routes(app: FastAPI) -> None:
@@ -62,7 +64,8 @@ def register_routes(app: FastAPI) -> None:
             db.flush()
             nodes = db.scalars(select(Deployment).order_by(Deployment.name)).all()
             active_alerts = db.scalars(select(Alert).where(Alert.state == "open").order_by(Alert.last_seen.desc())).all()
-            return {"finance": finances(db, period), "deployments": [node_public(n) for n in nodes],
+            pulls = {p.deployment_id: p.pulled_at for p in db.scalars(select(EntitlementPull))}
+            return {"finance": finances(db, period), "deployments": [node_public(n, pulled_at=pulls.get(n.id)) for n in nodes],
                     "customers": db.scalar(select(func.count()).select_from(Customer)) or 0,
                     "alerts": [json_safe({"fingerprint": a.fingerprint, "deployment_id": a.deployment_id,
                          "code": a.code, "severity": a.severity, "state": a.state, "first_seen": a.first_seen,
