@@ -164,3 +164,65 @@ class OperatorAudit(Base):
     object_id: Mapped[str] = mapped_column(String(100))
     detail: Mapped[dict] = mapped_column(JSON, default=dict)
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+# ---- entitlements: Control is the source of organizations, service subscriptions and API keys ----------------------
+# Each product deployment pulls a signed snapshot of its own service (rcm.control.entitlements) and enforces it locally.
+
+
+class Organization(Base):
+    __tablename__ = "control_organizations"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=identifier)
+    tenant_id: Mapped[str] = mapped_column(String(64), unique=True)  # the id the deployments use
+    name: Mapped[str] = mapped_column(String(200))
+    kind: Mapped[str] = mapped_column(String(24), default="hospital")
+    status: Mapped[str] = mapped_column(String(16), default="active")  # active | suspended
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class ServiceSubscription(Base):
+    __tablename__ = "control_subscriptions"
+    __table_args__ = (UniqueConstraint("organization_id", "service", name="uq_control_subscription"),)
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=identifier)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("control_organizations.id"), index=True)
+    service: Mapped[str] = mapped_column(String(24))
+    plan: Mapped[str] = mapped_column(String(16), default="standard")  # standard | enterprise
+    status: Mapped[str] = mapped_column(String(16), default="active")  # trial | active | suspended | cancelled
+    starts_on: Mapped[date] = mapped_column(Date)
+    ends_on: Mapped[date] = mapped_column(Date)
+    grace_days: Mapped[int] = mapped_column(Integer, default=14)
+    seats: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    sites_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)  # branches it covers; None = all
+    per_minute: Mapped[int] = mapped_column(Integer, default=600)
+    monthly_limit: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    max_lines: Mapped[int] = mapped_column(Integer, default=200)
+    provider_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class ControlApiKey(Base):
+    """A hospital system's key for one service. Only its SHA-256 is kept; the key is shown once."""
+
+    __tablename__ = "control_api_keys"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=identifier)
+    organization_id: Mapped[str] = mapped_column(ForeignKey("control_organizations.id"), index=True)
+    service: Mapped[str] = mapped_column(String(24))
+    name: Mapped[str] = mapped_column(String(100))
+    prefix: Mapped[str] = mapped_column(String(16))
+    sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    role: Mapped[str] = mapped_column(String(16), default="operator")  # viewer | operator
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    provider_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class EntitlementPull(Base):
+    """When each deployment last fetched its snapshot (an alert fires when one stops pulling)."""
+
+    __tablename__ = "control_entitlement_pulls"
+    deployment_id: Mapped[str] = mapped_column(ForeignKey("control_deployments.id"), primary_key=True)
+    pulled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    version: Mapped[int] = mapped_column(Integer, default=0)

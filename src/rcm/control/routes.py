@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from rcm.api.errors import ApiError
 from rcm.api.security import User
 from rcm.control import alerts
+from rcm.control.entitlements import register_entitlement_routes
 from rcm.control.models import (
     Alert,
     Contract,
@@ -42,6 +43,8 @@ def node_public(node: Deployment, at: datetime | None = None) -> dict:
 
 
 def register_routes(app: FastAPI) -> None:
+    register_entitlement_routes(app)  # organizations, subscriptions, API keys (rcm.control.entitlements)
+
     def sessions(request):
         return request.app.state.sessions
 

@@ -11,7 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_SECRETS = {"change-me", "dev-secret", ""}
@@ -19,6 +19,11 @@ _DEFAULT_SECRETS = {"change-me", "dev-secret", ""}
 # operator's own application. The three API profiles serve hospital systems by key and only operator accounts.
 ProductProfile = Literal["suite", "recovery", "insights", "prior_auth", "claims", "documentation", "control"]
 API_PROFILES = frozenset({"prior_auth", "claims", "documentation"})
+# One service each: their entitlements come from Control (docs/ARCHITECTURE.md, "Control").
+SERVICE_PROFILES = frozenset({"recovery", "insights", "prior_auth", "claims", "documentation"})
+# An API key names its service: a deployment refuses another service's key before looking it up.
+KEY_PREFIXES = {"prior_auth": "tq_pa_", "claims": "tq_cl_", "documentation": "tq_doc_"}
+LEGACY_KEY_PREFIX = "tq_live_"  # issued by an organization's admin before Control; read until the cut-over
 RETIRED_PROFILES = {"prediction": "The prediction profile was split: set RCM_PRODUCT_PROFILE to prior_auth or claims"}
 
 
@@ -32,6 +37,12 @@ class Settings(BaseSettings):
     control_agent_url: str = ""
     control_agent_key: str = ""
     control_webhook_url: str = ""
+    # Control signs the entitlement snapshots with its Ed25519 private key (Control only, a secret; written by
+    # `python -m rcm.control.keys`); every product deployment verifies them with the public key.
+    control_signing_key: SecretStr = SecretStr("")
+    control_public_key: str = ""
+    entitlement_sync_seconds: int = Field(default=60, ge=10, le=3600)
+    entitlement_grace_hours: int = Field(default=72, ge=1, le=720)  # then a service profile in prod fails closed
     backup_dir: Path = Path("data/backups")
     backup_replica_dir: Path | None = None
     backup_keep_days: int = Field(default=14, ge=1, le=365)

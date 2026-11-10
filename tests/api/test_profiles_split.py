@@ -206,6 +206,11 @@ CONTROL = {
     ("POST", "/v1/me/mfa/activate"), ("POST", "/v1/me/mfa/disable"), ("POST", "/v1/me/mfa/recovery-codes"),
     ("POST", "/v1/me/mfa/setup"), ("DELETE", "/v1/me/sessions"), ("DELETE", "/v1/me/trusted-browsers"),
     ("GET", "/v1/site"),
+    ("GET", "/v1/control/organizations"), ("POST", "/v1/control/organizations"),
+    ("PUT", "/v1/control/organizations/{organization_id}"), ("GET", "/v1/control/subscriptions"),
+    ("POST", "/v1/control/subscriptions"), ("PUT", "/v1/control/subscriptions/{subscription_id}"),
+    ("GET", "/v1/control/api-keys"), ("POST", "/v1/control/api-keys"),
+    ("POST", "/v1/control/api-keys/{key_id}/revoke"),
 }
 PRODUCTS = ("recovery", "insights", "prior_auth", "claims", "documentation")
 OWN = {"recovery": OWN_RECOVERY, "insights": OWN_INSIGHTS, "prior_auth": OWN_PRIOR_AUTH, "claims": OWN_CLAIMS,
