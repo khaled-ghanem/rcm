@@ -18,6 +18,8 @@ from rcm.world import kb
 from rcm.world.base import BasePopulation
 from rcm.world.synthetic import WorldConfig, generate_world
 
+pytestmark = pytest.mark.slow  # builds a world and calls every route
+
 _spec = importlib.util.spec_from_file_location("world_fixtures", Path(__file__).parents[1] / "unit" / "world" / "conftest.py")
 _fixtures = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_fixtures)

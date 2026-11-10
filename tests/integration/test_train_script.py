@@ -1,9 +1,13 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from rcm.config import get_settings
 from rcm.data.clean_cli import main as clean_main
 from rcm.models.registry import Registry
+
+pytestmark = pytest.mark.slow  # trains, compares and serves models through the scripts
 
 ROOT = Path(__file__).resolve().parents[2]
 

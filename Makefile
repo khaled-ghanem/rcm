@@ -4,13 +4,19 @@ SHELL := /bin/bash
 PY ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python)
 RAW ?= data/raw/approval_data_sent_to_cand.csv
 
-.PHONY: world text-supervised tradeoff coverage-doc setup test lint typecheck clean-data train evaluate tune pseudo-member text-experiment reason-weights mine-rules demo api worker web up down
+.PHONY: world text-supervised tradeoff coverage-doc setup test test-fast test-api lint typecheck clean-data train evaluate tune pseudo-member text-experiment reason-weights mine-rules demo api worker web up down
 
 setup:
 	$(PY) -m pip install -e ".[dev]"
 
 test:
 	$(PY) -m pytest tests -q
+
+test-fast:  ## the suite without the slow tests (markers in pytest.ini)
+	$(PY) -m pytest tests -q -m "not slow"
+
+test-api:  ## only the tests under tests/api
+	$(PY) -m pytest tests -q -m api
 
 lint:
 	ruff check src tests

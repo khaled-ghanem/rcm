@@ -22,6 +22,7 @@ def loaded(client, token, synthetic_csv, tmp_path):
     return r.json()["batch_id"]
 
 
+@pytest.mark.slow
 def test_adjudicated_upload_is_kept_apart_from_the_auditor_history(client, token, loaded):
     assert client.get(f"/v1/batches/{loaded}", headers=token("viewer")).json()["status"] == "done"
     audit = client.get("/v1/batches", headers=token("viewer")).json()["batches"]
@@ -39,6 +40,7 @@ def test_file_without_answers_is_refused_with_a_clear_message(client, token, syn
     assert status["status"] == "failed" and "no payer answers" in status["error"]
 
 
+@pytest.mark.slow
 def test_intelligence_has_the_executive_blocks(client, token, loaded):
     body = client.get("/v1/outcomes/intelligence?min_lines=5", headers=token("viewer")).json()
     assert body["empty"] is False
@@ -52,6 +54,7 @@ def test_intelligence_has_the_executive_blocks(client, token, loaded):
         assert row["owner_label"] and row["action_label"]
 
 
+@pytest.mark.slow
 def test_intelligence_is_arabic_without_english_words(client, token, loaded):
     body = client.get("/v1/outcomes/intelligence?lang=ar&min_lines=5", headers=token("viewer")).json()
     labels = [r[k] for r in body["reasons"] + body["hotspots"] + body["by_reason"] for k in r if k.endswith("_label") and k != "label"]
@@ -64,11 +67,13 @@ def test_intelligence_before_any_upload_is_empty(client, token):
     assert client.get("/v1/outcomes/recovery/cases", headers=token("viewer")).json()["cases"] == []
 
 
+@pytest.mark.slow
 def test_tenants_never_see_each_others_outcomes(client, token, loaded):
     other = client.get("/v1/outcomes/intelligence", headers=token("viewer", tenant="other")).json()
     assert other == {"empty": True}
 
 
+@pytest.mark.slow
 def test_filter_by_payer_and_month(client, token, loaded):
     scope = client.get("/v1/outcomes/intelligence?min_lines=5", headers=token("viewer")).json()["scope"]
     payer = scope["payers"][0]["value"]
@@ -78,6 +83,7 @@ def test_filter_by_payer_and_month(client, token, loaded):
     assert client.get("/v1/outcomes/intelligence?from_month=2020-13x", headers=token("viewer")).status_code == 422
 
 
+@pytest.mark.slow
 def test_recovery_cases_and_summary(client, token, loaded):
     body = client.get("/v1/outcomes/recovery/cases?page_size=10", headers=token("viewer")).json()
     assert body["total"] > 0 and len(body["cases"]) <= 10
@@ -90,6 +96,7 @@ def test_recovery_cases_and_summary(client, token, loaded):
     assert summary["counts"]["open"] == summary["cases"]
 
 
+@pytest.mark.slow
 def test_case_status_tracking_and_recovery_rate(client, token, loaded):
     case = client.get("/v1/outcomes/recovery/cases", headers=token("viewer")).json()["cases"][0]
     put = lambda **b: client.put("/v1/outcomes/recovery/status", json={"case_id": case["case_id"], **b}, headers=token("operator"))  # noqa: E731
@@ -103,12 +110,14 @@ def test_case_status_tracking_and_recovery_rate(client, token, loaded):
     assert summary["recovered_amount"] == 50 and summary["counts"]["recovered"] == 1 and summary["recovery_rate"] > 0
 
 
+@pytest.mark.slow
 def test_status_needs_operator_and_an_existing_case(client, token, loaded):
     body = {"case_id": "nope|X", "status": "closed"}
     assert client.put("/v1/outcomes/recovery/status", json=body, headers=token("operator")).status_code == 404
     assert client.put("/v1/outcomes/recovery/status", json=body, headers=token("viewer")).status_code == 403
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("lang", ["en", "ar"])
 def test_letter_falls_back_to_the_template_without_a_model(client, token, loaded, lang):
     case = client.get(f"/v1/outcomes/recovery/cases?lang={lang}", headers=token("viewer")).json()["cases"][0]
@@ -120,6 +129,7 @@ def test_letter_falls_back_to_the_template_without_a_model(client, token, loaded
         assert sum("a" <= c.lower() <= "z" for c in letter["subject"]) == 0
 
 
+@pytest.mark.slow
 def test_drill_down_filters_and_the_lines_behind_the_view(client, token, loaded):
     body = client.get("/v1/outcomes/intelligence?min_lines=5", headers=token("viewer")).json()
     reason = body["reasons"][0]["reason_group"]

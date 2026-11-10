@@ -61,6 +61,8 @@ Every command exists for both: write `server-` for the dev server or `demo-` for
 | `make setup` | Installs the Python package and the development tools |
 | `make hooks` | Once per clone: installs the pre-push hook that refuses direct pushes to main |
 | `make test` | The Python tests (about 8 minutes) |
+| `make test-fast` | The Python tests without those marked slow (the inner loop) |
+| `make test-api` | Only the API tests (tests/api) |
 | `make lint` / `make typecheck` | ruff / mypy |
 | `cd web && npm test` | The web tests |
 | `make clean-data` | Cleans the raw export (data/raw) into data/processed |

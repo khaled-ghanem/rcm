@@ -61,3 +61,13 @@ def predictor(registry_with_models):
     from rcm.models.predict import Predictor
 
     return Predictor(registry_with_models.load("full"), registry_with_models.load("no_clinical"))
+
+
+API_DIR = ROOT / "tests" / "api"
+
+
+def pytest_collection_modifyitems(config, items):
+    # Every test under tests/api gets the "api" marker from its path, so the files need no decorator.
+    for item in items:
+        if API_DIR in item.path.parents:
+            item.add_marker(pytest.mark.api)

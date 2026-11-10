@@ -33,6 +33,8 @@ dash characters.
 python3.12 -m venv .venv && make setup      # editable install with the dev extras
 # optional extras: pip install -e ".[postgres,claude,aws,local-llm,dictation,ocr]"
 make test                                   # whole suite, about 13 minutes
+make test-fast                              # without the tests marked slow (pytest.ini markers)
+make test-api                               # only tests/api (marked api by tests/conftest.py)
 .venv/bin/python -m pytest tests/unit/rules/test_rules.py -q -k name   # one test
 make lint                                   # ruff check src tests
 make typecheck                              # mypy src (keep it at zero errors)
@@ -89,8 +91,8 @@ in web. CI (`.github/workflows/ci.yml`) runs pytest on Python 3.12 and the web t
 client, i18n, brand, styles, products), `test/` (vitest); `main.tsx` picks the build from `VITE_TARGET`. Other
 folders: `ml/` (training, evaluation, world and report scripts), `scripts/` (S3 and Hugging Face sync,
 backup), `docker/` (images, compose files per server and per product), `alembic/` (migrations), `rules/`
-(`rules.yaml` seeds tenants; `candidates.yaml` is never loaded), `tests/` (unit, api, integration, leakage,
-parity; `synth.py`, `helpers.py`, `conftest.py`).
+(`rules.yaml` seeds tenants; `candidates.yaml` is never loaded), `tests/` (unit, api, integration, leakage;
+`synth.py`, `helpers.py`, `conftest.py`).
 
 ## Architecture in brief
 

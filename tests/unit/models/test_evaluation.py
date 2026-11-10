@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+import pytest
 
 from rcm.models.evaluation import _slice_table, evaluate_partition, render_markdown, service_rate_baseline
 
@@ -32,6 +33,7 @@ def test_render_markdown(predictor, partitions):
     assert "## valid" in text and "pr_auc" in text and "_empty partition_" in text
 
 
+@pytest.mark.slow
 def test_script_runs(synthetic_csv, tmp_path, monkeypatch):
     from pathlib import Path
 
