@@ -7,8 +7,10 @@ import { AppErrorBoundary } from "./components/AppErrorBoundary";
 import { AuthProvider } from "./auth";
 import { LanguageProvider } from "../shared/i18n";
 import "../shared/fonts";
-import "../shared/styles.css";
-import "../shared/site.css";
+// the CSS layers (docs/ARCHITECTURE.md, "Web app"): tokens, base, then the platform's own (also recovery and insights)
+import "../shared/tokens.css";
+import "../shared/base.css";
+import "./app.css";
 
 installChunkRecovery();
 

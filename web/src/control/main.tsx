@@ -6,8 +6,10 @@ import { installChunkRecovery } from "../app/chunkRecovery";
 import { AppErrorBoundary } from "../app/components/AppErrorBoundary";
 import { LanguageProvider } from "../shared/i18n";
 import "../shared/fonts";
-import "../shared/styles.css";
-import "../shared/site.css";
+// the CSS layers (docs/ARCHITECTURE.md, "Web app"): tokens, base, the platform's (sign-in, two-step, consoles), Control's
+import "../shared/tokens.css";
+import "../shared/base.css";
+import "../app/app.css";
 import "./control.css";
 import ControlApp from "./App";
 

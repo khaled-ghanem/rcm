@@ -1,0 +1,92 @@
+/* ------------------------------------------------------------------
+   Teriaq design system, layer 1 of 4: the tokens (custom properties, and the colour scheme they belong to) for
+   every build. Teal carries action, gold marks money won back, the night tones carry the brand surfaces (hero,
+   sign-in, admin bar), deep blue marks official (national) sources, and the status colours are reserved for status.
+   Spacing is a 4/8 scale (--s-*). Headings use the display face (Readex Pro), text the reading face (IBM Plex Sans
+   Arabic); both carry Arabic and Latin. Then base.css, then app.css (the platform and Control) or site.css (the
+   marketing site); Control adds control.css. Every rule uses logical properties (inline = reading direction), so
+   Arabic and English share one stylesheet. Motion is decoration only: prefers-reduced-motion turns it off.
+------------------------------------------------------------------- */
+:root {
+  color-scheme: light;
+  --bg: #f4f7f7;
+  --surface: #ffffff;
+  --surface-2: #eff4f4;
+  --surface-3: #e5ecec;
+  --ink: #0a1c24;
+  --muted: #4a5c66;
+  --muted-2: #66767f;
+  --line: #e0e7e7;
+  --line-strong: #cad5d5;
+  --accent: #0e7c7b;
+  --accent-strong: #0a5f5e;
+  --accent-bright: #19b3a3;
+  --accent-ink: #ffffff;
+  --accent-soft: #e4f3f0;
+  --gold: #c27812;
+  --gold-bright: #f2b14a;
+  --gold-soft: #fdf2df;
+  --night: #061820;
+  --night-ink: #e9f4f3;
+  --night-muted: #9cb6ba;
+  --brand-deep: #0b2a4a;
+  --brand-deep-ink: #ffffff;
+  --green-bg: #e7f5ee; --green: #067647;
+  --yellow-bg: #fdf2e1; --yellow: #9a5600;
+  --red-bg: #fcecea; --red: #b42318;
+  --blue-bg: #edf1fd; --blue: #2c4aae;
+  --grey-bg: #edf1f3; --grey: #4a5c66;
+  --fam-MN: #4a5fc1; --fam-SE: #9a4fb0; --fam-CV: #1f8a9a; --fam-BE: #8a6a2f; --fam-AD: #5f6f86;
+  --shadow: 0 1px 2px rgb(10 28 36 / .04);
+  --shadow-sm: 0 1px 2px rgb(10 28 36 / .04), 0 4px 14px rgb(10 28 36 / .04);
+  --shadow-raised: 0 2px 6px rgb(10 28 36 / .04), 0 18px 44px rgb(10 28 36 / .09);
+  --shadow-lg: 0 30px 80px rgb(6 24 32 / .24);
+  --ring: 0 0 0 4px color-mix(in srgb, var(--accent) 24%, transparent);
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 18px;
+
+  --s-1: .25rem; --s-2: .5rem; --s-3: .75rem; --s-4: 1rem; --s-5: 1.5rem; --s-6: 2rem; --s-7: 3rem; --s-8: 4rem;
+
+  --font: "IBM Plex Sans Arabic", "Segoe UI", "Helvetica Neue", Arial, system-ui, sans-serif;
+  --font-display: "Readex Pro", "IBM Plex Sans Arabic", "Segoe UI", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --leading: 1.6;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --header-h: 4.25rem;
+  --content-max: 82rem;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #071417;
+    --surface: #0e1f23;
+    --surface-2: #14292e;
+    --surface-3: #1b3439;
+    --ink: #e6efee;
+    --muted: #a7babd;
+    --muted-2: #8fa3a7;
+    --line: #20363b;
+    --line-strong: #2f4b51;
+    --accent: #3cc3b2;
+    --accent-strong: #7fdccf;
+    --accent-bright: #3cc3b2;
+    --accent-ink: #052421;
+    --accent-soft: #123735;
+    --gold: #f2b14a;
+    --gold-soft: #3a2b12;
+    --night: #040e11;
+    --brand-deep: #9cc3ec;
+    --brand-deep-ink: #0b1d33;
+    --green-bg: #12372a; --green: #7fd69a;
+    --yellow-bg: #3b2d10; --yellow: #f0c46a;
+    --red-bg: #43201e; --red: #ff9a92;
+    --blue-bg: #1c2a52; --blue: #a9bcff;
+    --grey-bg: #1f3438; --grey: #b4c3c5;
+    --fam-MN: #8d9cf0; --fam-SE: #cf93e2; --fam-CV: #5fc7d6; --fam-BE: #d1b273; --fam-AD: #a2b2c8;
+    --shadow: 0 1px 2px rgb(0 0 0 / .3);
+    --shadow-sm: 0 1px 2px rgb(0 0 0 / .3), 0 4px 14px rgb(0 0 0 / .2);
+    --shadow-raised: 0 2px 6px rgb(0 0 0 / .3), 0 18px 44px rgb(0 0 0 / .35);
+    --shadow-lg: 0 30px 80px rgb(0 0 0 / .5);
+  }
+}
