@@ -31,6 +31,7 @@ from rcm.api import grants
 from rcm.api.accounts import AccountError, create_account
 from rcm.api.mfa_routes import finish_sign_in
 from rcm.api.security import ApiError, RateLimiter, User, require_role
+from rcm.config.settings import secret_value
 from rcm.db.models import AuditLog, Invitation, SsoConnection, SsoLogin, UserAccount
 from rcm.logging import get_logger
 from rcm.platform.identity import require_owner
@@ -159,7 +160,7 @@ def register_sso_routes(app: FastAPI) -> None:
             row.provider, row.issuer, row.client_id = body.provider, issuer, body.client_id.strip()
             row.directory = body.directory.strip().lower() if body.provider == "entra" and body.directory else None
             if body.client_secret:
-                row.client_secret = sso.seal(body.client_secret.strip(), settings.hash_secret)
+                row.client_secret = sso.seal(body.client_secret.strip(), secret_value(settings.hash_secret))
             row.domains, row.join, row.default_role = domains, body.join, body.default_role
             row.enforce, row.active = body.enforce, body.active
             row.updated_by, row.updated_at = user.user_id, datetime.now(UTC)
@@ -255,7 +256,7 @@ def register_sso_routes(app: FastAPI) -> None:
                 found = sso.discover(conn.issuer, request.app.state.sso_http)
                 id_token = sso.exchange(found, request.app.state.sso_http, code=code, verifier=login.verifier,
                                         redirect_uri=redirect_uri(request), client_id=conn.client_id,
-                                        client_secret=sso.unseal(conn.client_secret, settings.hash_secret))
+                                        client_secret=sso.unseal(conn.client_secret, secret_value(settings.hash_secret)))
                 person = sso.validate(id_token, found, request.app.state.sso_http, client_id=conn.client_id,
                                       nonce=login.nonce, provider=conn.provider, directory=conn.directory,
                                       domains=conn.domains or [])

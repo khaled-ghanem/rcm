@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from rcm.claims.service import ClaimsService
+from rcm.config.settings import secret_value
 from rcm.world import kb
 from rcm.world.base import BasePopulation
 from rcm.world.synthetic import WorldConfig, generate_world
@@ -23,7 +24,7 @@ APPROVALS = "pa_ref,member_id,payer,service_code,approved_qty,decided_on,valid_u
 @pytest.fixture()
 def app_client(client, settings):
     """The app with a claims service that has no model, whatever the local registry holds."""
-    client.app.state.claims = ClaimsService(client.app.state.sessions, None, settings.hash_secret)
+    client.app.state.claims = ClaimsService(client.app.state.sessions, None, secret_value(settings.hash_secret))
     return client
 
 

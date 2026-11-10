@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from rcm.api.app import create_app
 from rcm.api.security import create_token
 from rcm.config import Settings
+from rcm.config.settings import secret_value
 from rcm.models.service import ScoringService
 
 
@@ -28,5 +29,5 @@ def client(settings, service):
 @pytest.fixture()
 def token(settings):
     def make(role="operator", tenant="demo", exp=60):
-        return {"Authorization": "Bearer " + create_token(settings.jwt_secret, "u1", tenant, role, exp)}
+        return {"Authorization": "Bearer " + create_token(secret_value(settings.jwt_secret), "u1", tenant, role, exp)}
     return make

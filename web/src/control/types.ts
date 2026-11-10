@@ -1,7 +1,7 @@
-export type Page = "overview" | "customers" | "usage" | "finance" | "servers" | "backups" | "alerts" | "audit" | "account";
+export type Page = "overview" | "customers" | "entitlements" | "usage" | "finance" | "servers" | "backups" | "alerts" | "audit" | "account";
 export interface Deployment {
   id: string; name: string; environment: string; product: string; region: string; console_url: string | null;
-  last_seen: string | null; stale: boolean; enabled: boolean;
+  last_seen: string | null; stale: boolean; enabled: boolean; entitlements_pulled_at?: string | null;
   snapshot: {
     release?: string; api_ready?: boolean; requests?: number; errors?: number;
     host?: { cpu_percent: number | null; memory_percent: number | null; disk_percent: number; disk_free_bytes: number };
@@ -36,3 +36,16 @@ export interface Finance {
   costs: { id: string; period: string; category: string; amount_minor: number; reference: string }[];
 }
 export interface Audit { id: number; actor: string; action: string; object_id: string; occurred_at: string }
+export type Service = "recovery" | "insights" | "prior_auth" | "claims" | "documentation";
+export type KeyService = "prior_auth" | "claims" | "documentation";
+export interface Organization { id: string; tenant_id: string; name: string; kind: string; status: "active" | "suspended"; created_at: string }
+export interface ServiceSubscription {
+  id: string; organization_id: string; service: Service; plan: "standard" | "enterprise";
+  status: "trial" | "active" | "suspended" | "cancelled"; starts_on: string; ends_on: string; grace_days: number;
+  seats: number | null; sites_limit: number | null; per_minute: number; monthly_limit: number | null; max_lines: number;
+  provider_id: string | null; updated_at: string;
+}
+export interface ControlKey {
+  id: string; organization_id: string; service: KeyService; name: string; prefix: string; role: "viewer" | "operator";
+  expires_at: string; revoked_at: string | null; provider_id: string | null; created_by: string; created_at: string;
+}

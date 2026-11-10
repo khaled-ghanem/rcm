@@ -40,6 +40,7 @@ _SHARED = re.compile(
     r"|workspace(/(members|claim-ownership|transfer))?|privacy/.*)$"
 )
 _KB = r"admin/kb/.*"
+_LOCAL_REVOKE = re.compile(r"^/v1/owner/tenants/[^/]+/api-keys/[^/]+/revoke$")  # the operator's emergency revoke
 _CODE_LOOKUP = re.compile(r"^/v1/codes/(search|icd/[^/]+|sbs/[^/]+)$")
 _RECOVERY = re.compile(
     rf"^/v1/(recovery/.*|ask/[^/]+(/(open|answer))?|me/(payers|departments)|{_KB}|admin/settings/recovery"
@@ -68,6 +69,8 @@ def route_enabled(profile: ProductProfile, method: str, path: str) -> bool:
         return path in {"/healthz", "/readyz", "/v1/me", "/v1/site"} or bool(re.fullmatch(
             r"/v1/(control/.*|auth/(options|login|refresh|logout|mfa(/.*)?)|me/(sessions|mfa(/.*)?|trusted-browsers))", path))
     if _SHARED.fullmatch(path) or (method == "GET" and path == "/v1/site"):
+        return True
+    if profile in API_PROFILES and method == "POST" and _LOCAL_REVOKE.fullmatch(path):
         return True
     if profile == "recovery":
         return bool(_RECOVERY.fullmatch(path)) or (method, path) in _CLAIMS_STORAGE or (

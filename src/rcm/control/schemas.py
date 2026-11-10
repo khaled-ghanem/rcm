@@ -156,3 +156,59 @@ class CostIn(Strict):
 
 class ReasonIn(Strict):
     reason: str = Field(min_length=8, max_length=300)
+
+
+# ---- entitlements issued by Control ---------------------------------------------------------------------------------
+ServiceName = Literal["recovery", "insights", "prior_auth", "claims", "documentation"]
+KeyService = Literal["prior_auth", "claims", "documentation"]
+TENANT_ID = r"^[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]$"
+
+
+class OrganizationIn(Strict):
+    tenant_id: str = Field(pattern=TENANT_ID)
+    name: str = Field(min_length=1, max_length=200)
+    kind: Literal["hospital", "medical_complex", "clinic", "lab", "radiology", "group", "other"] = "hospital"
+
+
+class OrganizationUpdate(Strict):
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    kind: Literal["hospital", "medical_complex", "clinic", "lab", "radiology", "group", "other"] | None = None
+    status: Literal["active", "suspended"] | None = None
+    reason: str = Field(min_length=8, max_length=300)
+
+
+class SubscriptionTerms(Strict):
+    plan: Literal["standard", "enterprise"] = "standard"
+    status: Literal["trial", "active", "suspended", "cancelled"] = "active"
+    starts_on: date
+    ends_on: date
+    grace_days: int = Field(default=14, ge=0, le=90)
+    seats: int | None = Field(default=None, ge=0, le=100_000)
+    sites_limit: int | None = Field(default=None, ge=1, le=1000)
+    per_minute: int = Field(default=600, ge=1, le=100_000)
+    monthly_limit: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    max_lines: int = Field(default=200, ge=1, le=500)
+    provider_id: str | None = Field(default=None, min_length=1, max_length=100)
+
+    @model_validator(mode="after")
+    def dates(self):
+        if self.ends_on < self.starts_on:
+            raise ValueError("subscription end precedes start")
+        return self
+
+
+class SubscriptionIn(SubscriptionTerms):
+    organization_id: UUID
+    service: ServiceName
+
+
+class SubscriptionUpdate(SubscriptionTerms):
+    reason: str = Field(min_length=8, max_length=300)
+
+
+class ApiKeyIn(Strict):
+    organization_id: UUID
+    service: KeyService
+    name: str = Field(min_length=1, max_length=100)
+    role: Literal["viewer", "operator"] = "operator"
+    expires_at: AwareDatetime | None = None  # 90 days when omitted, at most 366

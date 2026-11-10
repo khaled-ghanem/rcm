@@ -99,7 +99,8 @@ questions in [DECISIONS.md](DECISIONS.md). The current refactor steps are in
 
 ## Platform, security and Control
 
-- Control issues subscriptions, keys and licences (MASTER_PLAN step 2.3); reporter mode supports SQLite only.
+- Control pages for organizations, subscriptions and keys (step 2.3b); per-key usage in the heartbeat;
+  reporter mode supports SQLite only.
 - Postgres row-level security for tenant isolation.
 - Privacy: retention-based clinical erasure (claims and documents after N months), model unlearning,
   third-party erasure integrations; older unlinked prediction scores are a coverage gap.

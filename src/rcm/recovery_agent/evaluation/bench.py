@@ -28,6 +28,7 @@ from xml.sax.saxutils import escape
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from rcm.config.settings import secret_value
 from rcm.db.models import Tenant
 from rcm.db.world_models import (
     ORIGIN_SYNTHETIC,
@@ -862,7 +863,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.export:
         print("exported:", export_files(args.export), "->", args.export)
         return 0
-    engine = make_engine(get_settings().database_url)
+    engine = make_engine(secret_value(get_settings().database_url))
     create_schema(engine)
     sessions = make_session_factory(engine)
     if args.write:

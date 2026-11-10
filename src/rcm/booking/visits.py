@@ -22,6 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
 from rcm.booking.store import CONFIRMED, PAID, Booking, SiteVisit, open_store
+from rcm.config.settings import secret_value
 
 LONG_ID = re.compile(r"^[0-9A-Za-z_-]{16,}$")  # a booking id in /book/return/<id>: counted as one page
 PATH_CHARS = re.compile(r"^[/A-Za-z0-9:_.\-]*$")
@@ -87,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--days", type=int, default=30)
     args = ap.parse_args(argv)
     settings = get_settings()
-    result = report(open_store(settings.booking_database_url, Path(settings.data_dir)), max(1, args.days))
+    result = report(open_store(secret_value(settings.booking_database_url), Path(settings.data_dir)), max(1, args.days))
     print(f"since {result['since']}: {result['views']} page views, {result['booked']} meetings booked")
     for title, rows in (("by source", result["by_source"]), ("by page", result["by_page"])):
         print(f"\n{title}:")

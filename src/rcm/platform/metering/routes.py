@@ -11,6 +11,7 @@ from rcm.api.security import ApiError, User, require_role
 from rcm.db.models import AuditLog, Tenant
 from rcm.platform.identity import require_owner
 from rcm.platform.metering.models import UsagePlan
+from rcm.platform.operations.entitlements import refuse_if_managed
 
 
 class PlanIn(BaseModel):
@@ -37,6 +38,7 @@ def register_routes(app: FastAPI) -> None:
     @app.put("/v1/owner/tenants/{tenant_id}/api-plans/{service}")
     def save_plan(tenant_id: str, service: Literal["prior_auth", "claims"], body: PlanIn, request: Request,
                   user: User = Depends(require_owner)):
+        refuse_if_managed(request.app.state.settings)
         with request.app.state.sessions.begin() as db:
             if db.get(Tenant, tenant_id) is None:
                 raise ApiError(404, "not_found", "Organization not found")

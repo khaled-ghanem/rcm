@@ -9,6 +9,7 @@ from sqlalchemy import inspect, select
 
 from rcm.api.errors import ApiError
 from rcm.api.security import create_token
+from rcm.config.settings import secret_value
 from rcm.control.app import create_control_app
 from rcm.control.models import Customer, Invoice, Notification
 from rcm.control.notifications import deliver
@@ -66,7 +67,7 @@ def test_control_has_a_separate_schema_and_no_patient_routes(control):
 
 def test_operator_authentication_and_mfa_are_required(control):
     assert control.get("/v1/control/overview", headers={"Authorization": ""}).status_code == 401
-    other = create_token(control.app.state.settings.jwt_secret, "operator-admin", "other", "admin", console="admin")
+    other = create_token(secret_value(control.app.state.settings.jwt_secret), "operator-admin", "other", "admin", console="admin")
     assert control.get("/v1/control/overview", headers={"Authorization": "Bearer " + other}).status_code in {401, 403}
     control.app.state.settings.mfa_required = True
     login = control.post("/v1/auth/login", json={"username": "operator-admin", "password": "Synthetic-Test-Password-123", "console": "admin"})

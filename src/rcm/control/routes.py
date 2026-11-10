@@ -12,7 +12,9 @@ from sqlalchemy.exc import IntegrityError
 
 from rcm.api.errors import ApiError
 from rcm.api.security import User
+from rcm.config.settings import secret_value
 from rcm.control import alerts
+from rcm.control.entitlements import register_entitlement_routes
 from rcm.control.models import (
     Alert,
     Contract,
@@ -20,11 +22,13 @@ from rcm.control.models import (
     Customer,
     CustomerUsage,
     Deployment,
+    EntitlementPull,
     Invoice,
     Notification,
     OperatorAudit,
     Receipt,
 )
+from rcm.control.pull import register_pull_route
 from rcm.control.schemas import ContractIn, CostIn, DeploymentIn, Heartbeat, InvoiceIn, PaymentIn, ReasonIn
 from rcm.control.service import audit, finances, public_invoice, record_payment, register_deployment
 from rcm.jsonutil import json_safe
@@ -32,16 +36,20 @@ from rcm.platform.identity import require_owner
 from rcm.platform.metering.service import digest, utc
 
 
-def node_public(node: Deployment, at: datetime | None = None) -> dict:
+def node_public(node: Deployment, at: datetime | None = None, pulled_at: datetime | None = None) -> dict:
+    """`pulled_at`: the deployment's last entitlement pull (rcm.control.pull), None when it never pulled."""
     at = at or datetime.now(UTC)
     return json_safe({"id": node.id, "name": node.name, "environment": node.environment, "product": node.product,
                       "region": node.region, "console_url": node.console_url, "key_prefix": node.key_prefix,
                       "enabled": node.enabled, "last_seen": node.last_seen, "observed_at": node.observed_at,
                       "stale": node.last_seen is None or (at - utc(node.last_seen)).total_seconds() > 300,
-                      "snapshot": node.snapshot})
+                      "snapshot": node.snapshot, "entitlements_pulled_at": pulled_at})
 
 
 def register_routes(app: FastAPI) -> None:
+    register_entitlement_routes(app)  # organizations, subscriptions, API keys (rcm.control.entitlements)
+    register_pull_route(app)  # each deployment's signed snapshot (rcm.control.pull)
+
     def sessions(request):
         return request.app.state.sessions
 
@@ -57,13 +65,14 @@ def register_routes(app: FastAPI) -> None:
             db.flush()
             nodes = db.scalars(select(Deployment).order_by(Deployment.name)).all()
             active_alerts = db.scalars(select(Alert).where(Alert.state == "open").order_by(Alert.last_seen.desc())).all()
-            return {"finance": finances(db, period), "deployments": [node_public(n) for n in nodes],
+            pulls = {p.deployment_id: p.pulled_at for p in db.scalars(select(EntitlementPull))}
+            return {"finance": finances(db, period), "deployments": [node_public(n, pulled_at=pulls.get(n.id)) for n in nodes],
                     "customers": db.scalar(select(func.count()).select_from(Customer)) or 0,
                     "alerts": [json_safe({"fingerprint": a.fingerprint, "deployment_id": a.deployment_id,
                          "code": a.code, "severity": a.severity, "state": a.state, "first_seen": a.first_seen,
                          "last_seen": a.last_seen, "acknowledged_by": a.acknowledged_by, "detail": a.detail})
                                for a in active_alerts],
-                    "notifications": {"configured": bool(request.app.state.settings.control_webhook_url),
+                    "notifications": {"configured": bool(secret_value(request.app.state.settings.control_webhook_url)),
                         "pending": db.scalar(select(func.count()).select_from(Notification).where(Notification.state != "sent")) or 0}}
 
     @app.get("/v1/control/customers")
@@ -77,7 +86,7 @@ def register_routes(app: FastAPI) -> None:
     @app.post("/v1/control/deployments", status_code=201)
     def create_deployment(body: DeploymentIn, request: Request, user: User = Depends(require_owner)):
         with sessions(request).begin() as db:
-            row, key = register_deployment(db, body, request.app.state.settings.hash_secret, user.user_id)
+            row, key = register_deployment(db, body, secret_value(request.app.state.settings.hash_secret), user.user_id)
             return {**node_public(row), "agent_key": key}
 
     @app.post("/v1/control/deployments/{deployment_id}/rotate-key")
@@ -88,7 +97,7 @@ def register_routes(app: FastAPI) -> None:
             row = db.get(Deployment, str(deployment_id))
             if row is None:
                 raise ApiError(404, "not_found", "Deployment not found")
-            row.key_hash = digest(request.app.state.settings.hash_secret, "control", "agent", key)
+            row.key_hash = digest(secret_value(request.app.state.settings.hash_secret), "control", "agent", key)
             row.key_prefix = key[:16]
             audit(db, user.user_id, "agent_key_rotated", row.id, {"reason": body.reason} if body else {})
         return {"agent_key": key}
@@ -107,7 +116,7 @@ def register_routes(app: FastAPI) -> None:
     def ingest(body: Heartbeat, request: Request, x_control_agent_key: str = Header(default="")):
         if not x_control_agent_key or len(x_control_agent_key) > 200:
             raise ApiError(401, "agent_unauthorized", "Invalid deployment credential")
-        key_hash = digest(request.app.state.settings.hash_secret, "control", "agent", x_control_agent_key)
+        key_hash = digest(secret_value(request.app.state.settings.hash_secret), "control", "agent", x_control_agent_key)
         at, observed = datetime.now(UTC), utc(body.observed_at)
         if abs((at - observed).total_seconds()) > 300:
             raise ApiError(422, "telemetry_clock", "Deployment telemetry is outside the allowed clock window")

@@ -30,6 +30,7 @@ import httpx
 
 from rcm.booking.google import SCOPES, TOKEN_URL, CalendarError, GoogleCalendar
 from rcm.config import Settings
+from rcm.config.settings import secret_value
 
 AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
 WAIT_SECONDS = 300
@@ -72,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     env = Path(args.env)
     settings = Settings(_env_file=env if env.exists() else None)  # type: ignore[call-arg]
-    if not (settings.google_client_id and settings.google_client_secret):
+    if not (settings.google_client_id and secret_value(settings.google_client_secret)):
         print("Set RCM_GOOGLE_CLIENT_ID and RCM_GOOGLE_CLIENT_SECRET in the .env first (docs/OPERATIONS.md).", file=sys.stderr)
         return 2
 
@@ -99,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     res = httpx.post(TOKEN_URL, data={"code": got["code"], "client_id": settings.google_client_id,
-                                      "client_secret": settings.google_client_secret, "redirect_uri": redirect,
+                                      "client_secret": secret_value(settings.google_client_secret), "redirect_uri": redirect,
                                       "grant_type": "authorization_code", "code_verifier": verifier}, timeout=20)
     token = res.json().get("refresh_token") if res.status_code == 200 else None
     if not token:
@@ -112,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     write_env(env, {"RCM_GOOGLE_REFRESH_TOKEN": token})
     print(f"Saved RCM_GOOGLE_REFRESH_TOKEN in {env} (not shown).")
-    calendar = GoogleCalendar(settings.google_client_id, settings.google_client_secret, token, settings.google_calendar_id)
+    calendar = GoogleCalendar(settings.google_client_id, secret_value(settings.google_client_secret), token, settings.google_calendar_id)
     now = datetime.now(UTC)
     try:
         busy = calendar.busy(now, now + timedelta(days=7))

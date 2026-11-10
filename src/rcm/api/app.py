@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from datetime import UTC, datetime
@@ -39,6 +40,7 @@ from rcm.booking.routes import register_booking_routes
 from rcm.booking.service import BookingService
 from rcm.claims.service import ClaimsService
 from rcm.config import Settings, get_settings
+from rcm.config.settings import secret_value
 from rcm.data.privacy import hash_identifier
 from rcm.db.crypto import MissingKey
 from rcm.db.member_history import member_history
@@ -54,6 +56,7 @@ from rcm.models.service import ScoringService
 from rcm.outcomes.appeal import AppealService
 from rcm.platform.metering.routes import register_routes as register_metering_routes
 from rcm.platform.metering.service import Meter
+from rcm.platform.operations.entitlements import stale as entitlements_stale
 from rcm.platform.operations.metrics import record_request
 from rcm.platform.privacy.routes import register_routes as register_privacy_routes
 from rcm.platform.privacy.service import PrivacyService
@@ -82,6 +85,10 @@ from rcm.world.kb import pa_thresholds, seed_official
 
 log = get_logger("rcm.access")
 MAX_JSON_BYTES = 1_000_000
+# What stays up when a single-service deployment fails closed (no valid entitlement snapshot within the grace): health,
+# sign-in and who-am-I (so the app can say why), the public site facts, and the operator's emergency key revocation.
+FAIL_OPEN = re.compile(r"^/(healthz|readyz)$|^/v1/(site|auth/.*|me(/(sessions|mfa(/.*)?|trusted-browsers))?"
+                       r"|owner/tenants/[^/]+/api-keys/[^/]+/revoke)$")
 # on every answer (a route may set its own first): no sniffing a JSON answer as a page, never inside another site's frame,
 # no full address sent onwards, no stored copies of patients' data, no camera / microphone / location from an answer
 SECURITY_HEADERS = {
@@ -133,14 +140,13 @@ def create_app(
     docs = settings.env != "prod"
     app = FastAPI(title="RCM denial prevention", version="0.1.0", docs_url="/docs" if docs else None,
                   redoc_url=None, openapi_url="/openapi.json" if docs else None)
-    engine = make_engine(settings.database_url)
+    engine = make_engine(secret_value(settings.database_url))
     create_schema(engine)
     app.state.settings = settings
     app.state.sessions = make_session_factory(engine)
     app.state.meter = Meter(app.state.sessions, settings)
     app.state.service = service if "prior_auth" in products else None
     app.state.score_limiter = RateLimiter(60, 60.0)  # people trying the API
-    app.state.key_limiter = RateLimiter(settings.api_key_per_minute, 60.0)  # hospital systems, per key
     # Arabic names for scored lines and for the payers' answer files
     app.state.localizer = make_localizer(settings, app.state.sessions) if products & {"prior_auth", "insights"} else None
     app.state.advice_limiter = RateLimiter(settings.advice_per_minute, 60.0)
@@ -155,9 +161,9 @@ def create_app(
     # papers are read by rules here (the API waits for no model); their files are kept under the app's data_dir; the
     # clinical reviewer's model, when the owner switched it on, reads kept clinical papers afterwards, in shadow
         app.state.triage = TriageService(app.state.sessions, data_dir=settings.data_dir,
-                                         reviewer_client=reviewer_client(settings), secret=settings.hash_secret)
+                                         reviewer_client=reviewer_client(settings), secret=secret_value(settings.hash_secret))
     app.state.claims = ClaimsService(app.state.sessions,
-                                    settings.registry_dir if "claims" in products else None, settings.hash_secret)
+                                    settings.registry_dir if "claims" in products else None, secret_value(settings.hash_secret))
     app.state.store = configure_store(settings)  # S3 when a bucket is set (EC2), else data_dir
     app.state.privacy = PrivacyService(app.state.sessions, settings, app.state.store)
     app.state.dictation_limiter = RateLimiter(settings.dictation_per_minute, 60.0)
@@ -171,7 +177,7 @@ def create_app(
         app.state.dictation = DictationService(app.state.sessions, settings, lambda: app.state.service,
                                                llm_clients(settings)[0], store=app.state.store,
                                                predict="prior_auth" in products)
-    bootstrap_admin(app.state.sessions, settings.bootstrap_admin_username, settings.bootstrap_admin_password,
+    bootstrap_admin(app.state.sessions, settings.bootstrap_admin_username, secret_value(settings.bootstrap_admin_password),
                     settings.bootstrap_admin_tenant)
     try:
         seed_official(app.state.sessions)  # shared NPHIES / CHI sections of the knowledge base (idempotent)
@@ -204,6 +210,20 @@ def create_app(
         service.rule_source = app.state.rule_store.active_ruleset
     if app.state.service is not None and app.state.service.threshold_source is None:
         app.state.service.threshold_source = lambda tenant: pa_thresholds(app.state.sessions, tenant)
+
+    app.state.entitlements_checked = (float("-inf"), False)  # (when, stale): read again every 10 seconds
+
+    @app.middleware("http")
+    async def fail_closed(request: Request, call_next):
+        if not FAIL_OPEN.match(request.url.path):
+            checked_at, is_stale = request.app.state.entitlements_checked
+            if time.monotonic() - checked_at > 10:
+                is_stale = entitlements_stale(request.app.state.settings, request.app.state.sessions)
+                request.app.state.entitlements_checked = (time.monotonic(), is_stale)
+            if is_stale:
+                return _error(503, "entitlements_stale",
+                              "This service cannot confirm its subscriptions with Teriaq Control; try again later")
+        return await call_next(request)
 
     @app.middleware("http")
     async def request_context(request: Request, call_next):
@@ -362,7 +382,7 @@ def create_app(
         return request.app.state.settings.data_dir / "batches"
 
     register_batch_routes(app, get_db, _work_dir)
-    register_outcome_routes(app, get_db, _work_dir, settings.hash_secret)
+    register_outcome_routes(app, get_db, _work_dir, secret_value(settings.hash_secret))
 
     def _run_batch_task(batch_id: str, suffix: str, work_dir, lang: str) -> None:
         run_batch(batch_id, app.state.sessions, app.state.service, work_dir, suffix, lang, app.state.localizer)
@@ -398,7 +418,7 @@ def create_app(
         @app.post("/v1/dev/token")
         def dev_token(user_id: str = "dev", tenant_id: str = "demo", role: str = "admin"):
             console = "admin" if role == "admin" else "app"
-            return {"access_token": create_token(settings.jwt_secret, user_id, tenant_id, role, console=console)}
+            return {"access_token": create_token(secret_value(settings.jwt_secret), user_id, tenant_id, role, console=console)}
 
     restrict_routes(app, settings.product_profile)
     return app

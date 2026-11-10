@@ -14,6 +14,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from rcm.admin import sso
 from rcm.api.accounts import create_account
 from rcm.api.security import create_token
+from rcm.config.settings import secret_value
 from rcm.db.models import AuditLog, Invitation, Tenant, UserAccount
 
 PASSWORD = "correct horse battery"
@@ -76,7 +77,7 @@ def hospital(client):
         create_account(db, tenant_id="noor", username="noor.nurse", password=PASSWORD, role="operator", created_by="t",
                        email="nurse@noor.example")
         db.commit()
-    admin = {"Authorization": "Bearer " + create_token(client.app.state.settings.jwt_secret, "noor.admin", "noor", "admin",
+    admin = {"Authorization": "Bearer " + create_token(secret_value(client.app.state.settings.jwt_secret), "noor.admin", "noor", "admin",
                                                          console="admin")}
     yield client, idp, admin
     sso.clear_caches()
@@ -183,7 +184,7 @@ def test_enforcing_it_stops_staff_passwords_but_never_the_admins(hospital):
     assert staff.status_code == 403 and staff.json()["error"]["code"] == "sso_required"
     boss = client.post("/v1/auth/login", json={"username": "noor.admin", "password": PASSWORD, "console": "admin"})
     assert boss.status_code == 200
-    owner = {"Authorization": "Bearer " + create_token(client.app.state.settings.jwt_secret, "khaled", "teriaq", "admin",
+    owner = {"Authorization": "Bearer " + create_token(secret_value(client.app.state.settings.jwt_secret), "khaled", "teriaq", "admin",
                                                          console="admin")}
     client.app.state.settings.platform_tenant = "teriaq"
     off = client.put("/v1/owner/tenants/noor/sso", headers=owner, json={"enforce": False})
@@ -202,12 +203,12 @@ def test_the_connection_is_checked_before_it_is_saved(hospital):
     assert connect(client, admin, client_secret=None).json()["error"]["code"] == "invalid_sso"  # needed the first time
     assert connect(client, admin).status_code == 200
     assert connect(client, admin, client_secret=None, enforce=True).status_code == 200  # kept from before
-    other = {"Authorization": "Bearer " + create_token(client.app.state.settings.jwt_secret, "x", "other", "admin",
+    other = {"Authorization": "Bearer " + create_token(secret_value(client.app.state.settings.jwt_secret), "x", "other", "admin",
                                                          console="admin")}
     taken = connect(client, other)
     assert taken.status_code == 409 and taken.json()["error"]["code"] == "sso_domain_taken"
     assert client.post("/v1/auth/sso/start", json={"email": "a@unknown.example"}).json()["error"]["code"] == "sso_none"
-    helper = {"Authorization": "Bearer " + create_token(client.app.state.settings.jwt_secret, "support", "noor", "admin",
+    helper = {"Authorization": "Bearer " + create_token(secret_value(client.app.state.settings.jwt_secret), "support", "noor", "admin",
                                                           console="admin", support=1)}
     assert connect(client, helper).status_code in (401, 403)
 

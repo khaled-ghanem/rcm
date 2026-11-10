@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from rcm.api.security import ApiError, User, require_role
+from rcm.config.settings import secret_value
 from rcm.data.privacy import hash_identifier
 from rcm.db.models import AuditLog, DemoInvite
 from rcm.jsonutil import json_safe
@@ -70,7 +71,7 @@ def register_demo_invite_routes(app: FastAPI) -> None:
         days = body.days or settings.demo_invite_days
         with request.app.state.sessions() as db:
             row = DemoInvite(tenant_id=user.tenant_id, name=body.name.strip(), organization=body.organization.strip(),
-                             email=body.email.strip(), prefix=key[:12], key_hash=invite_hash(key, settings.hash_secret),
+                             email=body.email.strip(), prefix=key[:12], key_hash=invite_hash(key, secret_value(settings.hash_secret)),
                              expires_at=datetime.now(UTC) + timedelta(days=days), created_by=user.user_id)
             db.add(row)
             db.flush()

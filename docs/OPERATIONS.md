@@ -106,6 +106,9 @@ but is not routed there: Control API paths answer 404 on the customer app.
   on its disk).
 - A product or Control env file: `docker/products/init_env.py <path> [--control]` writes fresh keys, user
   `owner` and tenant `teriaq` or `teriaq-control`, refuses to overwrite and prints only the path.
+- Control's signing key: `python -m rcm.control.keys --env <Control env file>` adds `RCM_CONTROL_SIGNING_KEY`
+  (mode 600; a file that already holds one is left unchanged) and prints only `RCM_CONTROL_PUBLIC_KEY=...`.
+  The public key goes into every single-service product env file; the private key never leaves Control's.
 
 - `docker/set_env.py` accepts only booking and site keys on stdin (`RCM_GOOGLE_*`, `RCM_PAYPAL_*`,
   `RCM_PAYMOB_*`, `RCM_BOOKING_*`, contact and site settings) and refuses any other key.
@@ -138,6 +141,12 @@ but is not routed there: Control API paths answer 404 on the customer app.
 - Archives copy every object under the configured S3 prefix. `RCM_S3_PREFIX` is empty, so models are included:
   check scope and disk before enabling backups on a suite stack.
 - No full application recovery is rehearsed and no RTO or RPO is defined.
+- Restoring Control: (1) restore the archive into a new directory and point Control at it; (2) before clearing
+  the quarantine, run `python -m rcm.control.entitlements --new-epoch --reason "<why>"` in the Control
+  container, so deployments accept the restored, lower versions (each audits `epoch_changed` and keeps every
+  key it already revoked); (3) re-enter in Control any organization, subscription or key change made after the
+  backup, and revoke again any key revoked since then; (4) clear the quarantine and watch every deployment's
+  next pull.
 
 Volumes: subscriber `runtime-data`, `appdata`, `batches` (+ read-only models and reference data); demo adds
 `demodata` and `booking`; Control `control-data`, `control-backups`; product template `product-data`,
@@ -152,6 +161,11 @@ Volumes: subscriber `runtime-data`, `appdata`, `batches` (+ read-only models and
 - Register a deployment: `python -m rcm.control.provision --name ... --environment production|staging|demo
   --product ... --region ... --console-url ... --agent-env ... --endpoint ... --reason ...`. It refuses
   overwrites and duplicate active names.
+- Entitlements: organizations, per-service subscriptions and API keys are issued in Control. Each
+  single-service deployment's worker pulls its signed slice from the host of `RCM_CONTROL_AGENT_URL` every
+  `RCM_ENTITLEMENT_SYNC_SECONDS` (60) with its agent key and verifies it with `RCM_CONTROL_PUBLIC_KEY`. In
+  prod it fails closed (503 `entitlements_stale`) when no snapshot has verified for
+  `RCM_ENTITLEMENT_GRACE_HOURS` (72). Each key may make `RCM_API_KEY_PER_MINUTE` (60) metered calls a minute.
 - Reporters run `rcm.platform.operations.worker --report-only` with their own agent keys. Each mounts its
   product's database volume read-only (SQLite `mode=ro`, `query_only`), with a read-only root filesystem,
   `cap_drop: ALL` and no published ports. Each needs `RCM_MONITORED_RELEASE`, updated by hand per release.
@@ -165,7 +179,8 @@ Volumes: subscriber `runtime-data`, `appdata`, `batches` (+ read-only models and
 - Request counters are kept per minute by route template, method and status (no URLs or bodies) for 14 days.
 - Alerts (`src/rcm/control/alerts.py`): heartbeat missing (300 s, critical 900 s); API or database down; disk
   85/95%; memory 90/97%; 5xx rate >= 5% over >= 20 requests; stale API reservations; quota at 80%; privacy
-  requests and invoices overdue. Production only: backup overdue (26 h, critical 48 h), backup failed, no
+  requests and invoices overdue; a single-service deployment that has not pulled its entitlements for 5
+  minutes (critical after an hour). Production only: backup overdue (26 h, critical 48 h), backup failed, no
   replica, restore not verified in 30 days.
 - The outbox posts to `RCM_CONTROL_WEBHOOK_URL` with an `Idempotency-Key`, backing off from 30 s to 1 h,
   failed after 10 tries. No receiver is configured, so alerts are visible only inside Control. There is no

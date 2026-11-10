@@ -25,6 +25,7 @@ from typing import Any
 import httpx
 
 from rcm.advice.llm import ClaudeClient, GeminiClient, LlmClient, LlmError, json_text, new_usage
+from rcm.config.settings import secret_value
 from rcm.logging import get_logger
 
 log = get_logger(__name__)
@@ -176,13 +177,13 @@ def clients(settings, provider: str | None = None) -> tuple[LlmClient | None, Ll
     if provider in ("local_qwen", "local"):
         client = local_client(settings)
         return client, client
-    if provider == "anthropic" and settings.anthropic_api_key:
+    if provider == "anthropic" and secret_value(settings.anthropic_api_key):
         try:
-            return (ClaudeClient(settings.anthropic_api_key, settings.recovery_reader_model, effort="low"),
-                    ClaudeClient(settings.anthropic_api_key, settings.recovery_writer_model, effort="medium"))
+            return (ClaudeClient(secret_value(settings.anthropic_api_key), settings.recovery_reader_model, effort="low"),
+                    ClaudeClient(secret_value(settings.anthropic_api_key), settings.recovery_writer_model, effort="medium"))
         except ImportError:
             log.error("the anthropic package is not installed (pip install '.[claude]')")
-    if provider == "gemini" and settings.gemini_api_key:
-        gemini = GeminiClient(settings.gemini_api_key, settings.llm_model)
+    if provider == "gemini" and secret_value(settings.gemini_api_key):
+        gemini = GeminiClient(secret_value(settings.gemini_api_key), settings.llm_model)
         return gemini, gemini
     return None, None

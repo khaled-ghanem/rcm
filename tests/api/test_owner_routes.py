@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from rcm.api.security import create_token
+from rcm.config.settings import secret_value
 from rcm.subscriptions.access import clear_cache
 
 TODAY = datetime.now(UTC).date()
@@ -13,7 +14,7 @@ def days(n: int) -> str:
 
 
 def bearer(settings, user, tenant, role="admin", console="app"):
-    return {"Authorization": "Bearer " + create_token(settings.jwt_secret, user, tenant, role, 60, console=console)}
+    return {"Authorization": "Bearer " + create_token(secret_value(settings.jwt_secret), user, tenant, role, 60, console=console)}
 
 
 @pytest.fixture()

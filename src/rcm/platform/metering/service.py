@@ -21,12 +21,36 @@ from sqlalchemy import case, select, update
 from sqlalchemy.exc import IntegrityError
 
 from rcm.api.errors import ApiError
-from rcm.config.settings import API_PROFILES
+from rcm.config.settings import API_PROFILES, secret_value
 from rcm.db.models import ApiKey
 from rcm.jsonutil import json_safe
 from rcm.platform.metering.models import UsageBucket, UsageMinute, UsageOperation, UsagePlan, UsageSubject
 from rcm.platform.operations.metrics import activate
 from rcm.platform.sql import insert_for
+
+ORGANIZATION_PER_MINUTE = 600  # an organization's requests a minute per service when no plan says otherwise
+
+
+def key_bucket(key_id: int) -> str:
+    """The per-key minute count shares the organization's table: its `service` column names the key instead."""
+    return f"key:{key_id}"
+
+
+def limit_key(sessions, settings, tenant: str, key_id: int, at: datetime | None = None) -> None:
+    """Count one call of a hospital-system key in its minute; 429 `api_key_rate_limit` past RCM_API_KEY_PER_MINUTE.
+
+    Every key-callable route passes here (rcm.api.security.current_user), metered or not, on every worker alike."""
+    minute = (at or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M")
+    bucket = key_bucket(key_id)
+    with sessions.begin() as db:
+        db.execute(insert_for(db, UsageMinute).values(tenant_id=tenant, service=bucket, minute=minute,
+                   requests=0).on_conflict_do_nothing())
+        changed = db.execute(update(UsageMinute).where(UsageMinute.tenant_id == tenant, UsageMinute.service == bucket,
+                               UsageMinute.minute == minute,
+                               UsageMinute.requests < settings.api_key_per_minute).values(
+                                   requests=UsageMinute.requests + 1))
+        if changed.rowcount != 1:
+            raise ApiError(429, "api_key_rate_limit", "This API key has reached its requests-per-minute limit")
 
 
 def utc(value: datetime) -> datetime:
@@ -62,13 +86,13 @@ class Meter:
         if idempotency_key is not None and (not 1 <= len(idempotency_key) <= 200
                                            or not idempotency_key.isascii() or any(c.isspace() for c in idempotency_key)):
             raise ApiError(422, "idempotency_key", "Use an ASCII Idempotency-Key of at most 200 characters without spaces")
-        if idempotency_key and data_cipher(self.settings.data_key) is None:
+        if idempotency_key and data_cipher(secret_value(self.settings.data_key)) is None:
             raise ApiError(503, "idempotency_encryption", "Encrypted retry storage is not configured")
         if idempotency_key and not subjects and self.settings.env == "prod" and self.settings.product_profile in API_PROFILES:
             raise ApiError(422, "idempotency_subject", "A stable patient identifier is required to cache a clinical retry response")
-        fingerprint = digest(self.settings.hash_secret, tenant, service,
+        fingerprint = digest(secret_value(self.settings.hash_secret), tenant, service,
                              json.dumps(jsonable_encoder(json_safe(payload)), sort_keys=True, separators=(",", ":"), ensure_ascii=False))
-        idem = digest(self.settings.hash_secret, tenant, "idempotency", idempotency_key) if idempotency_key else None
+        idem = digest(secret_value(self.settings.hash_secret), tenant, "idempotency", idempotency_key) if idempotency_key else None
         op_id = str(uuid.uuid4())
         try:
             with self.sessions.begin() as db:
@@ -76,12 +100,12 @@ class Meter:
                 db.add(UsageOperation(id=op_id, tenant_id=tenant, service=service, period=at.strftime("%Y-%m"),
                                      principal=principal, key_id=key_id, site_id=site_id, idempotency_hash=idem,
                                      fingerprint=fingerprint, state="running", units=units, started_at=at,
-                                     subject_hashes=[digest(self.settings.hash_secret, tenant, "subject", s)
+                                     subject_hashes=[digest(secret_value(self.settings.hash_secret), tenant, "subject", s)
                                                      for s in sorted(set(subjects or []))]))
                 db.flush()
                 for subject in sorted(set(subjects or [])):
                     db.add(UsageSubject(tenant_id=tenant,
-                           subject_hash=digest(self.settings.hash_secret, tenant, "subject", subject), operation_id=op_id))
+                           subject_hash=digest(secret_value(self.settings.hash_secret), tenant, "subject", subject), operation_id=op_id))
                 self._reserve(db, tenant, service, units, at, key_id)
         except IntegrityError:
             if idem is None:
@@ -99,7 +123,7 @@ class Meter:
                 self._check_plan(db, tenant, service, key_id)
                 if old.state == "completed":
                     if old.response_ciphertext and old.response_expires_at and utc(old.response_expires_at) > at:
-                        cipher = data_cipher(self.settings.data_key)
+                        cipher = data_cipher(secret_value(self.settings.data_key))
                         if cipher is None:
                             raise ApiError(503, "idempotency_encryption", "Encrypted retry storage is unavailable") from None
                         return Hold(old.id, json.loads(cipher.decrypt(old.response_ciphertext.encode())))
@@ -150,7 +174,7 @@ class Meter:
         minute = at.strftime("%Y-%m-%dT%H:%M")
         db.execute(insert_for(db, UsageMinute).values(tenant_id=tenant, service=service, minute=minute,
                    requests=0).on_conflict_do_nothing())
-        rate = plan.per_minute if plan else self.settings.api_key_per_minute
+        rate = plan.per_minute if plan else ORGANIZATION_PER_MINUTE
         changed = db.execute(update(UsageMinute).where(UsageMinute.tenant_id == tenant, UsageMinute.service == service,
                                UsageMinute.minute == minute, UsageMinute.requests < rate).values(
                                    requests=UsageMinute.requests + 1))
@@ -165,7 +189,7 @@ class Meter:
             row = db.get(UsageOperation, hold.operation_id)
             if row is None or row.state != "running":
                 raise ApiError(409, "usage_state", "The usage reservation is no longer running")
-            cipher = data_cipher(self.settings.data_key) if row.idempotency_hash and not row.response_redacted else None
+            cipher = data_cipher(secret_value(self.settings.data_key)) if row.idempotency_hash and not row.response_redacted else None
             encrypted = cipher.encrypt(json.dumps(jsonable_encoder(json_safe(response)), separators=(",", ":")).encode()).decode() if cipher else None
             changed = db.execute(update(UsageOperation).where(UsageOperation.id == row.id,
                                    UsageOperation.state == "running").values(state="completed", finished_at=at,

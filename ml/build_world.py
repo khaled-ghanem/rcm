@@ -13,6 +13,7 @@ import argparse
 from pathlib import Path
 
 from rcm.config import get_settings
+from rcm.config.settings import secret_value
 from rcm.db.session import create_schema, make_engine, make_session_factory
 from rcm.logging import configure_logging, get_logger
 from rcm.world import kb
@@ -61,7 +62,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     written: dict = {}
     if not args.no_db:
-        engine = make_engine(args.database_url or s.database_url)
+        engine = make_engine(args.database_url or secret_value(s.database_url))
         create_schema(engine)
         sessions = make_session_factory(engine)
         kb.seed_official(sessions)

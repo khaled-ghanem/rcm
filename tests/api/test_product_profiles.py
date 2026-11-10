@@ -1,5 +1,6 @@
 """Independent products must enforce their boundary on the server and survive without unrelated model services."""
 
+import hashlib
 from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock
 
@@ -11,8 +12,10 @@ from rcm.api.app import create_app
 from rcm.api.grants import password_print
 from rcm.api.security import create_token
 from rcm.config import Settings
-from rcm.db.models import Subscription, Tenant, UserAccount
+from rcm.config.settings import secret_value
+from rcm.db.models import ApiKey, PlatformSetting, Subscription, Tenant, UserAccount
 from rcm.platform.metering.models import UsagePlan
+from rcm.platform.operations import entitlements
 from rcm.platform.privacy.models import DataPolicy
 from rcm.subscriptions.access import clear_cache
 
@@ -46,7 +49,7 @@ def headers(app):
         from sqlalchemy import select
         row = db.scalar(select(UserAccount).where(UserAccount.username == "operator"))
         stamp = password_print(row) if row else None
-    return {"Authorization": "Bearer " + create_token(app.state.settings.jwt_secret, "operator", "hospital", "operator",
+    return {"Authorization": "Bearer " + create_token(secret_value(app.state.settings.jwt_secret), "operator", "hospital", "operator",
                                                        session_stamp=stamp)}
 
 
@@ -69,7 +72,7 @@ def test_recovery_runs_without_prediction_models_or_marketing_services(product_a
         assert me["products"] == ["recovery"]
         assert set(me["service_roles"]) == {"recovery"}
         assert {s["service"] for s in me["subscriptions"]} == {"recovery"}
-        admin = {"Authorization": "Bearer " + create_token(app.state.settings.jwt_secret, "admin", "hospital", "admin",
+        admin = {"Authorization": "Bearer " + create_token(secret_value(app.state.settings.jwt_secret), "admin", "hospital", "admin",
             session_stamp=password_print(UserAccount(password_hash="unusable-test-password")))}
         subscription = client.get("/v1/admin/subscription", headers=admin).json()
         assert {s["service"] for s in subscription["services"]} == {"recovery"}
@@ -147,11 +150,14 @@ def test_invalid_product_profile_cannot_silently_enable_the_suite():
 def test_restricted_production_requires_an_explicit_subscription(product_app, profile, endpoint):
     app = product_app(profile)
     app.state.settings.env = "prod"
+    with app.state.sessions.begin() as db:  # a fresh entitlement snapshot, so the subscription check decides
+        db.add(PlatformSetting(key=entitlements.SETTING, value={"version": 1,
+                                                                 "verified_at": datetime.now(UTC).isoformat()}))
     if profile == "claims":
         app.state.settings.platform_tenant = "hospital"  # an operator account, so the subscription check decides
     with TestClient(app) as client:
         assert client.get("/v1/me", headers=headers(app)).json()["products"] == []
-        admin = {"Authorization": "Bearer " + create_token(app.state.settings.jwt_secret, "admin", "hospital", "admin", session_stamp=password_print(UserAccount(password_hash="unusable-test-password")))}
+        admin = {"Authorization": "Bearer " + create_token(secret_value(app.state.settings.jwt_secret), "admin", "hospital", "admin", session_stamp=password_print(UserAccount(password_hash="unusable-test-password")))}
         assert client.get("/v1/admin/subscription", headers=admin).json()["services"] == []
         if profile == "recovery":
             result = client.get(endpoint, headers=headers(app))
@@ -193,15 +199,21 @@ def test_a_prior_auth_key_scores_for_its_licensed_hospital_and_stops_on_expiry(s
         db.commit()
         license_id = license_row.id
     clear_cache()
-    admin = {"Authorization": "Bearer " + create_token(config.jwt_secret, "admin", "hospital", "admin",
+    admin = {"Authorization": "Bearer " + create_token(secret_value(config.jwt_secret), "admin", "hospital", "admin",
                                                        session_stamp=password_print(account))}
     payload = {"tenant_id": "hospital", "lines": [{"line_id": "L1", "request_id": "R1",
                "request_datetime": "2025-05-03T10:00:00", "payer": "BUPA", "service_category": "Investigations",
                "service_code": "FMLAB-2023", "quantity": 1, "amount": 67.25}]}
+    secret_key = "tq_pa_" + "s" * 32  # as Control issues it: only its SHA-256 reaches the deployment
+    with app.state.sessions.begin() as db:
+        db.add(ApiKey(tenant_id="hospital", name="Hospital HIS", prefix=secret_key[:12], role="operator",
+                      services=["prior_auth"], key_hash=hashlib.sha256(secret_key.encode()).hexdigest(),
+                      created_by="control", expires_at=datetime.now(UTC) + timedelta(days=30)))
+        db.add(PlatformSetting(key=entitlements.SETTING, value={"version": 1,
+                                                                 "verified_at": datetime.now(UTC).isoformat()}))
     with TestClient(app) as client:
-        made = client.post("/v1/admin/api-keys", headers=admin, json={"name": "Hospital HIS"})
-        assert made.status_code == 201
-        key = {"X-API-Key": made.json()["key"]}
+        assert client.post("/v1/admin/api-keys", headers=admin, json={"name": "Hospital HIS"}).status_code == 403
+        key = {"X-API-Key": secret_key}
         assert client.get("/readyz").status_code == 200
         scored = client.post("/v1/score", headers=key, json=payload)
         assert scored.status_code == 200

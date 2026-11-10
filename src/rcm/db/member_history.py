@@ -22,6 +22,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from rcm.adapters.canonical import REQUEST_REF
+from rcm.config.settings import secret_value
 from rcm.data.member_key import REPEAT_WINDOW_DAYS, build_member_key, merge_history
 from rcm.data.privacy import hash_identifier
 from rcm.db.models import MemberEvent
@@ -127,7 +128,7 @@ def member_history(settings, sessions: sessionmaker[Session]) -> MemberHistory |
     """The store the API and the worker score with; None when the deployment keeps no history (member_history_days 0)."""
     if settings.member_history_days <= 0:
         return None
-    return MemberHistory(sessions, settings.hash_secret, settings.member_history_days)
+    return MemberHistory(sessions, secret_value(settings.hash_secret), settings.member_history_days)
 
 
 def _insert_ignoring_duplicates(db: Session):

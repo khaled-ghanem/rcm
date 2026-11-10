@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from rcm.admin import mfa
 from rcm.api.accounts import account_payload, verify_password
 from rcm.api.security import ApiError, User, require_role
+from rcm.config.settings import secret_value
 from rcm.db.models import AuditLog, Tenant, UserAccount
 from rcm.platform.identity import require_owner
 from rcm.platform.workspaces.models import WorkspaceOwner
@@ -48,7 +49,7 @@ def reauthenticate(db, request, user, body):
     if body.confirm != user.tenant_id or row is None or not verify_password(body.password, row.password_hash):
         raise ApiError(403, "workspace_confirmation", "Confirm the workspace and your current password")
     if mfa.enabled(row) and (not body.mfa_code or not mfa.verify(row, body.mfa_code,
-                                                    request.app.state.settings.hash_secret, time.time())):
+                                                    secret_value(request.app.state.settings.hash_secret), time.time())):
         raise ApiError(403, "mfa_code", "Enter a valid authenticator code")
     return row
 

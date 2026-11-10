@@ -11,6 +11,7 @@ import pytest
 
 from rcm.api.accounts import create_account
 from rcm.api.security import create_token
+from rcm.config.settings import secret_value
 from rcm.db.models import Tenant
 from rcm.db.world_models import ClinicianLink
 from rcm.recovery_agent import cards
@@ -42,7 +43,7 @@ def noor(client, settings, monkeypatch, tmp_path):
     def who(name):
         tenant = "teriaq" if name == "owner" else "noor"
         role = "admin" if name in ("boss", "owner") else "operator"
-        return {"Authorization": "Bearer " + create_token(settings.jwt_secret, name, tenant, role,
+        return {"Authorization": "Bearer " + create_token(secret_value(settings.jwt_secret), name, tenant, role,
                                                          console="admin" if name in ("boss", "owner") else "app")}
 
     bench.export_files(tmp_path)

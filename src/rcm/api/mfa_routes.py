@@ -45,6 +45,7 @@ from rcm.api.security import (
     require_manager,
     require_role,
 )
+from rcm.config.settings import secret_value
 from rcm.db.models import AuditLog, Tenant, UserAccount
 from rcm.jsonutil import json_safe
 from rcm.platform.identity import require_owner
@@ -85,7 +86,7 @@ def _ip(request: Request) -> str:
 def issue_session(settings, user_id: str, tenant_id: str, role: str, console: str, name: str,
                   minutes: int | None = None, session_stamp: str | None = None) -> dict:
     minutes = minutes or settings.session_minutes
-    token = create_token(settings.jwt_secret, user_id, tenant_id, role, minutes=minutes, console=console, name=name,
+    token = create_token(secret_value(settings.jwt_secret), user_id, tenant_id, role, minutes=minutes, console=console, name=name,
                          session_stamp=session_stamp)
     return {"access_token": token, "token_type": "bearer", "expires_in": minutes * 60, "role": role, "console": console}
 
@@ -146,14 +147,14 @@ def challenge(db, request: Request, row: UserAccount, console: str) -> dict | No
     ticket = jwt.encode({"sub": row.username, "tenant_id": row.tenant_id, "purpose": "mfa", "step": step,
                          "console": console, "pwd": _fingerprint(row),
                          "exp": datetime.now(UTC) + timedelta(minutes=TICKET_MINUTES)},
-                        settings.jwt_secret, algorithm=ALGORITHM)
+                        secret_value(settings.jwt_secret), algorithm=ALGORITHM)
     return {"mfa": step, "mfa_token": ticket, "expires_in": TICKET_MINUTES * 60, "console": console,
             "trust_days": settings.trusted_device_days}  # how long "trust this browser" lasts (0: not offered)
 
 
 def _ticket(db, request: Request, token: str, step: str) -> tuple[UserAccount, str]:
     try:
-        claims = jwt.decode(token, request.app.state.settings.jwt_secret, algorithms=[ALGORITHM])
+        claims = jwt.decode(token, secret_value(request.app.state.settings.jwt_secret), algorithms=[ALGORITHM])
     except jwt.PyJWTError as exc:
         raise ApiError(401, "mfa_ticket", "Sign in again: the sign-in step has expired") from exc
     if claims.get("purpose") != "mfa" or claims.get("step") != step:
@@ -166,7 +167,7 @@ def _ticket(db, request: Request, token: str, step: str) -> tuple[UserAccount, s
 
 def _setup_payload(request: Request, row: UserAccount) -> dict:
     settings = request.app.state.settings
-    secret = mfa.begin_enrolment(row, settings.hash_secret)
+    secret = mfa.begin_enrolment(row, secret_value(settings.hash_secret))
     uri = mfa.otpauth_uri(secret, row.username, settings.mfa_issuer)
     return {"secret": secret, "uri": uri, "qr": mfa.qr_image(uri)}
 
@@ -200,7 +201,7 @@ def register_mfa_routes(app: FastAPI) -> None:
         with request.app.state.sessions() as db:
             row, console = _ticket(db, request, body.mfa_token, "verify")
             code_limiter.refuse_if_full(row.username)
-            how = mfa.verify(row, body.code, settings.hash_secret, time.time())
+            how = mfa.verify(row, body.code, secret_value(settings.hash_secret), time.time())
             if how is None:
                 raise wrong(db, row)
             if how == "recovery":
@@ -225,7 +226,7 @@ def register_mfa_routes(app: FastAPI) -> None:
             row, console = _ticket(db, request, body.mfa_token, "enroll")
             code_limiter.refuse_if_full(row.username)
             try:
-                codes = mfa.finish_enrolment(row, body.code, settings.hash_secret, time.time())
+                codes = mfa.finish_enrolment(row, body.code, secret_value(settings.hash_secret), time.time())
             except mfa.MfaError as exc:
                 raise wrong(db, row) from exc
             audit(db, row, "mfa_enabled", request=request)
@@ -275,7 +276,7 @@ def register_mfa_routes(app: FastAPI) -> None:
             row = _account(db, user)
             code_limiter.refuse_if_full(row.username)
             try:
-                codes = mfa.finish_enrolment(row, body.code, settings.hash_secret, time.time())
+                codes = mfa.finish_enrolment(row, body.code, secret_value(settings.hash_secret), time.time())
             except mfa.MfaError as exc:
                 raise wrong(db, row) from exc
             audit(db, row, "mfa_enabled", request=request)
@@ -288,7 +289,7 @@ def register_mfa_routes(app: FastAPI) -> None:
         if not mfa.enabled(row):
             raise ApiError(409, "mfa_off", "Two-step sign-in is not on")
         code_limiter.refuse_if_full(row.username)
-        secret = mfa.unseal(row.mfa_secret or "", request.app.state.settings.hash_secret)
+        secret = mfa.unseal(row.mfa_secret or "", secret_value(request.app.state.settings.hash_secret))
         step = mfa.matching_step(secret, code, time.time(), row.mfa_last_step)
         if step is None:
             raise wrong(db, row)
@@ -299,7 +300,7 @@ def register_mfa_routes(app: FastAPI) -> None:
     def my_new_codes(body: CodeIn, request: Request, user: User = Depends(current_user)):
         with request.app.state.sessions() as db:
             row = _with_app_code(db, request, user, body.code)
-            codes = mfa.new_recovery_codes(row, request.app.state.settings.hash_secret)
+            codes = mfa.new_recovery_codes(row, secret_value(request.app.state.settings.hash_secret))
             audit(db, row, "mfa_codes_renewed", request=request)
             db.commit()
             return {"recovery_codes": codes}

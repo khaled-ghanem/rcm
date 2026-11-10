@@ -3,6 +3,7 @@ import pytest
 from cryptography.fernet import Fernet
 
 from rcm.config import Settings
+from rcm.config.settings import secret_value
 from rcm.db.session import create_schema, make_engine, make_session_factory
 
 
@@ -20,7 +21,7 @@ def platform_settings(tmp_path, monkeypatch):
 
 @pytest.fixture()
 def sessions(platform_settings):
-    engine = make_engine(platform_settings.database_url)
+    engine = make_engine(secret_value(platform_settings.database_url))
     create_schema(engine)
     factory = make_session_factory(engine)
     yield factory

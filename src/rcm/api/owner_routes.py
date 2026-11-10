@@ -50,6 +50,7 @@ from rcm.api.admin_routes import (
     upload_history,
 )
 from rcm.api.security import ApiError, User, create_token
+from rcm.config.settings import secret_value
 from rcm.db.dictation_models import ClinicalDictationEncounter
 from rcm.db.models import (
     AuditLog,
@@ -68,6 +69,7 @@ from rcm.jsonutil import json_safe
 from rcm.models.registry import Registry
 from rcm.models.tenant_models import promote, rollback, status
 from rcm.platform.identity import require_owner
+from rcm.platform.operations.entitlements import refuse_if_managed
 from rcm.subscriptions.access import SERVICES, clear_cache, state_of, tenant_access
 from rcm.subscriptions.notify import run_once
 
@@ -221,6 +223,7 @@ def register_owner_routes(app: FastAPI) -> None:
 
     @app.post("/v1/owner/tenants", status_code=201)
     def create_tenant(body: NewTenant, request: Request, user: User = Depends(require_owner)):
+        refuse_if_managed(request.app.state.settings)
         tenant_id = body.id.strip().lower()
         if not TENANT_ID.match(tenant_id):
             raise ApiError(422, "invalid_tenant", "The hospital code takes 2-40 lower-case letters, digits or dashes")
@@ -256,6 +259,7 @@ def register_owner_routes(app: FastAPI) -> None:
     @app.put("/v1/owner/tenants/{tenant_id}/services/{service}")
     def set_service(tenant_id: str, service: Service, body: ServiceTerms, request: Request,
                     user: User = Depends(require_owner)):
+        refuse_if_managed(request.app.state.settings)
         with request.app.state.sessions() as db:
             if db.get(Tenant, tenant_id) is None:
                 raise ApiError(404, "not_found", "Hospital not found")
@@ -273,6 +277,7 @@ def register_owner_routes(app: FastAPI) -> None:
 
     @app.delete("/v1/owner/tenants/{tenant_id}/services/{service}", status_code=204)
     def remove_service(tenant_id: str, service: Service, request: Request, user: User = Depends(require_owner)):
+        refuse_if_managed(request.app.state.settings)
         with request.app.state.sessions() as db:
             row = db.scalar(select(Subscription).where(Subscription.tenant_id == tenant_id,
                                                        Subscription.service == service))
@@ -396,7 +401,7 @@ def register_owner_routes(app: FastAPI) -> None:
             except PermissionError as exc:
                 raise ApiError(403, "support_not_allowed", "The hospital does not allow support access now") from exc
             db.commit()
-            token = create_token(settings.jwt_secret, f"support:{row.id}", tenant_id, "admin", minutes=body.minutes,
+            token = create_token(secret_value(settings.jwt_secret), f"support:{row.id}", tenant_id, "admin", minutes=body.minutes,
                                  console="admin", name=f"Teriaq support ({user.name or user.user_id})", support=row.id)
             return {**json_safe(session_payload(row)), "access_token": token, "expires_in": body.minutes * 60}
 

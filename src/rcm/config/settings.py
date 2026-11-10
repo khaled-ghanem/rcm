@@ -11,7 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import AliasChoices, Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_SECRETS = {"change-me", "dev-secret", ""}
@@ -19,6 +19,11 @@ _DEFAULT_SECRETS = {"change-me", "dev-secret", ""}
 # operator's own application. The three API profiles serve hospital systems by key and only operator accounts.
 ProductProfile = Literal["suite", "recovery", "insights", "prior_auth", "claims", "documentation", "control"]
 API_PROFILES = frozenset({"prior_auth", "claims", "documentation"})
+# One service each: their entitlements come from Control (docs/ARCHITECTURE.md, "Control").
+SERVICE_PROFILES = frozenset({"recovery", "insights", "prior_auth", "claims", "documentation"})
+# An API key names its service: a deployment refuses another service's key before looking it up.
+KEY_PREFIXES = {"prior_auth": "tq_pa_", "claims": "tq_cl_", "documentation": "tq_doc_"}
+LEGACY_KEY_PREFIX = "tq_live_"  # issued by an organization's admin before Control; read until the cut-over
 RETIRED_PROFILES = {"prediction": "The prediction profile was split: set RCM_PRODUCT_PROFILE to prior_auth or claims"}
 
 
@@ -28,10 +33,16 @@ class Settings(BaseSettings):
     env: Literal["dev", "test", "prod"] = "dev"
     # Independent deployments share code, but expose only their product's operations. The demo uses the default.
     product_profile: ProductProfile = "suite"
-    control_database_url: str = ""
+    control_database_url: SecretStr = SecretStr("")
     control_agent_url: str = ""
-    control_agent_key: str = ""
-    control_webhook_url: str = ""
+    control_agent_key: SecretStr = SecretStr("")
+    control_webhook_url: SecretStr = SecretStr("")
+    # Control signs the entitlement snapshots with its Ed25519 private key (Control only, a secret; written by
+    # `python -m rcm.control.keys`); every product deployment verifies them with the public key.
+    control_signing_key: SecretStr = SecretStr("")
+    control_public_key: str = ""
+    entitlement_sync_seconds: int = Field(default=60, ge=10, le=3600)
+    entitlement_grace_hours: int = Field(default=72, ge=1, le=720)  # then a service profile in prod fails closed
     backup_dir: Path = Path("data/backups")
     backup_replica_dir: Path | None = None
     backup_keep_days: int = Field(default=14, ge=1, le=365)
@@ -55,10 +66,10 @@ class Settings(BaseSettings):
     # One history for every tenant until tenants have their own (built from their answered uploads).
     history_path: Path | None = Path("data/processed/claims_clean.parquet")
 
-    database_url: str = Field(default="sqlite:///./rcm.db", validation_alias=AliasChoices("RCM_DATABASE_URL", "DATABASE_URL"))
-    redis_url: str = "redis://localhost:6379/0"
+    database_url: SecretStr = Field(default=SecretStr("sqlite:///./rcm.db"), validation_alias=AliasChoices("RCM_DATABASE_URL", "DATABASE_URL"))
+    redis_url: SecretStr = SecretStr("redis://localhost:6379/0")
 
-    jwt_secret: str = "change-me"
+    jwt_secret: SecretStr = SecretStr("change-me")
     session_minutes: int = Field(default=720, ge=5)  # how long one web session lasts (12 hours: one shift)
     # staying signed in (rcm.api.grants): the browser renews its session without the password while it is used at least
     # once in this many days (0 = sign in every session)
@@ -74,7 +85,7 @@ class Settings(BaseSettings):
     mfa_issuer: str = "Teriaq"  # the name the authenticator app shows next to the account
     # the first admin, made at start when no account has this name (the password only ever comes from the environment)
     bootstrap_admin_username: str = ""
-    bootstrap_admin_password: str = ""
+    bootstrap_admin_password: SecretStr = SecretStr("")
     bootstrap_admin_tenant: str = "demo"
     # demo keys (made by the admin after the introductory meeting) open this synthetic tenant (a sandbox world, never
     # real data); empty = no demo keys
@@ -94,20 +105,20 @@ class Settings(BaseSettings):
     booking_days_ahead: int = Field(default=21, ge=1, le=90)
     booking_min_notice_hours: int = Field(default=24, ge=0, le=336)
     booking_hold_minutes: int = Field(default=15, ge=5, le=60)  # a time is kept for a visitor while they pay
-    booking_database_url: str = ""  # empty = sqlite in <data_dir>/booking/booking.db (its own database, not the app's)
+    booking_database_url: SecretStr = SecretStr("")  # empty = sqlite in <data_dir>/booking/booking.db (its own database, not the app's)
     google_client_id: str = ""  # an OAuth client of the owner's Google Cloud project (python -m rcm.booking.google_auth)
-    google_client_secret: str = ""
-    google_refresh_token: str = ""  # made once by google_auth; lets the service read free times and add events
+    google_client_secret: SecretStr = SecretStr("")
+    google_refresh_token: SecretStr = SecretStr("")  # made once by google_auth; lets the service read free times and add events
     google_calendar_id: str = "primary"
     paypal_client_id: str = ""  # a PayPal REST app (developer.paypal.com); the client id is public, the secret is not
-    paypal_client_secret: str = ""
+    paypal_client_secret: SecretStr = SecretStr("")
     paypal_env: Literal["sandbox", "live"] = "sandbox"
     # paying the fee by card with Paymob (Egypt): the visitor pays on Paymob's page and comes back; Paymob also tells
     # the server (notification, HMAC-signed). Keys from Paymob's dashboard, Developers (test keys in Test mode)
-    paymob_secret_key: str = ""
+    paymob_secret_key: SecretStr = SecretStr("")
     paymob_public_key: str = ""
     paymob_integration_id: int | None = None  # the "Card Online" integration (Test or Live, as the keys)
-    paymob_hmac_secret: str = ""
+    paymob_hmac_secret: SecretStr = SecretStr("")
     paymob_currency: str = "EGP"  # the integration's currency
     paymob_amount: float | None = Field(default=None, gt=0)  # the fee by card, in paymob_currency; unset = no card
     paymob_api: str = "https://accept.paymob.com"
@@ -120,9 +131,9 @@ class Settings(BaseSettings):
     app_url: str = ""  # the platform's address, linked from reminders
     # hospitals' own models (production@<tenant>) kept loaded at once, ~0.6 GB each; 0 = everyone on the general model
     tenant_models_max: int = Field(default=2, ge=0, le=20)
-    hash_secret: str = "change-me"
+    hash_secret: SecretStr = SecretStr("change-me")
     # Fernet key(s) encrypting clinical text in the claims tables (rcm.db.crypto); required to load real claims in prod
-    data_key: str = ""
+    data_key: SecretStr = SecretStr("")
     cors_origins: list[str] = Field(default_factory=list)
 
     batch_mode: Literal["inline", "queue"] = "inline"  # inline: API process runs uploads; queue: `make worker` does
@@ -132,13 +143,13 @@ class Settings(BaseSettings):
 
     llm_enabled: bool = False
     llm_base_url: str | None = None
-    gemini_api_key: str = ""  # RCM_GEMINI_API_KEY; empty means advice uses the standard wording only
+    gemini_api_key: SecretStr = SecretStr("")  # RCM_GEMINI_API_KEY; empty means advice uses the standard wording only
     llm_model: str = "gemini-2.5-flash"
     llm_judge: bool = True  # a second model call checks the advice against the evidence before it is shown
     translate_names: bool = True  # machine-translate payer, department and service names for the Arabic interface
     translate_budget_seconds: float = Field(default=90.0, gt=0)
     advice_per_minute: int = Field(default=30, ge=1)
-    api_key_per_minute: int = Field(default=600, ge=1)  # scoring calls per minute for each hospital-system key
+    api_key_per_minute: int = Field(default=60, ge=1)  # metered calls per minute for each hospital-system key
     member_history_days: int = Field(default=120, ge=0)  # cross-request member history kept (0 = not kept at all)
     # the language model of every task (rcm/services/llm_engine.py): the local Qwen unless an external one is named
     llm_provider: Literal["local_qwen", "anthropic", "gemini", "none"] = Field(
@@ -162,7 +173,7 @@ class Settings(BaseSettings):
     dictation_async: bool = False
     # recovery agent models: "auto" follows llm_provider; a name picks that provider for the agent only
     recovery_llm: str = "auto"  # auto | local_qwen | anthropic | gemini | none
-    anthropic_api_key: str = ""  # RCM_ANTHROPIC_API_KEY
+    anthropic_api_key: SecretStr = SecretStr("")  # RCM_ANTHROPIC_API_KEY
     recovery_reader_model: str = "claude-haiku-5-5"  # reads records and remarks the rules cannot (many cheap calls)
     recovery_writer_model: str = "claude-opus-5-5"  # polishes appeal letters (few calls, quality matters)
     # the clinical reviewer's model (docs/services/recovery.md, C28, C33): off until the owner chooses the model and
@@ -171,7 +182,7 @@ class Settings(BaseSettings):
     recovery_reviewer: str = "off"  # off | on
     ocr: str = "auto"  # auto (read scanned papers when tesseract with ara + eng is installed) | off
     advise_timeout_ms: int = 1500
-    alert_webhook_url: str | None = None
+    alert_webhook_url: SecretStr | None = None
 
     @field_validator("product_profile", mode="before")
     @classmethod
@@ -186,9 +197,18 @@ class Settings(BaseSettings):
             self.mfa_required = self.env == "prod"
         if self.env == "prod":
             for name in ("jwt_secret", "hash_secret"):
-                if getattr(self, name) in _DEFAULT_SECRETS:
+                if secret_value(getattr(self, name)) in _DEFAULT_SECRETS:
                     raise ValueError(f"RCM_{name.upper()} must be set to a non-default value in prod")
         return self
+
+
+def secret_value(value: SecretStr | str | None) -> str:
+    """The plain value of a secret setting, for the one call that needs it; settings print secrets as stars.
+
+    A settings copy made with `model_copy(update=...)` keeps a plain string, so both are accepted."""
+    if isinstance(value, SecretStr):
+        return value.get_secret_value()
+    return value or ""
 
 
 @lru_cache(maxsize=1)

@@ -17,6 +17,8 @@ import sys
 import time
 from pathlib import Path
 
+from rcm.config.settings import secret_value
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
@@ -88,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
         from rcm.db.session import make_engine, make_session_factory
         from rcm.dictation.store import load_samples
 
-        items = load_samples(make_session_factory(make_engine(settings.database_url)), args.tenant)
+        items = load_samples(make_session_factory(make_engine(secret_value(settings.database_url))), args.tenant)
     else:
         items = synthetic_samples()
     if args.every_scenario > 1:

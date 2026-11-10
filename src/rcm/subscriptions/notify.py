@@ -18,6 +18,7 @@ from datetime import UTC, date, datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from rcm.config.settings import secret_value
 from rcm.db.models import Subscription, SubscriptionNotice, Tenant, UserAccount
 from rcm.logging import configure_logging, get_logger
 from rcm.subscriptions.access import state_of
@@ -156,7 +157,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     settings = get_settings()
     configure_logging(settings.log_level, settings.log_json)
-    engine = make_engine(settings.database_url)
+    engine = make_engine(secret_value(settings.database_url))
     create_schema(engine)
     for n in run_once(make_session_factory(engine), settings, today=args.today, dry_run=args.dry_run):
         print(f"{n.tenant_id} {n.service} {n.kind} (ends {n.ends_on})")

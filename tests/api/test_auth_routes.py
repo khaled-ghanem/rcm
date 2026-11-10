@@ -4,6 +4,7 @@ import pytest
 
 from rcm.api.accounts import bootstrap_admin, create_account, hash_password, verify_password
 from rcm.api.security import create_token
+from rcm.config.settings import secret_value
 from rcm.db.models import DemoInvite, UserAccount
 
 PASSWORD = "correct horse battery"
@@ -54,7 +55,7 @@ def test_the_admin_console_is_its_own_door(accounts):
     admin = login(accounts, "khaled", console="admin")
     assert accounts.get("/v1/me", headers=bearer(admin)).json()["console"] == "admin"
     # a forged console claim does not make an operator an admin
-    forged = create_token(accounts.app.state.settings.jwt_secret, "nurse.ops", "demo", "operator", console="admin")
+    forged = create_token(secret_value(accounts.app.state.settings.jwt_secret), "nurse.ops", "demo", "operator", console="admin")
     assert accounts.get("/v1/me", headers={"Authorization": f"Bearer {forged}"}).json()["console"] == "app"
 
 
@@ -86,7 +87,7 @@ def test_admins_manage_the_hospitals_accounts(accounts):
     assert login(accounts, "coder1").status_code == 401  # a switched-off account cannot sign in
     operator = bearer(login(accounts, "nurse.ops"))
     assert accounts.get("/v1/admin/users", headers=operator).status_code == 403
-    other = create_token(accounts.app.state.settings.jwt_secret, "x", "other", "admin")
+    other = create_token(secret_value(accounts.app.state.settings.jwt_secret), "x", "other", "admin")
     assert accounts.get("/v1/admin/users", headers={"Authorization": f"Bearer {other}"}).json()["users"] == []
 
 

@@ -7,6 +7,7 @@ import pytest
 from rcm.api.accounts import create_account
 from rcm.api.security import create_token
 from rcm.claims.service import ClaimsService
+from rcm.config.settings import secret_value
 from rcm.data.claims_parser import read_raw
 from rcm.db.models import Batch, Site, Tenant
 from rcm.outcomes.store import batch_files
@@ -22,7 +23,7 @@ def claims(*refs: str) -> str:
 
 @pytest.fixture()
 def hospital(client, settings):
-    client.app.state.claims = ClaimsService(client.app.state.sessions, None, settings.hash_secret)
+    client.app.state.claims = ClaimsService(client.app.state.sessions, None, secret_value(settings.hash_secret))
     with client.app.state.sessions() as db:
         db.add(Tenant(id="h1", name="Al Noor", config_json={}))
         north, south = Site(tenant_id="h1", name="North", created_by="t"), Site(tenant_id="h1", name="South", created_by="t")
@@ -36,7 +37,7 @@ def hospital(client, settings):
         ids = {"north": north.id, "south": south.id}
 
     def who(name, role="operator"):
-        return {"Authorization": "Bearer " + create_token(settings.jwt_secret, name, "h1", role)}
+        return {"Authorization": "Bearer " + create_token(secret_value(settings.jwt_secret), name, "h1", role)}
 
     return client, ids, who
 

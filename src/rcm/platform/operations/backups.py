@@ -27,6 +27,7 @@ from pathlib import Path, PurePosixPath
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from sqlalchemy.engine import make_url
 
+from rcm.config.settings import secret_value
 from rcm.platform.metering.service import data_cipher
 from rcm.platform.operations.models import BackupRun
 
@@ -106,10 +107,10 @@ def _copy_database(source: Path, target: Path) -> dict:
 
 
 def create_backup(settings, sessions, store=None) -> dict:
-    url = make_url(settings.database_url)
+    url = make_url(secret_value(settings.database_url))
     if not url.drivername.startswith("sqlite") or not url.database or url.database == ":memory:":
         raise BackupError("sqlite_file_required")
-    key = _keyring(settings.data_key)[0]
+    key = _keyring(secret_value(settings.data_key))[0]
     source = Path(url.database).resolve()
     if not source.is_file():
         raise BackupError("database_missing")
@@ -351,13 +352,13 @@ def main() -> int:
         settings = control_settings(settings)
     try:
         if args.command == "restore":
-            result = restore_backup(args.artifact, args.target, settings.data_key)
+            result = restore_backup(args.artifact, args.target, secret_value(settings.data_key))
         else:
-            engine = make_engine(settings.database_url)
+            engine = make_engine(secret_value(settings.database_url))
             create_schema(engine, scope="control" if settings.product_profile == "control" else "product")
             sessions = make_session_factory(engine)
             result = (create_backup(settings, sessions, configure(settings)) if args.command == "create" else
-                      record_restore_verification(sessions, args.receipt, settings.data_key))
+                      record_restore_verification(sessions, args.receipt, secret_value(settings.data_key)))
         print(json.dumps(result, default=str))
         return 0
     except Exception as exc:

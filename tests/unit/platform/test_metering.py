@@ -5,8 +5,9 @@ import pytest
 from sqlalchemy import func, select
 
 from rcm.api.errors import ApiError
+from rcm.config.settings import secret_value
 from rcm.platform.metering.models import UsageOperation, UsagePlan, UsageSubject
-from rcm.platform.metering.service import Meter
+from rcm.platform.metering.service import Meter, limit_key
 
 
 def test_success_counts_lines_not_requests_and_failed_work_releases_reservation(sessions, platform_settings):
@@ -159,4 +160,17 @@ def test_subject_indexes_normalize_surrounding_whitespace(sessions, platform_set
     with sessions() as db:
         subjects = db.scalars(select(UsageSubject)).all()
         assert len(subjects) == 1
-        assert subjects[0].subject_hash == digest(platform_settings.hash_secret, "hospital", "subject", "patient-1")
+        assert subjects[0].subject_hash == digest(secret_value(platform_settings.hash_secret), "hospital", "subject", "patient-1")
+
+
+def test_each_key_has_its_own_minute_limit_next_to_the_organizations(sessions, platform_settings):
+    settings = platform_settings.model_copy(update={"api_key_per_minute": 2})
+    for _ in range(2):
+        limit_key(sessions, settings, "a", 1)
+    with pytest.raises(ApiError) as limited:
+        limit_key(sessions, settings, "a", 1)
+    assert limited.value.detail["code"] == "api_key_rate_limit"
+    limit_key(sessions, settings, "a", 2)  # another key of the same organization
+    meter = Meter(sessions, settings)
+    meter.begin("a", "claims", "key:first", {}, 1, None, key_id=1)  # the meter keeps the organization's limits only
+    assert platform_settings.api_key_per_minute == 60

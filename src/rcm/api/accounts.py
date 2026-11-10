@@ -24,6 +24,7 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
+from rcm.config.settings import secret_value
 from rcm.db.models import AuditLog, Tenant, UserAccount
 from rcm.logging import get_logger
 
@@ -161,7 +162,7 @@ def main(argv: list[str] | None = None) -> int:
                                             "(Teriaq's owner: the only way back in; check who asks first)")
     lost.add_argument("--username", required=True)
     args = ap.parse_args(argv)
-    engine = make_engine(get_settings().database_url)
+    engine = make_engine(secret_value(get_settings().database_url))
     create_schema(engine)
     sessions = make_session_factory(engine)
     if args.command == "mfa-reset":
