@@ -107,7 +107,7 @@ Status: `todo` / `prompt sent` / `in review` / `accepted` / `blocked`.
 | Step | Work | Executor | Status |
 |---|---|---|---|
 | 1.1 | One instruction file for all three executors: AGENTS.md (at most 200 lines of verified current truth; Codex and Copilot read it), CLAUDE.md a few lines that import it; history stays in Git | Opus, review fixes by Claude | accepted: AGENTS.md 199 lines, CLAUDE.md 12, 100 references checked |
-| 1.2 | Docs: 13 living files (README, ARCHITECTURE, OPERATIONS, SECURITY, services/ x5, DOMAIN, DECISIONS, BACKLOG, DATA_REQUESTS; reports/ untouched); delete the rest after their live facts move; repoint every reference | Opus | in review |
+| 1.2 | Docs: 13 living files (README, ARCHITECTURE, OPERATIONS, SECURITY, services/ x5, DOMAIN, DECISIONS, BACKLOG, DATA_REQUESTS; reports/ untouched); delete the rest after their live facts move; repoint every reference | Opus | accepted: 1,939 lines replace about 5,800; 0 dangling references |
 | 1.3 | marketing/ to the parent folder; root leftovers to `~/Desktop/teriaq_archive/`; remove from the Git tree; empty packages; a pre-push hook that refuses direct pushes to `main` | Sol | todo |
 | 1.4 | Purge marketing/ and other large blobs from Git history (git filter-repo), force push all branches and tags; owner confirms first | Sol, owner confirms | todo |
 | 1.5 | Dead code with evidence (vulture + coverage + import graph): API shims, rejected experiments, prototype wrappers | Sol | todo |
@@ -152,7 +152,7 @@ Status: `todo` / `prompt sent` / `in review` / `accepted` / `blocked`.
 | 5.1 | PostgreSQL per production deployment; encrypted daily backups to S3; a timed restore drill with evidence | Sol | todo |
 | 5.2 | Monitoring and alerts: uptime, 5xx, latency, memory, disk, backup failure, to the owner's email | Sol | todo |
 | 5.3 | Secrets in AWS SSM Parameter Store; rotate once | Sol | todo |
-| 5.4 | Security review against OWASP ASVS level 2; pip-audit and npm audit in CI; page CSP; proxy log redaction; Cloudflare rate rules | Opus review, Sol fixes | todo |
+| 5.4 | Security review against OWASP ASVS level 2; pip-audit and npm audit in CI; page CSP; proxy log redaction; Cloudflare rate rules; a code-level guard so clinical text (dictation, papers) never reaches an external model provider unless the deployment allows it | Opus review, Sol fixes | todo |
 | 5.5 | One-command move of a deployment to another server, rehearsed; Kingdom host ready before the first real data | Sol, owner | todo |
 
 Order: phase 0, then 1; 4.1 (design only) may run beside phase 1; then 2.1, 3.1-3.2 (quick win), 2.2-2.6, 3.3-3.8,
