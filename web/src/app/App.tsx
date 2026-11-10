@@ -6,10 +6,14 @@ import { InvitePage, SupportStartPage } from "./pages/InvitePage";
 import { AskPage } from "./pages/AskPage";
 import { SsoReturnPage } from "./components/sso/Sso";
 import { LoginPage } from "./pages/LoginPage";
+import { SERVICE } from "../shared/target";
 
-const AppRoutes = lazy(() => import("./SignedInRoutes").then((m) => ({ default: m.AppRoutes })));
-const AdminRoutes = lazy(() => import("./SignedInRoutes").then((m) => ({ default: m.AdminRoutes })));
-const OwnerRoutes = lazy(() => import("./SignedInRoutes").then((m) => ({ default: m.OwnerRoutes })));
+// The suite loads every service; a single-service build only its own routes (the others are not in its bundle).
+const routes = () => (SERVICE === "recovery" ? import("./RecoveryRoutes")
+  : SERVICE === "insights" ? import("./InsightsRoutes") : import("./SignedInRoutes"));
+const AppRoutes = lazy(() => routes().then((m) => ({ default: m.AppRoutes })));
+const AdminRoutes = lazy(() => routes().then((m) => ({ default: m.AdminRoutes })));
+const OwnerRoutes = lazy(() => routes().then((m) => ({ default: m.OwnerRoutes })));
 
 function RequireSignIn({ children }: { children: ReactNode }) {
   const { status } = useAuth();
@@ -48,7 +52,8 @@ export default function App() {
         <Route path="/login" element={<LoginPage console="app" />} />
         <Route path="/admin/login" element={<LoginPage console="admin" />} />
         <Route path="/invite/:token" element={<InvitePage />} />
-        <Route path="/ask/:token" element={<AskPage />} />
+        {/* the doctor's link answers a Recovery question: not in the Insights build */}
+        {SERVICE !== "insights" && <Route path="/ask/:token" element={<AskPage />} />}
         <Route path="/support" element={<SupportStartPage />} />
         <Route path="/sso" element={<SsoReturnPage />} />
         <Route path="/owner/*" element={<RequireOwner><Suspense fallback={<Boot />}><OwnerRoutes /></Suspense></RequireOwner>} />

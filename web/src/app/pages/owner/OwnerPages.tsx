@@ -23,6 +23,7 @@ import { changeOrganization } from "../../../shared/api/plan";
 import type { OrgKind } from "../../../shared/api/client";
 import { OwnerSsoCard } from "../../components/sso/Sso";
 import { endPilot, getPilot, purgePilot, setPilot, type Pilot } from "../../../shared/api/desk";
+import { SERVICE } from "../../../shared/target";
 
 /**
  * Teriaq's owner console (docs/ARCHITECTURE.md, "Owner console and organization admin"): the platform's control plane, apart from any hospital's admin console. Only
@@ -58,7 +59,7 @@ export function OwnerLayout({ children }: { children: ReactNode }) {
         <div className="admin-tabs-inner">
           <NavLink to="/owner" end className={hospitals}>{t("owner.tab.hospitals")}</NavLink>
           <NavLink to="/owner/pricing" className={tab}>{t("pricing.title")}</NavLink>
-          <NavLink to="/owner/demos" className={tab}>{t("admin.demos")}</NavLink>
+          {!SERVICE && <NavLink to="/owner/demos" className={tab}>{t("admin.demos")}</NavLink>}
           <NavLink to="/owner/activity" className={tab}>{t("owner.tab.activity")}</NavLink>
         </div>
       </nav>
@@ -69,8 +70,10 @@ export function OwnerLayout({ children }: { children: ReactNode }) {
   );
 }
 
-const TABS = ["subscription", "branches", "admins", "model", "pilot", "support", "activity"] as const;
-type Tab = (typeof TABS)[number];
+const ALL_TABS = ["subscription", "branches", "admins", "model", "pilot", "support", "activity"] as const;
+type Tab = (typeof ALL_TABS)[number];
+// the model is prior-auth's and the pilot Recovery's: a single-service build shows only what its profile publishes
+const TABS = ALL_TABS.filter((x) => (x !== "model" || !SERVICE) && (x !== "pilot" || SERVICE !== "insights"));
 
 /** Promote the candidate that passed its comparison, or go back to the general model. */
 function ModelActions({ tenant, candidate, passed, own, onDone }: {
@@ -242,7 +245,7 @@ export function OwnerHospitalPage() {
   const load = useCallback(() => {
     if (!token || !id) return;
     getOwnerHospital(token, id).then(setHospital).catch(setError);
-    getOwnerModel(token, id).then(setModel).catch(setError);
+    if (!SERVICE) getOwnerModel(token, id).then(setModel).catch(setError);
   }, [token, id, setError]);
   useEffect(load, [load]);
   const audit = useCallback((before?: number) => listAudit(token ?? "", { kind: "owner", tenant: id }, before), [token, id]);
