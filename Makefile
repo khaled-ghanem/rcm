@@ -12,8 +12,8 @@ setup:
 test:  ## the whole suite, in parallel (pytest-xdist, one worker per core)
 	$(PY) -m pytest tests -q -n auto
 
-test-fast:  ## the suite without the slow tests (markers in pytest.ini)
-	$(PY) -m pytest tests -q -m "not slow"
+test-fast:  ## the suite without the slow tests (markers in pytest.ini), in parallel
+	$(PY) -m pytest tests -q -n auto -m "not slow"
 
 test-api:  ## only the tests under tests/api
 	$(PY) -m pytest tests -q -m api
