@@ -1,5 +1,9 @@
 from pathlib import Path
 
+import pytest
+
+pytestmark = pytest.mark.slow  # runs the ml scripts end to end on trained models
+
 
 def test_text_experiment_runs_and_has_a_verdict(clean_synth, tmp_path):
     import sys

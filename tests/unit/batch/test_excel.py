@@ -31,6 +31,7 @@ def test_roundtrip_adds_columns_and_keeps_input(service, upload, tmp_path):
     assert "Summary" in pd.ExcelFile(out).sheet_names
 
 
+@pytest.mark.slow
 def test_csv_upload(service, tmp_path, synthetic_csv):
     out = tmp_path / "o.xlsx"
     assert process_file(service, synthetic_csv, out)["rows"] > 1000
@@ -65,6 +66,7 @@ def test_leaky_columns_in_upload_are_ignored(service, upload):
     assert (raw["LastStatus"] == "").all()
 
 
+@pytest.mark.slow
 def test_arabic_workbook_has_arabic_sheets_headers_and_words(tmp_path, service, synthetic_csv):
     from rcm.batch.excel import process_file
 
@@ -79,6 +81,7 @@ def test_arabic_workbook_has_arabic_sheets_headers_and_words(tmp_path, service, 
     assert list(book.parse("الملخص").columns) == ["الحالة", "عدد الأسطر"]
 
 
+@pytest.mark.slow
 def test_english_workbook_is_unchanged(tmp_path, service, synthetic_csv):
     from rcm.batch.excel import process_file
 

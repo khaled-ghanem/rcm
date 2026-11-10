@@ -28,6 +28,7 @@ def test_every_mechanism_appears(world):
     assert seen == set(MECHANISMS)
 
 
+@pytest.mark.slow
 def test_same_seed_same_world_other_seed_other_world(base, world_config, world):
     assert _dump(generate_world(base, world_config).cases) == _dump(world.cases)
     assert _dump(generate_world(base, replace(world_config, seed=12)).cases) != _dump(world.cases)

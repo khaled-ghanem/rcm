@@ -21,6 +21,7 @@ def done(client, token, synthetic_csv, tmp_path):
     return bid
 
 
+@pytest.mark.slow
 def test_summary_is_consistent_and_has_no_patient_fields(client, token, done, tmp_path):
     s = client.get(f"/v1/batches/{done}/summary", headers=token("viewer")).json()
     t = s["totals"]
@@ -44,6 +45,7 @@ def test_summary_is_consistent_and_has_no_patient_fields(client, token, done, tm
     assert "member_key" not in summary_path.read_text() and "p:" not in "".join(stored["request_id"].astype(str).head(50))
 
 
+@pytest.mark.slow
 def test_lines_views_filters_sort_and_paging(client, token, done):
     h = token("viewer")
     page = client.get(f"/v1/batches/{done}/lines", params={"view": "needs_action", "page_size": 25}, headers=h).json()
@@ -69,6 +71,7 @@ def test_lines_views_filters_sort_and_paging(client, token, done):
     assert beyond["lines"] == [] and beyond["total"] == allv["total"]
 
 
+@pytest.mark.slow
 def test_errors_and_isolation(client, token, done):
     assert client.get(f"/v1/batches/{done}/summary", headers=token("viewer", tenant="other")).status_code == 404
     assert client.get(f"/v1/batches/{done}/lines", headers=token("viewer", tenant="other")).status_code == 404
@@ -78,12 +81,14 @@ def test_errors_and_isolation(client, token, done):
     assert client.get(f"/v1/batches/{done}/summary").status_code in (401, 403)
 
 
+@pytest.mark.slow
 def test_history_is_tenant_scoped_newest_first_and_capped(client, token, done):
     mine = client.get("/v1/batches", headers=token("viewer")).json()["batches"]
     assert mine[0]["batch_id"] == done and len(mine) <= 20
     assert client.get("/v1/batches", headers=token("viewer", tenant="other")).json()["batches"] == []
 
 
+@pytest.mark.slow
 def test_not_ready_when_report_files_are_missing(client, token, done, tmp_path):
     for path in report_paths(tmp_path / "batches", done):
         path.unlink()
@@ -113,6 +118,7 @@ def test_filter_and_sort_edge_cases():
     assert sort_lines(f, "department", "asc")["row"].tolist() == [2, 4, 5, 3]
 
 
+@pytest.mark.slow
 def test_texts_follow_the_requested_language_without_reupload(client, token, done):
     h = token("viewer")
     params = {"view": "needs_action", "page_size": 200}
@@ -163,12 +169,14 @@ def test_suspect_checks_are_sorted_most_widespread_first():
     assert [f["id"] for f in found] == ["novel_service", "R1"]
 
 
+@pytest.mark.slow
 def test_summary_carries_the_suspect_list(client, token, done):
     s = client.get(f"/v1/batches/{done}/summary", headers=token("viewer")).json()
     assert isinstance(s["quality"]["suspect_checks"], list)
     assert "internal_account" in s["totals"]
 
 
+@pytest.mark.slow
 def test_a_synthetic_tenant_sees_the_models_real_hold_out_not_a_back_test_on_random_answers(client, token, done):
     from rcm.db.world_models import ORIGIN_SYNTHETIC, PayerSetting
 
@@ -181,6 +189,7 @@ def test_a_synthetic_tenant_sees_the_models_real_hold_out_not_a_back_test_on_ran
         assert set(s["measured"]) == {"lines", "precision", "recall", "alert_share"}
 
 
+@pytest.mark.slow
 def test_lines_and_live_scores_carry_what_each_payer_did_here_before(client, token, done, synthetic_csv, tmp_path):
     """Payer memory: nothing before the organization's answers are uploaded; then, beside each line whose payer answered
     enough lines of the service, the count, the rate and the codes (rcm.outcomes.memory)."""

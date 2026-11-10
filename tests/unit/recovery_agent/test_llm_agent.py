@@ -55,6 +55,7 @@ def _run(world, factory):
     return summarize(world, run_evaluation(world, factory, EvalConfig(split=None, staff=False)))
 
 
+@pytest.mark.slow
 def test_the_model_reads_shorthand_the_rules_miss_and_invents_nothing(shorthand_world):
     rules = _run(shorthand_world, PlaybookAgent)
     hybrid = _run(shorthand_world, lambda s, t: HybridAgent(s, t, reader=FakeLlm()))

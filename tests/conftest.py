@@ -5,6 +5,11 @@ from pathlib import Path
 # No test loads the 4.4 GB local model or reaches AWS by accident: a test that needs either sets it up itself.
 os.environ["RCM_LLM_PROVIDER"] = "none"
 os.environ["RCM_S3_BUCKET"] = ""
+# Under pytest-xdist every worker would start one OpenMP thread per core (LightGBM, numpy); 16 workers times 16
+# threads stall the machine. One thread per worker keeps the parallel run fast.
+if os.environ.get("PYTEST_XDIST_WORKER"):
+    for name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ.setdefault(name, "1")
 
 ROOT = Path(__file__).resolve().parents[1]
 for path in (ROOT / "src", ROOT / "tests"):
@@ -61,3 +66,13 @@ def predictor(registry_with_models):
     from rcm.models.predict import Predictor
 
     return Predictor(registry_with_models.load("full"), registry_with_models.load("no_clinical"))
+
+
+API_DIR = ROOT / "tests" / "api"
+
+
+def pytest_collection_modifyitems(config, items):
+    # Every test under tests/api gets the "api" marker from its path, so the files need no decorator.
+    for item in items:
+        if API_DIR in item.path.parents:
+            item.add_marker(pytest.mark.api)

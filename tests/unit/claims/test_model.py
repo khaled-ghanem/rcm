@@ -44,6 +44,7 @@ def world_frame(claims_world, claims_sessions):
     return pd.concat(parts, ignore_index=True), contexts
 
 
+@pytest.mark.slow
 def test_train_predict_save_load(world_frame, tmp_path):
     df, contexts = world_frame
     test = (np.arange(len(df)) % 4 == 0)

@@ -1,96 +1,47 @@
-# `make` alone (or `make help`) prints every command; the same table is in MAKE_COMMANDS.md.
+# Teriaq's commands. `make` alone (or `make help`) lists every target from its ## comment; a new target needs one.
+# Where they run: this laptop (local-*), the dev server with the subscribers' platform at /app/ (server-*), the demo
+# server, the public face with the landing page, its booking and the synthetic demo at /app/ (demo-*), or both
+# servers at once (cloud-*). Stop the servers you are not using (make cloud-stop); keep the demo server on.
+# Model keys never go in chat, Git or a command line: the *-llm-key targets ask for them hidden. Gemini's free tier
+# is for the demo's synthetic data only, never for real patients.
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 PY ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python)
 RAW ?= data/raw/approval_data_sent_to_cand.csv
 
-.PHONY: world text-supervised tradeoff coverage-doc setup test lint typecheck clean-data train evaluate tune pseudo-member text-experiment reason-weights mine-rules demo api worker web up down
+##@ Build and check
 
-setup:
+help:  ## this list, read from the target comments in this Makefile
+	@awk 'BEGIN{FS=":.*## "} /^##@ /{printf "\n%s\n", substr($$0, 5); next} \
+	  /^[a-zA-Z0-9][a-zA-Z0-9_ -]*:.*## /{t=$$1; if (t ~ / /) t="demo-<command>"; printf "  %-24s %s\n", t, $$2}' $(MAKEFILE_LIST)
+
+setup:  ## install the Python package and the development tools
 	$(PY) -m pip install -e ".[dev]"
 
-test:
-	$(PY) -m pytest tests -q
-
-lint:
-	ruff check src tests
-
-typecheck:
-	mypy src
-
-.PHONY: hooks
-hooks:  ## install repository hooks (once per clone)
+hooks:  ## once per clone: install the pre-push hook that refuses direct pushes to main
 	git config core.hooksPath scripts/git-hooks
 
-clean-data:
-	$(PY) -m rcm.data.clean_cli --raw $(RAW) --out data/processed/claims_clean.parquet
+test:  ## the whole suite, in parallel (pytest-xdist, one worker per core)
+	$(PY) -m pytest tests -q -n auto
 
-evaluate:
-	$(PY) ml/evaluate_holdout.py
+test-fast:  ## the suite without the slow tests (markers in pytest.ini), in parallel
+	$(PY) -m pytest tests -q -n auto -m "not slow"
 
-tune:
-	$(PY) ml/tune.py
+test-api:  ## only the tests under tests/api
+	$(PY) -m pytest tests -q -m api
 
-train:
-	$(PY) ml/train_final.py $(if $(PARAMS),--params $(PARAMS))
+lint:  ## ruff
+	ruff check src tests
 
-reason-weights:
-	$(PY) ml/experiment_reason_weights.py
-
-text-experiment:
-	$(PY) ml/experiment_text.py
-
-pseudo-member:
-	$(PY) ml/experiment_pseudo_member.py
-
-mine-rules:
-	$(PY) ml/mine_rules.py
-
-world:  ## synthetic claims world + answer key from the cleaned export (WORLD_ARGS="--claims 20000 --no-db")
-	$(PY) ml/build_world.py $(WORLD_ARGS)
-
-demo:
-	$(PY) ml/make_demo_bundle.py
-
-api:
-	uvicorn rcm.api.app:create_app --factory --host 0.0.0.0 --port 8000 --reload
-
-worker:
-	$(PY) -m rcm.worker.run
-
-web:
-	cd web && npm install && npm run dev
-
-up:
-	docker compose -f docker/docker-compose.yml up --build
-
-down:
-	docker compose -f docker/docker-compose.yml down
-
-coverage-doc:  ## regenerate section D of docs/reports/rule_coverage.md from the NPHIES dictionary
-	python ml/build_code_coverage_doc.py
-
-tradeoff:  ## alert-threshold trade-off table for the no_clinical model (no retraining)
-	$(PY) ml/threshold_tradeoff.py
-
-text-supervised:  ## experiment: supervised text model (out-of-fold) for the cut model and medical necessity
-	$(PY) ml/experiment_text_supervised.py
+typecheck:  ## mypy (keep it at zero errors)
+	mypy src
 
 # make backup REMOTE=git@github.com:<you>/<private-repo>.git [MSG="..."]
-backup:
+backup:  ## copy the repository to a private Git remote
 	scripts/backup_to_github.sh "$(REMOTE)" "$(MSG)"
-.PHONY: backup
 
-# ======================================================================================================================
-# Running Teriaq: on this laptop, on the dev server, on the demo server, or on both servers at once (MAKE_COMMANDS.md)
-# ======================================================================================================================
+##@ On this laptop
 
-help:  ## this table (from MAKE_COMMANDS.md)
-	@awk -F'|' '/^## /{sub(/^## /,""); gsub(/`/,""); printf "\n%s\n", toupper($$0); next} \
-	  /^\| `/{c=$$2; d=$$3; gsub(/`/,"",c); gsub(/`/,"",d); gsub(/^ +| +$$/,"",c); gsub(/^ +| +$$/,"",d); printf "  %-44s %s\n", c, d}' \
-	  MAKE_COMMANDS.md 2>/dev/null || echo "MAKE_COMMANDS.md is missing"
-
-# ---- on this laptop -------------------------------------------------------------------------------------------------
 # Port 8000 belongs to another project here, so the API runs on 8010; both web dev servers proxy /v1 to it, and the
 # site's "sign in" links go to the platform's port.
 API_PORT ?= 8010
@@ -112,43 +63,91 @@ local:  ## everything: the API, the platform and the site (Ctrl+C stops all thre
 	trap 'kill $$api $$app $$site 2>/dev/null; wait' INT TERM; \
 	wait $$api $$app $$site
 
-local-api:  ## the API alone
+local-api:  ## the API alone on :8010
 	@$(call FREE,$(API_PORT))
 	RCM_ENV=dev $(PY) -m uvicorn rcm.api.app:create_app --factory --port $(API_PORT) --reload
 
-local-app:  ## the platform (the services) alone; needs the API
+local-app:  ## the platform (the services) alone on :5173; needs the API
 	@$(call FREE,$(WEB_PORT))
 	cd web && RCM_API_TARGET=http://localhost:$(API_PORT) $(VITE) --mode app --port $(WEB_PORT) --strictPort
 
-local-site:  ## the marketing site alone
+local-site:  ## the marketing site alone on :5175
 	@$(call FREE,$(SITE_PORT))
 	cd web && RCM_API_TARGET=http://localhost:$(API_PORT) VITE_APP_URL=http://localhost:$(WEB_PORT) $(VITE) --mode site --port $(SITE_PORT) --strictPort
 
-local-stop:  ## free this project's ports (the API 8010, the platform 5173, the site 5175); never port 8000
+local-stop:  ## free this project's ports (8010, 5173, 5175); never port 8000
 	@for port in $(API_PORT) $(WEB_PORT) $(SITE_PORT); do \
 	  for pid in $$(ss -ltnpH "sport = :$$port" 2>/dev/null | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u); do \
 	    echo "port $$port: stopping $$(ps -o args= -p $$pid | cut -c1-80)"; kill $$pid; done; done; echo "the ports are free"
 
-local-worker:  ## the queue worker (only with RCM_BATCH_MODE=queue)
+api:  ## the API on :8000 with reload (port 8000 is taken on the owner's laptop: use local-api)
+	uvicorn rcm.api.app:create_app --factory --host 0.0.0.0 --port 8000 --reload
+
+worker:  ## the queue worker (only with RCM_BATCH_MODE=queue)
 	$(PY) -m rcm.worker.run
+
+web:  ## install the web packages, then the platform's dev server
+	cd web && npm install && npm run dev
 
 local-docker:  ## the whole stack in Docker (api :8001, site+platform :8082, postgres :5433, worker)
 	docker compose -f docker/docker-compose.yml up --build
 
-local-docker-stop:
+local-docker-stop:  ## stop the Docker stack
 	docker compose -f docker/docker-compose.yml down
 
-local-demo-data:  ## replace the local `sandbox` tenant with the demo's synthetic world (+ sample files if the API runs)
+local-demo-data:  ## replace the local sandbox tenant with the demo's synthetic world (+ sample files)
 	@api=""; curl -sf http://localhost:$(API_PORT)/readyz >/dev/null && api="--api http://localhost:$(API_PORT)"; \
 	$(PY) ml/reset_demo.py $$api
 
-local-booking-google:  ## connect your Google Calendar to the site's booking once (opens Google's consent page)
+local-booking-google:  ## connect your Google Calendar to the site's booking once (Google's consent page)
 	$(PY) -m rcm.booking.google_auth --env .env
 
-local-llm-key:  ## the external model (Gemini free tier or Claude) for this laptop: asks, the key hidden
+local-llm-key:  ## the external model (Gemini free tier or Claude) for this laptop; the key hidden
 	@{ $(ASK_LLM); } | $(PY) docker/set_llm_key.py .env
 
-# ---- the servers: the dev server (server-*) and the demo server (demo-*) take the same commands --------------------
+##@ Data and models
+
+clean-data:  ## clean the raw export (data/raw) into data/processed
+	$(PY) -m rcm.data.clean_cli --raw $(RAW) --out data/processed/claims_clean.parquet
+
+train:  ## train the prediction models (PARAMS=... for tuned parameters)
+	$(PY) ml/train_final.py $(if $(PARAMS),--params $(PARAMS))
+
+evaluate:  ## the hold-out report
+	$(PY) ml/evaluate_holdout.py
+
+tune:  ## tune the prediction models
+	$(PY) ml/tune.py
+
+world:  ## synthetic claims world + answer key (WORLD_ARGS="--claims 20000 --no-db")
+	$(PY) ml/build_world.py $(WORLD_ARGS)
+
+mine-rules:  ## measure the rules and write the candidates
+	$(PY) ml/mine_rules.py
+
+demo:  ## the demo bundle
+	$(PY) ml/make_demo_bundle.py
+
+coverage-doc:  ## regenerate section D of docs/reports/rule_coverage.md
+	python ml/build_code_coverage_doc.py
+
+tradeoff:  ## alert-threshold trade-off table for the no_clinical model (no retraining)
+	$(PY) ml/threshold_tradeoff.py
+
+text-experiment:  ## experiment: the free-text features
+	$(PY) ml/experiment_text.py
+
+text-supervised:  ## experiment: supervised text model (out-of-fold)
+	$(PY) ml/experiment_text_supervised.py
+
+pseudo-member:  ## experiment: pseudo member ids
+	$(PY) ml/experiment_pseudo_member.py
+
+reason-weights:  ## experiment: reason weights
+	$(PY) ml/experiment_reason_weights.py
+
+##@ Dev server (server-*)
+
 # The public IP changes on every start (no Elastic IP), so every command asks AWS for it. The host key is pinned under
 # one alias per server, not the IP. SSH is allowed only from the address in the security group `teriaq-dev-ssh`: if
 # your internet address changes, update that rule.
@@ -201,14 +200,14 @@ server-stop:  ## stop it (the disk and everything on it stay; the public link st
 
 # make server-ssh                      an interactive shell
 # make server-ssh CMD="docker ps"     one command (CMD reaches demo-ssh unchanged: it is never re-quoted)
-server-ssh:
+server-ssh:  ## a shell on the server; CMD="docker ps" runs one command
 	@$(NEED_IP); $(SSH) $(SSH_USER)@$$ip $(if $(CMD),"$(subst ",\",$(CMD))")
 
 server-tunnel:  ## the server's web on this laptop through SSH (no public link needed)
 	@$(NEED_IP); echo "open http://localhost:$(TUNNEL_PORT)   Ctrl+C closes the tunnel"; \
 	$(SSH) -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L $(TUNNEL_PORT):127.0.0.1:8080 $(SSH_USER)@$$ip
 
-server: server-start server-tunnel
+server: server-start server-tunnel  ## server-start, then server-tunnel
 
 server-logs:  ## follow the services' logs (SVC=api to see one); Ctrl+C stops following
 	@$(NEED_IP); $(SSH) -t $(SSH_USER)@$$ip 'cd $(COMPOSE_DIR) && docker compose logs --tail=100 -f $(SVC)'
@@ -216,14 +215,14 @@ server-logs:  ## follow the services' logs (SVC=api to see one); Ctrl+C stops fo
 server-restart:  ## restart the services (SVC=api for one)
 	@$(NEED_IP); $(SSH) $(SSH_USER)@$$ip 'cd $(COMPOSE_DIR) && docker compose restart $(SVC) && docker compose ps --format "{{.Service}}: {{.Status}}"'
 
-server-public:  ## the public HTTPS link (Tailscale Funnel); the first time it prints a sign-in link to open
+server-public:  ## the public HTTPS link (Tailscale Funnel); the first time it prints a sign-in link
 	@$(NEED_IP); $(SSH) -t $(SSH_USER)@$$ip 'command -v tailscale >/dev/null || curl -fsSL https://tailscale.com/install.sh | sh; \
 	  sudo tailscale up --hostname=$(TS_NAME) && sudo tailscale funnel --bg 8080 >/dev/null && sudo tailscale funnel status'
 
 server-link:  ## print the public link
 	@$(NEED_IP); $(SSH) $(SSH_USER)@$$ip 'sudo tailscale funnel status 2>/dev/null | grep -o "https://[^ ]*" | head -1 | grep . || echo "no public link yet: make $(NAME)-public"'
 
-server-llm-key:  ## the external model (Gemini free tier or Claude): asks here, the key hidden, sent over SSH
+server-llm-key:  ## the external model on the server; asks here, the key hidden, sent over SSH
 	@$(NEED_IP); { $(ASK_LLM); } | $(SSH) $(SSH_USER)@$$ip \
 	  'python3 $(dir $(COMPOSE_DIR))set_llm_key.py ~/$(ENV_PATH) && cd $(COMPOSE_DIR) && docker compose up -d --force-recreate api >/dev/null && echo "the API restarted with it"'
 
@@ -231,7 +230,7 @@ server-llm-key:  ## the external model (Gemini free tier or Claude): asks here, 
 # Models, data and the server's .env stay where they are. Same files as docker/ec2/deploy.sh. The dev server is the
 # subscribers' platform only (at /app/); the landing page and its booking live on the demo server (demo-deploy).
 # Retain old hashed assets and publish entry HTML last for browsers open across a release.
-server-deploy:
+server-deploy:  ## send the code and the platform build, copy the database, rebuild there
 	cd web && APP_BASE=/ npm run build:control && APP_BASE=/app/ VITE_SITE_URL=$(SITE_LINK) npm run build:app
 	rm -rf web/dist/ec2 && mkdir -p web/dist/ec2 && cp -r web/dist/app web/dist/ec2/app
 	@$(NEED_IP); rsh="$(SSH)"; \
@@ -245,27 +244,23 @@ server-deploy:
 	rsync -az -e "$$rsh" --include "*/" --include index.html --exclude "*" web/dist/ec2/ $(SSH_USER)@$$ip:$(APP_DIR)/docker/ec2/web-dist/ && \
 	$(SSH) $(SSH_USER)@$$ip 'cd $(APP_DIR)/docker/ec2 && docker compose restart web && docker compose ps --format "{{.Service}}: {{.Status}}"'
 
-deploy: server-deploy
+deploy: server-deploy  ## the same as server-deploy
 
 # a consistent copy of the server's database in ~/teriaq-backups on the server (docker/backup_db.sh; every deploy
 # makes one first; the newest 14 are kept)
 server-backup:  ## copy the dev server's database now
 	@$(NEED_IP); $(SSH) $(SSH_USER)@$$ip 'cd $(APP_DIR)/docker/ec2 && ../backup_db.sh'
 
-demo-backup:  ## copy the demo server's databases now (the platform's and the booking's)
-	@$(MAKE) -s _demo-backup $(DEMO)
-
-_demo-backup:
-	@$(NEED_IP); $(SSH) $(SSH_USER)@$$ip 'cd $(COMPOSE_DIR) && BOOKING=1 ../backup_db.sh'
+##@ Demo server (demo-*)
 
 # the demo server: the same commands (CMD and SVC reach the inner make by themselves; never re-quoted here)
-demo-status demo-start demo-stop demo-ssh demo-tunnel demo-logs demo-restart demo-public demo-link demo-llm-key:
+demo-status demo-start demo-stop demo-ssh demo-tunnel demo-logs demo-restart demo-public demo-link demo-llm-key:  ## status start stop ssh tunnel logs restart public link llm-key, as server-*
 	@$(MAKE) -s $(subst demo-,server-,$@) $(DEMO)
 
 # The demo server is the public face, always on: the landing page at / (+ its booking service) and the demo platform
 # at /app/. The site's "Sign in" goes to the subscribers' platform (APP_LINK, the dev server); "I have a demo key"
 # opens this server's own /app/login.
-demo-deploy:  ## build the landing page and the demo platform, copy them with the code, rebuild there (deploy.sh)
+demo-deploy:  ## build the landing page and the demo platform, copy them with the code, rebuild there
 	cd web && APP_BASE=/ npm run build:control && VITE_SITE_URL=$(SITE_LINK) VITE_APP_URL=$(APP_LINK) VITE_DEMO_URL=/app npm run build:site && APP_BASE=/app/ npx vite build --mode app
 	rm -rf web/dist/demo && mkdir -p web/dist/demo && cp -r web/dist/site/. web/dist/demo/ && cp -r web/dist/app web/dist/demo/app
 	@ip=$$($(AWS_EC2) describe-instances --instance-ids $(DEMO_INSTANCE) --query 'Reservations[0].Instances[0].PublicIpAddress' --output text); \
@@ -281,10 +276,16 @@ demo-deploy:  ## build the landing page and the demo platform, copy them with th
 	rsync -az -e "$$ssh" --include "*/" --include index.html --exclude "*" web/dist/demo/ $(SSH_USER)@$$ip:teriaq-demo/app/docker/demo/web-dist/ && \
 	$$ssh $(SSH_USER)@$$ip 'cd teriaq-demo/app/docker/demo && docker compose restart web >/dev/null && docker compose ps --format "{{.Service}}: {{.Status}}"'
 
+demo-backup:  ## copy the demo server's databases now (the platform's and the booking's)
+	@$(MAKE) -s _demo-backup $(DEMO)
+
+_demo-backup:
+	@$(NEED_IP); $(SSH) $(SSH_USER)@$$ip 'cd $(COMPOSE_DIR) && BOOKING=1 ../backup_db.sh'
+
 # the booking settings (Google Calendar, PayPal, hours, fee) from this laptop's .env to the demo server, where the
 # landing page's booking runs; values travel over SSH stdin, never on a command line, and set_env.py refuses anything else
 BOOKING_KEYS = ^RCM_(GOOGLE_[A-Z_]+|PAYPAL_[A-Z_]+|PAYMOB_[A-Z_]+|BOOKING_[A-Z_]+|CONTACT_EMAIL|SUPPORT_EMAIL|SITE_URL|SITE_LINKEDIN_URL|SITE_WHATSAPP|OWNER_EMAIL)=
-demo-booking-keys:  ## send the booking settings from this laptop's .env to the demo server, then restart booking
+demo-booking-keys:  ## send the booking settings from this laptop's .env to the demo server, restart booking
 	@grep -qE '$(BOOKING_KEYS)' .env || { echo "no RCM_GOOGLE_* / RCM_PAYPAL_* / RCM_BOOKING_* lines in .env (docs/OPERATIONS.md)"; exit 1; }
 	@$(MAKE) -s _booking-keys $(DEMO)
 
@@ -292,30 +293,34 @@ _booking-keys:
 	@$(NEED_IP); grep -E '$(BOOKING_KEYS)' .env | $(SSH) $(SSH_USER)@$$ip \
 	  'python3 $(dir $(COMPOSE_DIR))set_env.py ~/$(ENV_PATH) && cd $(COMPOSE_DIR) && docker compose up -d --force-recreate booking >/dev/null && echo "booking restarted with them"'
 
-demo-reset:  ## put the demo back to its first state now (fresh synthetic world + sample files; also runs nightly)
+demo-reset:  ## put the demo back to its first state now (fresh world + sample files; also nightly)
 	@$(MAKE) -s server-ssh $(DEMO) CMD="cd teriaq-demo/app/docker/demo && docker compose restart reset && echo 'reset started: about two minutes'"
 
-# ---- both servers at once ------------------------------------------------------------------------------------------
+##@ Both servers (cloud-*)
+
 cloud-start:  ## start both servers, then print their links
 	@$(MAKE) -s server-start && $(MAKE) -s demo-start && $(MAKE) -s cloud-links
 
 cloud-stop:  ## stop both servers (nothing is lost; the links stop until the next start)
 	@$(MAKE) -s server-stop; $(MAKE) -s demo-stop
 
-cloud-status:
+cloud-status:  ## the state and address of both servers
 	@echo "dev server:"; $(MAKE) -s server-status; echo "demo server:"; $(MAKE) -s demo-status
 
 cloud-backup:  ## copy both servers' databases now
 	@$(MAKE) -s server-backup && $(MAKE) -s demo-backup
 
-cloud-deploy:  ## deploy the current code to both, each after a copy of its database (they share the web build folder)
+cloud-deploy:  ## deploy the current code to both, each after a copy of its database
 	@$(MAKE) -s server-deploy && $(MAKE) -s demo-deploy
 
-cloud-links:
+cloud-links:  ## the public links of both servers
 	@printf "landing page + booking + demo (/app/): "; $(MAKE) -s demo-link; printf "subscribers' platform (/app/):         "; $(MAKE) -s server-link
 
-.PHONY: help local local-api local-app local-site local-stop local-worker local-docker local-docker-stop local-demo-data local-llm-key local-booking-google \
-        server-status server-start server-stop server-ssh server-tunnel server server-logs server-restart server-public \
-        server-link server-llm-key server-deploy server-backup demo-backup _demo-backup cloud-backup deploy demo-status demo-start demo-stop demo-ssh demo-tunnel demo-logs \
-        demo-restart demo-public demo-link demo-llm-key demo-deploy demo-booking-keys _booking-keys demo-reset cloud-start cloud-stop cloud-status \
-        cloud-deploy cloud-links
+.PHONY: help setup hooks test test-fast test-api lint typecheck backup local local-api local-app local-site \
+        local-stop api worker web local-docker local-docker-stop local-demo-data local-booking-google \
+        local-llm-key clean-data train evaluate tune world mine-rules demo coverage-doc tradeoff text-experiment \
+        text-supervised pseudo-member reason-weights server-status server-start server-stop server-ssh \
+        server-tunnel server server-logs server-restart server-public server-link server-llm-key server-deploy \
+        deploy server-backup demo-status demo-start demo-stop demo-ssh demo-tunnel demo-logs demo-restart \
+        demo-public demo-link demo-llm-key demo-deploy demo-backup _demo-backup demo-booking-keys _booking-keys \
+        demo-reset cloud-start cloud-stop cloud-status cloud-backup cloud-deploy cloud-links

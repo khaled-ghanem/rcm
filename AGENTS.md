@@ -32,14 +32,16 @@ dash characters.
 ```bash
 python3.12 -m venv .venv && make setup      # editable install with the dev extras
 # optional extras: pip install -e ".[postgres,claude,aws,local-llm,dictation,ocr]"
-make test                                   # whole suite, about 13 minutes
+make test                                   # whole suite in parallel (pytest-xdist), about 4 minutes
+make test-fast                              # without the slow tests, in parallel, about 2 minutes
+make test-api                               # only tests/api (marked api by tests/conftest.py)
 .venv/bin/python -m pytest tests/unit/rules/test_rules.py -q -k name   # one test
 make lint                                   # ruff check src tests
 make typecheck                              # mypy src (keep it at zero errors)
 make local-api                              # the API on :8010 (port 8000 is taken on this machine)
 make local                                  # API :8010 + platform :5173 + site :5175
 make worker                                 # queue worker, only with RCM_BATCH_MODE=queue
-make help                                   # every target, read from MAKE_COMMANDS.md
+make help                                   # every target, read from the ## comments in the Makefile
 make hooks                                  # once per clone: refuses direct pushes to main
 cd web && npm run dev                       # platform (app mode); dev:site, dev:control for the others
 cd web && npm test                          # vitest
@@ -89,8 +91,8 @@ in web. CI (`.github/workflows/ci.yml`) runs pytest on Python 3.12 and the web t
 client, i18n, brand, styles, products), `test/` (vitest); `main.tsx` picks the build from `VITE_TARGET`. Other
 folders: `ml/` (training, evaluation, world and report scripts), `scripts/` (S3 and Hugging Face sync,
 backup), `docker/` (images, compose files per server and per product), `alembic/` (migrations), `rules/`
-(`rules.yaml` seeds tenants; `candidates.yaml` is never loaded), `tests/` (unit, api, integration, leakage,
-parity; `synth.py`, `helpers.py`, `conftest.py`).
+(`rules.yaml` seeds tenants; `candidates.yaml` is never loaded), `tests/` (unit, api, integration, leakage;
+`synth.py`, `helpers.py`, `conftest.py`).
 
 ## Architecture in brief
 
@@ -183,7 +185,7 @@ parity; `synth.py`, `helpers.py`, `conftest.py`).
 - pandas 3 string columns keep NaN under `.where(notna, None)`: call `.astype(object)` first.
 - The API's CSP is `default-src 'none'`: printable pages come back as HTML in JSON and print from a blob tab.
 - `make api` uses port 8000, which is taken on this machine; use `make local-api` (8010).
-- New make targets need a row in `MAKE_COMMANDS.md`, or `make help` will not list them.
+- A new make target needs a `##` comment on its line, or `make help` will not list it.
 - React effects use block bodies: `window.scrollTo` returns a Promise in new Chrome and React calls it as a
   cleanup.
 - Regex written through a shell heredoc needs raw strings; a plain `\b` becomes a backspace character.

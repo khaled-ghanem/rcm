@@ -4,6 +4,8 @@ import pytest
 
 from rcm.claims.context import HistoryStats, build_context
 
+pytestmark = pytest.mark.slow  # the module fixture builds the context of every claim in a world
+
 # What the context must show for each mechanism of the answer key. Facts that come from the contract (prices,
 # exclusions, required documents) are only knowable when the contract is on file.
 ALWAYS = {

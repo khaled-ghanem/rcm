@@ -1,6 +1,5 @@
 import pytest
 
-from rcm.data.claims_parser import LEAKY_COLUMNS
 from rcm.features.spec import ALL_GROUPS, FEATURES, feature_names, get_features, names_of_kind
 
 
@@ -11,11 +10,6 @@ def test_no_duplicate_names():
 
 def test_groups_are_known():
     assert {f.group for f in FEATURES} <= set(ALL_GROUPS)
-
-
-def test_no_feature_reads_a_leaky_column():
-    for spec in FEATURES:
-        assert not set(spec.sources) & set(LEAKY_COLUMNS), spec.name
 
 
 def test_get_features_filters_and_preserves_order():

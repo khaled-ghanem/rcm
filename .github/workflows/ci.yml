@@ -23,7 +23,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng
       - run: pip install -e ".[dev,ocr]"
       - run: ruff check src tests
-      - run: python -m pytest tests -q
+      - run: python -m pytest tests -q -n auto
         env:
           PYTHONPATH: .
   web:

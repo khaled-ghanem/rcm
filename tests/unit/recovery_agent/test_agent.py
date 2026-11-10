@@ -14,6 +14,8 @@ from rcm.recovery_agent.tools import DocView, Toolbox
 from rcm.recovery_agent.types import ACTION_APPEAL, ACTION_ASK_REASON, ACTION_NOT_RECOVERABLE
 from rcm.world import evidence as ev
 
+pytestmark = pytest.mark.slow  # the module fixture runs the whole agent evaluation three times
+
 
 @pytest.fixture(scope="module")
 def results(agent_world, agent_sessions):

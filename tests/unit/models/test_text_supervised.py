@@ -128,6 +128,7 @@ def test_extra_subsets_are_reported_by_the_gain_evaluation(partitions):
     assert result["subsets"]["all_cuts"]["n"] == int(mask.sum())
 
 
+@pytest.mark.slow
 def test_experiment_script_runs_end_to_end(synthetic_csv, tmp_path, monkeypatch):
     from pathlib import Path
 
