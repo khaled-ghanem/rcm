@@ -59,7 +59,7 @@ in web. CI (`.github/workflows/ci.yml`) runs pytest on Python 3.12 and the web t
   uploads.
 - `advice/`: LLM advice per line (evidence, prompt, clients, verifier); `json_text` strips Markdown fences.
 - `api/`: `create_app` factory, auth, security, schemas, error shape, profile route policy (`products.py`).
-  Several `*_routes.py` files are compatibility shims: edit the module under `src/rcm/products/` instead.
+  Each service's routes live under `src/rcm/products/`, not here.
 - `batch/`: Excel/CSV upload, scoring jobs, result workbook, worklist, encrypted file storage (`storage.py`).
 - `booking/`: the marketing site's booking service (Google Calendar, PayPal, Paymob, page views).
 - `claims/`: claims uploads, column mapping, scrubber, claims risk model, ClaimsService.

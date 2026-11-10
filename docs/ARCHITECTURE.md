@@ -45,8 +45,8 @@ One codebase and one image. `RCM_PRODUCT_PROFILE` decides what a deployment publ
 | API core | `src/rcm/api/` | app factory, security, auth, admin and owner routes, profile route policy |
 | Engines | `recovery_agent`, `claims`, `models`, `rules`, `world`, ... | shared libraries, not services |
 
-- `src/rcm/api/{batch,mapping,outcome,desk,recovery,claims,dictation,rule}_routes.py` are compatibility shims
-  (`sys.modules[__name__] = implementation`). New code imports `rcm.products.*` directly.
+- Service routes live under `src/rcm/products/`; `src/rcm/api/` keeps only the shared routes (sign-in, admin,
+  owner, plans, codes, knowledge base).
 - There are no network calls between modules: a deployment is one process plus its workers.
 
 ## Entry points

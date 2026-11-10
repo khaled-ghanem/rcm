@@ -1,5 +1,5 @@
-/** Claims: the hospital's stored claims, the check before sending, and the recovery agent's work (rcm/api/claims_routes.py,
- * rcm/api/recovery_routes.py). Nothing here sends anything to a payer: people do, after approving a package. */
+/** Claims: the hospital's stored claims, the check before sending, and the recovery agent's work (rcm/products/claims/api.py,
+ * rcm/products/recovery/api.py). Nothing here sends anything to a payer: people do, after approving a package. */
 import { withBranch } from "./branchState";
 import { json, request } from "./client";
 

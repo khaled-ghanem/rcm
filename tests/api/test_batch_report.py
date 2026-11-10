@@ -3,9 +3,9 @@ import io
 import pandas as pd
 import pytest
 
-from rcm.api.batch_routes import filter_lines, sort_lines
 from rcm.batch.report import report_paths
 from rcm.data.claims_parser import read_raw
+from rcm.products.prior_auth.batches import filter_lines, sort_lines
 
 
 @pytest.fixture()
