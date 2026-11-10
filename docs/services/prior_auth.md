@@ -4,8 +4,8 @@ For each service line of a prior-authorization request, the Auditor predicts whe
 partly approve or reject it, and why: a traffic light (green, yellow, red, grey) with an explanation, next
 steps and an Excel result. Advisory only: the payer decides, and the output is never an authorization.
 
-It is served as an API for hospital systems (`POST /v1/score`) and as batch files. Profiles `prediction` and
-`suite`. Words are defined in [DOMAIN.md](../DOMAIN.md).
+It is served as an API for hospital systems (`POST /v1/score`) in profiles `prior_auth` and `suite`; the batch
+files run in `suite` only. Words are defined in [DOMAIN.md](../DOMAIN.md).
 
 ## The raw export and the one normalizer
 
