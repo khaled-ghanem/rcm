@@ -1,4 +1,4 @@
-"""A hospital's history uploads and the training of its own model (docs/admin.md).
+"""A hospital's history uploads and the training of its own model (docs/services/prior_auth.md).
 
 The hospital's admin, or Teriaq's owner on its behalf, uploads a labelled history (the same layout as the general
 export: requests with the payers' answers). The file is checked (its columns), counted, and kept encrypted

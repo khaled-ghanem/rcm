@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-# ---- recovery routes (docs/claims_and_recovery_architecture.md, section 2) -----------------------------------------
+# ---- recovery routes (docs/services/recovery.md, "Toolbox and evidence") -----------------------------------------
 ROUTE_CORRECTED = "corrected_resubmission"  # fix the claim (e.g. add the approval reference), resubmit with related=prior
 ROUTE_JUSTIFIED = "justified_resubmission"  # resubmit with the supporting information that answers the reason
 ROUTE_INFORMATION = "information_submission"  # answer the payer's information request (Communication) with the document

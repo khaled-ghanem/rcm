@@ -1,4 +1,4 @@
-"""The claims physician's desk and its measures (docs/recovery_change_plan.md, sprint 3: C8-C9, C27-C28, C31-C36, C41,
+"""The claims physician's desk and its measures (docs/services/recovery.md, change plan index: C8-C9, C27-C28, C31-C36, C41,
 C43-C44, C47, C49-C51).
 
 | Method & path | Who | What |

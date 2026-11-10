@@ -1,4 +1,4 @@
-"""Denial Recovery's queues (docs/recovery_change_plan.md, sprint 1): what people decided about a line (written off,
+"""Denial Recovery's queues (docs/services/recovery.md, "Triage"): what people decided about a line (written off,
 sent to patient accounts), saved sheet layouts (the column mapper), each person's payers, the hospital's own patient and
 visit numbers on a claim (encrypted)
 

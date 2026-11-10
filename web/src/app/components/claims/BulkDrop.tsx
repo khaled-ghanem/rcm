@@ -10,7 +10,7 @@ import { Icon } from "../../../shared/components/Icon";
 const POLL_MS = 2000;
 
 /**
- * A folder of papers dropped at once (docs/recovery_change_plan.md C10): files or zips go to the server, which matches
+ * A folder of papers dropped at once (docs/services/recovery.md, C10): files or zips go to the server, which matches
  * each paper to the line waiting for it and reads it there when the match is sure. A paper that could belong to more
  * than one line is placed by the person (the browser still holds a file dropped on its own, so it is sent to the line
  * chosen); nothing is attached by a guess.

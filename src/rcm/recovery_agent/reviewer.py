@@ -1,4 +1,4 @@
-"""The clinical reviewer for medical necessity (docs/recovery_change_plan.md C33, C38, C51): a denied line's paper read
+"""The clinical reviewer for medical necessity (docs/services/recovery.md, C33, C38, C51): a denied line's paper read
 against its criteria card, criterion by criterion, as a claims physician reads it.
 
 **The crosswalk.** For each criterion of the card (rcm.recovery_agent.cards): met (the record states it: its sentence,

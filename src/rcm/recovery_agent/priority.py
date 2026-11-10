@@ -2,7 +2,7 @@
 
 `expected` = the money denied x the chance the answer is accepted; `score` = expected x urgency (the 15 days of CHI
 Executive Regulation art. 90-13 running out), so the default order is "the most money likely recovered today"
-(docs/recovery_change_plan.md, C14). The chance has a stated basis, never a bare number:
+(docs/services/recovery.md, C14). The chance has a stated basis, never a bare number:
 
 * **agent**: the line's own finding (an appeal or a correction the agent can make) carries the playbook's confidence;
 * **prior**: otherwise a starting estimate by reason code, from an experienced rejections manager's tiers (round 2 of

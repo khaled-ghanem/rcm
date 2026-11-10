@@ -1,4 +1,4 @@
-"""Staying signed in and trusted browsers (docs/admin.md, "Sessions").
+"""Staying signed in and trusted browsers (docs/SECURITY.md, "Sessions").
 
 Two things a browser may hold between sign-ins, both random tokens in HttpOnly cookies scoped to `/v1/auth` (the page's
 scripts never see them, and no other API call carries them), both kept in `auth_grants` only as HMACs:

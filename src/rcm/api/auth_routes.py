@@ -93,7 +93,7 @@ class AccountPatch(BaseModel):
     all_services: bool | None = None  # true: the person may use every service again (clears `services`)
     sites: list[int] | None = None  # the branches this person works at (their network ranges apply)
     all_sites: bool | None = None  # true: every branch again (clears `sites`)
-    service_roles: dict[str, str] | None = None  # the role in each service (docs/access_model.md); replaces the map
+    service_roles: dict[str, str] | None = None  # the role in each service (docs/ARCHITECTURE.md, "Access model"); replaces the map
 
 
 def sso_enforced(db, tenant_id: str) -> bool:

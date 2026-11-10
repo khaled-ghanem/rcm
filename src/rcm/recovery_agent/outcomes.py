@@ -1,4 +1,4 @@
-"""What came back: the payers' answers to what was sent, in bulk, and the money they make real (docs/recovery_change_plan.md
+"""What came back: the payers' answers to what was sent, in bulk, and the money they make real (docs/services/recovery.md
 C48 / C53 / C14).
 
 * **Answers in bulk**: the next statement (or remittance) as a sheet, read through the column mapper (kind `responses`):

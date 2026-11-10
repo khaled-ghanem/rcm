@@ -2,7 +2,7 @@ import type { Lang } from "../../shared/api/client";
 
 /**
  * The privacy policy and the terms of the public site (the website, booking a meeting, the demo), in both languages.
- * Google's consent screen links to them (docs/booking.md). "{email}" becomes the contact address from the server.
+ * Google's consent screen links to them (docs/OPERATIONS.md, "Booking service (the landing site)"). "{email}" becomes the contact address from the server.
  * Keep the two languages section for section (a test checks); change UPDATED with any change of substance.
  */
 export const UPDATED = "2026-10-27";

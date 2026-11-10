@@ -1,4 +1,4 @@
-"""Administration (docs/admin.md): branches and network ranges, invitations, support sessions, history uploads, audit."""
+"""Administration (docs/ARCHITECTURE.md, "Owner console and organization admin"): branches and network ranges, invitations, support sessions, history uploads, audit."""
 
 import io
 import time

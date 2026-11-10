@@ -162,7 +162,7 @@ rules:
         - {field: pa_not_required, op: is_true}
   - id: AD-SBS-NOT-ACTIVE
     pack: national
-    source: "CHI SBS V3, mandatory for services from 2026-01-01 (docs/codes.md)"
+    source: "CHI SBS V3, mandatory for services from 2026-01-01 (docs/services/claims.md)"
     validation: true
     title: Service code is not an active SBS V3 code
     title_ar: رمز الخدمة ليس رمز SBS فعالًا في الإصدار الثالث

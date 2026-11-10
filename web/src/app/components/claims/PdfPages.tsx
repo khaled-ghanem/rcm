@@ -10,7 +10,7 @@ function norm(text: string): string {
 }
 
 /**
- * The paper's own pages (docs/recovery_change_plan.md C34): drawn with pdf.js, loaded only when this view opens so the
+ * The paper's own pages (docs/services/recovery.md, C34): drawn with pdf.js, loaded only when this view opens so the
  * app's first load does not carry it, with the quoted sentences highlighted where they sit on the page. A text item is
  * marked when it is part of a quote (long enough not to light every "the"). The text view stays the fallback.
  */

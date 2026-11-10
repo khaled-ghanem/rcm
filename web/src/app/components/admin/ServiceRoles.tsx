@@ -18,7 +18,7 @@ export function fromTemplate(name: (typeof TEMPLATES)[number], services: Service
 }
 
 /**
- * The person's role in each of the organization's services (docs/access_model.md): start from a template, then
+ * The person's role in each of the organization's services (docs/ARCHITECTURE.md, "Access model"): start from a template, then
  * change any service; "no access" leaves the service out.
  */
 export function ServiceRolesEditor({ services, value, onChange, idPrefix }: {

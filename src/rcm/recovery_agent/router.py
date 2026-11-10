@@ -1,6 +1,6 @@
 """The document router: for a denied item that cannot be argued from what is on file, which ONE paper to ask for.
 
-Stage 1 of the two-stage intake (docs/recovery_two_stage.md). A specialist never asks for "the medical file": they read
+Stage 1 of the two-stage intake (docs/services/recovery.md). A specialist never asks for "the medical file": they read
 the denial code and the payer's note, look at what kind of service was cut and in what kind of visit, and ask for the one
 paper that answers it. The same three facts decide here:
 

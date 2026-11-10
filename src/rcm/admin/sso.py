@@ -1,4 +1,4 @@
-"""Signing in with the hospital's own accounts (OpenID Connect; docs/admin.md, phase 3).
+"""Signing in with the hospital's own accounts (OpenID Connect; docs/SECURITY.md, "Hospital sign-in (SSO)").
 
 A hospital that runs Microsoft Entra ID (Microsoft 365), Google Workspace or another OpenID provider connects it once
 (its admin registers Teriaq there and pastes the client id and secret); its people then sign in with their work

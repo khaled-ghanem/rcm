@@ -6,7 +6,7 @@ import { Disclosure, Ltr } from "../../../shared/components/Common";
 import { Icon } from "../../../shared/components/Icon";
 
 /**
- * The column mapper's question (docs/recovery_change_plan.md, C2): which of the sheet's columns is each field, filled
+ * The column mapper's question (docs/services/recovery.md, C2): which of the sheet's columns is each field, filled
  * in already; the person fixes what is wrong, picks the date order when the dates cannot tell, and names the layout so
  * the same sheet loads with no question next time. Names and phones were dropped before this screen; identifiers show
  * masked.

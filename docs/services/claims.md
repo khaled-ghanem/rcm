@@ -1,0 +1,87 @@
+# Claim Check and SBS codes
+
+Claim Check reads the hospital's own claims and checks each one before it is sent: a scrubber of named
+problems in English and Arabic, and a risk model that stays hidden until it is trained on real claims. The
+same claims tables feed Denial Recovery. Profiles `prediction` and `suite`.
+
+## Loading claims
+
+- `POST /v1/claims/upload?kind=claims|approvals|coverage|nphies|responses&replace=&site_id=` (operator, 201,
+  at most 50 MB). Form fields: `fields` (a JSON mapping), `date_order` (ISO, DMY or MDY), `profile_name`.
+- `POST /v1/claims/upload/preview?kind=` proposes the column mapping and stores nothing.
+- The column mapper (`src/rcm/claims/mapping.py`) lets any sheet in: English and Arabic header synonyms, the
+  date order read from the values (it asks when ambiguous), the outcome from status or amounts, codes pulled
+  from free text. Patient names and phones are dropped. Confirmed layouts are saved per organization in
+  `upload_profiles` by header signature; an unresolved mapping answers 422 `mapping_needed`.
+- `src/rcm/claims/ingest.py` loads canonical rows: ISO dates, at most 200,000 rows, each bad row refused with
+  its number (422 `invalid_upload`), nothing half-loaded, `replace=true` to reload.
+
+| Kind | Required columns |
+|---|---|
+| claims | claim_ref, payer, service_date, service_code, quantity and unit_price or amount |
+| approvals | pa_ref, member_id, payer, service_code, approved_qty, decided_on, valid_until |
+| coverage | member_id, payer, policy_start, policy_end |
+| responses | claim_ref, item_seq, outcome, decided_on |
+
+- Optional claim columns: member_id, encounter_type (outpatient, emergency, inpatient), department,
+  submitted_on, pa_refs, diagnoses, item_seq, service_name, service_category, invoice_no, sbs_code, mrn and
+  visit_ref (encrypted in `Claim.identifiers`), days_supply, tooth, surface, admission and discharge dates;
+  and the answer columns outcome, approved_amount, approved_qty, reason_codes, remark, decided_on.
+- `kind=nphies`: ClaimResponse items become claim decisions (a new round only when different, never twice);
+  CommunicationRequest text lands on the held items. Patient, Coverage and Organization resources are never
+  read (`src/rcm/adapters/nphies.py`; tests use the IG's CC0 examples in `tests/data/nphies`).
+- `kind=responses`: payers' answers in bulk for Denial Recovery.
+- Privacy: member ids become HMAC(secret:tenant); diagnoses and document sections are encrypted; prod refuses
+  uploads without `RCM_DATA_KEY`; a sandbox tenant refuses uploads (409 `sandbox_tenant`).
+
+## The check
+
+- `POST /v1/claims/check` takes JSON and stores nothing (callable with an API key, metered). `POST
+  /v1/claims/{ref}/check?as_of=` checks a stored claim. A claim without an answer is a draft, checked as of
+  today; an answered claim is checked as of its submission.
+- `src/rcm/claims/context.py` builds each item's context through the recovery agent's tools, then
+  `scrubber.py` names problems:
+  - High: an approval exists but is not referenced; approval expired (AD-2-6); approval missing (BE-1-4);
+    price above the contract (BE-1-3); filing window passed (AD-2-5); not covered (CV-2-1); excluded (CV-1-4);
+    same-day duplicate (AD-2-4); SBS code retired or malformed (`NPHIES-VALIDATION`).
+  - Medium: quantity above the approval (BE-1-5); window closing within 5 days; follow-up inside the free
+    period (CV-1-9); required documents missing, named (SE-1-6); high MN rate without a justification
+    (MN-1-1); the name reads as another SBS code (`CODING`).
+  - Info: billed below the contract; price changed by an amendment.
+
+- Verdict: fix if any high, review if any medium, else ready. A problem whose value is unknown stays unknown,
+  with a note on what could not be checked.
+- Risk model (`src/rcm/claims/model.py`): one LightGBM head per family (authorization, billing, coverage,
+  administrative, documentation, necessity); P(cut) = 1 - product of (1 - head); the largest head names the
+  reason. Trained by `ml/train_claims_model.py` on the synthetic world (registry `models/registry/claims`).
+- No risk number is shown while any head is trained on synthetic claims (`trained_on_real_claims()` false):
+  the answer has no risk or expected cut, `numbers_shown` false and the note `risk_hidden`; the scrubber's
+  problems stay (docs/reports/claims_model.md).
+
+## Routes and screen
+
+`GET /v1/claims?state=draft|answered|cut&payer&q&limit&offset&site`, `GET /v1/claims/{ref}`, `DELETE
+/v1/claims/{ref}` (admin; uploaded claims and their papers), `POST /v1/claims/{ref}/documents` (201). Web:
+`/claims` is the check; service codes are at `/documentation/codes`.
+
+## SBS V3 codes
+
+- Catalogue `src/rcm/codes/data/sbs_v3.json.gz`, built by `ml/build_sbs.py` from CHI's official Tabular List
+  PDF (needs pdftotext): 9,937 active codes with descriptions, inclusions (never exclusions), block titles and
+  chapters; 48 descriptions flagged `partial`.
+- `SbsCatalog.validate(code, on)` (`src/rcm/codes/sbs.py`): active, not_active (with same-stem suggestions),
+  bad_format, or not_checked before 2026-01-01.
+- Matcher (`src/rcm/codes/matcher.py`, `default_matcher()` cached): BM25 with abbreviations on both sides and
+  hospital synonyms at half weight, penalties for specimen, setting, panel, modality, negation and "Unlisted".
+  "N lead" beside an ECG is an electrode. "high" needs strong coverage and margin and is never given to a code
+  reached only through inclusion terms. The optional `rerank` (the configured model) only reorders the five
+  candidates.
+- Low-confidence suggestions stay visible with a warning, and a person always confirms: top-1 is right about
+  seven times in ten on the untouched final set (docs/reports/sbs_mapping.md). Labelled sets live in
+  `tests/data/sbs_*.csv`; do not tune on the final set. Re-measure: `python ml/evaluate_sbs_matcher.py`.
+- Review queue `code_mappings` (suggested, confirmed, rejected, unmatched): `GET /v1/codes/mappings`, `POST
+  /v1/codes/mappings/suggest` (never overwrites a decision), `PUT /v1/codes/mappings/{internal_code}`
+  (confirms only active V3 codes; 422 `invalid_mapping`). Lookups: `GET /v1/codes/sbs/search?q&category`, `GET
+  /v1/codes/sbs/{code}?on=`.
+- The SBS check also feeds the Auditor through the national rule AD-SBS-NOT-ACTIVE.
+- Not covered: SBS age and sex edits (not public) and drug codes (SFDA, GTIN).

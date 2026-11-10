@@ -6,10 +6,10 @@ upload in the app (or a build command for reference lists); synthetic and real d
 
 | # | Data | Why | Where it is loaded | Columns / format | Status |
 |---|---|---|---|---|---|
-| 1 | Answered PA / claim files (with the payer's decision) | Insights, the back-test, retraining the model on the hospital | Insights → "Add answered files" (`POST /v1/batches?kind=adjudicated`) | the export layout (`docs/claims.md`, `RAW_COLUMNS`) | SGH export only |
-| 2 | Claims, approvals, coverage | Claims check, recovery agent | Claims → Load data (`POST /v1/claims/upload?kind=claims\|approvals\|coverage`) | `docs/claims.md`, "Loading a hospital's data" | synthetic world |
+| 1 | Answered PA / claim files (with the payer's decision) | Insights, the back-test, retraining the model on the hospital | Insights → "Add answered files" (`POST /v1/batches?kind=adjudicated`) | the export layout (`docs/services/prior_auth.md`, `RAW_COLUMNS`) | SGH export only |
+| 2 | Claims, approvals, coverage | Claims check, recovery agent | Claims → Load data (`POST /v1/claims/upload?kind=claims\|approvals\|coverage`) | `docs/services/claims.md`, "Loading claims" | synthetic world |
 | 3 | Denied claims with their appeal outcome | Measuring the recovery agent on real denials (release gate) | Claims → Load data (claims with outcome, reason codes, decided_on) | as 2, with the answer columns | missing |
-| 4 | Contracts, price lists, clauses | Price checks, deadlines, contract disputes | Admin API `/v1/admin/kb/contracts` (+ prices upload, clauses) | `docs/claims_world.md`, "Knowledge base" | synthetic contracts |
+| 4 | Contracts, price lists, clauses | Price checks, deadlines, contract disputes | Admin API `/v1/admin/kb/contracts` (+ prices upload, clauses) | `docs/ARCHITECTURE.md`, "Data model: claims and recovery" | synthetic contracts |
 | 5 | Payer settings: PA threshold, filing / resubmission windows | "Does not need PA", deadlines | Admin → Payers and thresholds (`PUT /v1/admin/kb/payers/{payer}`) | per payer | not set |
 | 6 | Payer regulations / circulars | The agent's legal basis beyond the CHI regulation | `POST /v1/admin/kb/regulations` | source, ref, text (+ Arabic) | CHI regulation only |
 | 7 | Internal service codes -> SBS V3 | Claim check, scoring dictated services | Claims → Service codes (review queue) | internal code, name, category | suggested, not confirmed |

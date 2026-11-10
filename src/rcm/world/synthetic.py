@@ -83,7 +83,7 @@ DEFAULT_RATES = {  # assumption: chance per eligible unit (see each comment); th
     # per claim and required document type (every service that requires it is affected)
     "document_not_attached": 0.08, "document_absent": 0.03,
 }
-# the mix after billing (docs/recovery_change_plan.md C1): billing, approval-link, price and document defects weigh more
+# the mix after billing (docs/services/recovery.md, C1): billing, approval-link, price and document defects weigh more
 # and medical necessity less than in prior-authorization answers. NOT calibrated: an experienced rejections manager's
 # view; a real post-billing denial sheet replaces these multipliers when one exists.
 POST_BILLING_FACTORS = {"pa_unlinked": 2.5, "pa_quantity_exceeded": 2.0, "pa_expired": 1.5, "outdated_price_applied": 2.0,

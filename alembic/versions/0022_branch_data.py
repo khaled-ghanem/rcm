@@ -1,4 +1,4 @@
-"""each branch's own data (docs/admin.md, phase 3): the branch a file of requests or a claim was uploaded for
+"""each branch's own data (docs/ARCHITECTURE.md): the branch a file of requests or a claim was uploaded for
 
 Revision ID: 0022
 Revises: 0021

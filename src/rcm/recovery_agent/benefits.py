@@ -1,4 +1,4 @@
-"""Coverage denials (docs/recovery_change_plan.md C20, C6): the payer's table of benefits read for a limit, and the
+"""Coverage denials (docs/services/recovery.md, C20, C6): the payer's table of benefits read for a limit, and the
 registration card that keeps eligibility denials from coming back.
 
 **Tables of benefits.** A coverage denial ("annual limit exceeded" CV-1-8, "benefit maximum reached" CV-3-x) is answered

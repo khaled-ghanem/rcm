@@ -1,4 +1,4 @@
-"""Each person's role in each service (docs/access_model.md, "Roles per service").
+"""Each person's role in each service (docs/ARCHITECTURE.md, "Roles").
 
 A service has ordered roles; the top one may also do what only it may (approve a recovery package, approve a
 dictation's codes). A person's account says their role in each service (`service_roles`); a service missing from the
@@ -8,7 +8,7 @@ viewer views, an operator (or a branch admin) has the top role of the services t
 A route needs a level of its service: reading needs the first role, changing needs the second, and the few routes of
 a higher role are listed here (`TOP_ROUTES`, with the level each needs).
 
-Denial Recovery has two desks (docs/recovery_change_plan.md C8, C22): the rejections & coding specialist's, whose
+Denial Recovery has two desks (docs/services/recovery.md, C8, C22): the rejections & coding specialist's, whose
 lines the approver (the claims manager) decides, and the claims physician's, whose clinical lines only the physician
 decides. Both reach the deciding routes; the route then checks the desk of what is decided (`desks`).
 """

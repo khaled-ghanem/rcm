@@ -62,7 +62,7 @@ function Branches({ s, sites, canEdit, onSaved }: {
 }
 
 /**
- * What the organization bought (docs/access_model.md): each service's state and dates, its people and seats, the
+ * What the organization bought (docs/ARCHITECTURE.md, "Access model"): each service's state and dates, its people and seats, the
  * contract price, and the branches it covers (the admin chooses them within the number bought). The four-eyes rule
  * of Denial Recovery is set here too.
  */

@@ -1,4 +1,4 @@
-"""The claims physician's desk (docs/recovery_change_plan.md, sprint 3): the treating doctors' directory and the
+"""The claims physician's desk (docs/services/recovery.md, "The claims physician's desk"): the treating doctors' directory and the
 question links they answer without signing in, the criteria cards (with their versions and the payers' own
 conditions), the physician's verdicts beside the clinical reviewer's, and each person's departments
 

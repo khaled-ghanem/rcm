@@ -7,7 +7,7 @@
 Only an allowlist moves (`PUSH`): the registry versions an alias points to (production, previous_production...),
 the language and speech models, tuning results, and the reference catalogues. The language model is the base
 Qwen2.5-7B-Instruct (Q4_K_M): the QLoRA fine-tune was dropped on 2026-10-24 because it wrote stock sentences the
-verifier had to remove (docs/local_ai.md). Raw exports, processed training data, batch files and databases never go to the
+verifier had to remove (docs/services/documentation.md, "Speech and the language model"). Raw exports, processed training data, batch files and databases never go to the
 bucket through this script (patient-level data has its own encrypted path, rcm.services.s3_storage). A file already in
 the bucket with the same size is skipped, so a second push only sends what changed. Credentials come from the EC2
 instance role or the usual AWS variables; the bucket from RCM_S3_BUCKET / AWS_S3_BUCKET.

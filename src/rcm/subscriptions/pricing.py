@@ -1,4 +1,4 @@
-"""The price book and quotes (docs/access_model.md, "Price book and quotes").
+"""The price book and quotes (docs/ARCHITECTURE.md, "Subscriptions and prices").
 
 Every service has a monthly "from" price per branch. A quote for a selection (each service with its number of
 branches, paid monthly or annually) applies, in this order:

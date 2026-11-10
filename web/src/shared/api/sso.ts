@@ -1,5 +1,5 @@
 /**
- * Signing in with the hospital's own accounts (docs/admin.md, phase 3): starting it from the sign-in page, and the
+ * Signing in with the hospital's own accounts (docs/SECURITY.md, "Hospital sign-in (SSO)"): starting it from the sign-in page, and the
  * connection the hospital's admin sets (and Teriaq's owner may switch off or stop enforcing).
  */
 import { json, postJson, request } from "./client";

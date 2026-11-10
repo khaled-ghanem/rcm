@@ -1,4 +1,4 @@
-"""Sprint 4's specialty paths and the card library (docs/recovery_change_plan.md C25, C26, C27, C31): a dental line asks
+"""Sprint 4's specialty paths and the card library (docs/services/recovery.md, C25, C26, C27, C31): a dental line asks
 for the tooth and its finding, a reserve antibiotic for proof of infection, an ICU day for intensive care; a medicine's
 quantity is checked against what its prescription covers; the SFDA answer says "not checked" until a list is loaded;
 the thirty draft cards match their services and not their neighbours, and stay unused until a clinician approves one."""

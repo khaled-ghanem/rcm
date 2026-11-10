@@ -1,10 +1,10 @@
 """Recovery workflow routes: the work queue of denied claims, the agent's packages, human review and payer answers, and
-the two-stage intake (docs/recovery_two_stage.md): every denied line sorted into ready / one paper / close / review, and
+the two-stage intake (docs/services/recovery.md): every denied line sorted into ready / one paper / close / review, and
 the one paper a line needs read when a person uploads it.
 
 Reading needs viewer; preparing, reviewing, recording answers and reading a paper need operator (the claims team).
 Deciding (approving a package, writing lines off, approving a batch) belongs to the desk of what is decided
-(docs/recovery_change_plan.md C8): the approver decides the specialist's lines, the claims physician the clinical ones.
+(docs/services/recovery.md, C8): the approver decides the specialist's lines, the claims physician the clinical ones.
 Nothing is sent to a payer from here: "sent" records that a person sent the approved package.
 """
 

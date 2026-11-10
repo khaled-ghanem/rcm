@@ -108,7 +108,7 @@ class Settings(BaseSettings):
     paymob_api: str = "https://accept.paymob.com"
     paymob_checkout: str = "https://eg.checkout.paymob.com/"
     site_url: str = ""  # the site's public address (Paymob's return and notification); empty = the visitor's page
-    # subscriptions (docs/platform.md): admins of this tenant run Teriaq's owner console; empty = no owner console
+    # subscriptions (docs/ARCHITECTURE.md, "Owner console and organization admin"): admins of this tenant run Teriaq's owner console; empty = no owner console
     platform_tenant: str = ""
     owner_email: str = ""  # gets every subscription reminder; also the renewal contact in them
     mail_from: str = ""  # a verified Amazon SES sender; empty = reminders are only logged
@@ -160,7 +160,7 @@ class Settings(BaseSettings):
     anthropic_api_key: str = ""  # RCM_ANTHROPIC_API_KEY
     recovery_reader_model: str = "claude-haiku-5-5"  # reads records and remarks the rules cannot (many cheap calls)
     recovery_writer_model: str = "claude-opus-5-5"  # polishes appeal letters (few calls, quality matters)
-    # the clinical reviewer's model (docs/recovery_change_plan.md C28, C33): off until the owner chooses the model and
+    # the clinical reviewer's model (docs/services/recovery.md, C28, C33): off until the owner chooses the model and
     # where it runs (a legal opinion before clinical text leaves the Kingdom); "on" uses the writer model of a hosted
     # provider, never a small local one, and only ever in shadow (C38)
     recovery_reviewer: str = "off"  # off | on

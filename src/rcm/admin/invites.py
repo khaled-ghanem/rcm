@@ -1,4 +1,4 @@
-"""Invitations: how a person joins a hospital (docs/admin.md). The inviter (the hospital's admin, or Teriaq's owner for a
+"""Invitations: how a person joins a hospital (docs/SECURITY.md, "Invitations"). The inviter (the hospital's admin, or Teriaq's owner for a
 hospital's first admin) chooses the role, services and branches; the person opens a one-time link, picks a user name
 and sets their own password, so nobody else ever knows it. The link's token is kept only as an HMAC.
 """

@@ -776,7 +776,7 @@
 .svc-picker input, .terms-suspend input, .nt-service input { min-height: 0; width: auto; }
 .svc-picker .svc-picker-mode, .svc-picker .svc-picker-item { min-height: 1.9rem; }
 
-/* ---- administration (docs/admin.md): branches, network, support sessions, invitations, audit, history ---- */
+/* ---- administration (docs/ARCHITECTURE.md, "Owner console and organization admin"): branches, network, support sessions, invitations, audit, history ---- */
 .owner-bar { background: linear-gradient(90deg, #0b0f14, #1a140a); }
 .owner-tag { background: rgb(242 177 74 / .22); border-color: rgb(242 177 74 / .55); }
 .owner-crumbs { display: flex; align-items: center; gap: var(--s-2); flex-wrap: wrap; margin-bottom: var(--s-3); font-size: .9rem; color: var(--muted); }
@@ -845,7 +845,7 @@
 .auth-single { grid-template-columns: minmax(0, 1fr); }
 .auth-single .auth-main { max-width: 40rem; width: 100%; margin: 0 auto; }
 .inv-foot { margin: var(--s-5) 0 0; }
-/* two-step sign-in (docs/admin.md, phase 2) */
+/* two-step sign-in (docs/SECURITY.md, "Two-step sign-in") */
 .mfa-step { display: grid; gap: var(--s-3); }
 .mfa-step h1 { margin: var(--s-2) 0 0; font-size: clamp(1.5rem, 1.2rem + 1vw, 1.9rem); }
 .mfa-step .lede { margin: 0; }
@@ -878,7 +878,7 @@
 .sso-redirect { display: grid; gap: 4px; }
 .sso-edit .net-modes { border: 0; padding: 0; margin: 0; }
 .sso-remove { margin-inline-start: auto; color: var(--red); }
-/* who sees what (docs/access_model.md): roles per service, the subscription page, the price book and quotes */
+/* who sees what (docs/ARCHITECTURE.md, "Access model"): roles per service, the subscription page, the price book and quotes */
 .svc-roles { border: 1px solid var(--line); border-radius: 14px; padding: var(--s-3); margin: 0; display: grid; gap: var(--s-2); min-width: 0; }
 .svc-roles legend { padding: 0 .4rem; font-weight: 600; font-size: .92rem; }
 .svc-roles-templates { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--s-1); }
@@ -1321,7 +1321,7 @@
 .app-shell .view-title { font-size: 1.1rem; margin-bottom: var(--s-1); }
 .app-shell .page .lede { font-size: 1rem; color: var(--muted); }
 
-/* Denial Recovery's queues (docs/recovery_change_plan.md C22): the two queues, a sortable header, the batch bars */
+/* Denial Recovery's queues (docs/services/recovery.md, C22): the two queues, a sortable header, the batch bars */
 .tri-queues { margin: var(--s-4) 0 var(--s-2); }
 .tri-queues button { display: inline-flex; align-items: center; gap: var(--s-2); }
 .th-sort { font: inherit; font-weight: 600; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: inherit; }
@@ -1359,7 +1359,7 @@
 .needs-price-table td { width: 7rem; }
 .tri-money { margin-top: calc(-1 * var(--s-2)); }
 .backtest .filter-row { flex-wrap: wrap; }
-/* the claims physician's desk (docs/recovery_change_plan.md C34, C41, C43): the wide drawer with the paper beside the
+/* the claims physician's desk (docs/services/recovery.md, C34, C41, C43): the wide drawer with the paper beside the
    checklist, the escalation marks, the link and PIN, the doctor's own page */
 .drawer.drawer-wide { width: min(72rem, 100vw); }
 .desk-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--s-4); align-items: start; }

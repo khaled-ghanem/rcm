@@ -1,4 +1,4 @@
-"""The pharmacy path (docs/recovery_change_plan.md C25): the arithmetic a pharmacist does on a denied medicine line, and
+"""The pharmacy path (docs/services/recovery.md, C25): the arithmetic a pharmacist does on a denied medicine line, and
 the place where the SFDA product list will answer whether a medicine is registered for its use.
 
 **Quantity.** A prescription says how much is taken each time, how often and for how long ("1 tab BID x 10 days",

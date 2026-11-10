@@ -1,4 +1,4 @@
-"""Who manages whom (docs/access_model.md): an organization admin manages everyone; a branch admin manages the staff
+"""Who manages whom (docs/ARCHITECTURE.md, "Access model"): an organization admin manages everyone; a branch admin manages the staff
 of their own branches only.
 
 A branch admin's people are the accounts limited to branches that are all theirs, with a staff role (viewer or

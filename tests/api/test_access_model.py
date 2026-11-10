@@ -1,4 +1,4 @@
-"""Who sees what (docs/access_model.md): roles per service, branch admins, subscriptions by branch, four eyes, prices."""
+"""Who sees what (docs/ARCHITECTURE.md, "Access model"): roles per service, branch admins, subscriptions by branch, four eyes, prices."""
 
 from datetime import date
 

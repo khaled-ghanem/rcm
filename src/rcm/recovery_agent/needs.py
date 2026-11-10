@@ -1,4 +1,4 @@
-"""What the rejections team needs from other departments, as at most three packets (docs/recovery_change_plan.md,
+"""What the rejections team needs from other departments, as at most three packets (docs/services/recovery.md,
 C6 / C39), each saying how much money it unlocks:
 
 1. **approvals desk**: the lines denied for a missing approval (BE-1-4 / BE-1-5 / AD-2-6) with no approval on file, per

@@ -11,7 +11,7 @@ import { ReportPanel } from "../app/components/claims/ReportPanel";
 import { AskPage } from "../app/pages/AskPage";
 import type { PaperReading, TriageLine, TriagePage } from "../shared/api/claims";
 
-/* The claims physician's desk (docs/recovery_change_plan.md, sprint 3): the three lanes and the escalation bar, the split
+/* The claims physician's desk (docs/services/recovery.md, "The claims physician's desk"): the three lanes and the escalation bar, the split
  * screen with the criteria checklist, asking the treating doctor and taking the late entry, the doctor's own page, the
  * criteria cards and the report. */
 

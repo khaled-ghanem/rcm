@@ -1,5 +1,5 @@
 /**
- * Two-step sign-in (docs/admin.md, phase 2): the second step of signing in, setting the authenticator app up, the
+ * Two-step sign-in (docs/SECURITY.md, "Two-step sign-in"): the second step of signing in, setting the authenticator app up, the
  * person's own settings, the hospital's policy, and an administrator's reset of someone who lost their phone.
  */
 import type { HospitalSettings, Scope } from "./admin";

@@ -1,67 +1,49 @@
-# RCM denial prevention
+# Teriaq (ترياق)
 
-Predicts, before a claim is submitted, whether each service line will be approved, partially approved
-or rejected, and why. Advisory only: the payer decides.
+Revenue-cycle software for Saudi hospitals and clinics: one Python backend (FastAPI), one React web app, five
+services that are sold and deployed on their own.
 
-## Architecture
+| Service | What it does |
+|---|---|
+| Denial Recovery | Sorts denied lines, asks for one paper per denial, drafts appeals; a person approves |
+| Denial Insights + Denial X-ray | Where and why money is lost, from the payers' answer files |
+| Prior-auth denial prediction | Per line: will the payer approve, cut or reject, and why (advisory) |
+| Claim Check | The hospital's claims checked before sending (scrubber and risk model) |
+| Documentation and coding | Dictation to a clinical form, then ICD-10-AM and SBS codes a doctor ticks |
 
-```
-raw export / Excel / API ──► canonical frame ──► claims_parser.clean_claims (one normalization path)
-                                                     │
-              features (FeatureBlock registry) ◄────┘
-                   │
-   LightGBM heads (cut, reject) ─► isotonic calibration ─► Predictor (full / no-clinical routing)
-                   │
-   rules (YAML, operator registry) ─► decision composer (green / yellow / red) ─► template explanations
-                   │
-        ScoringService ─► FastAPI (/v1/score, /v1/batches, /v1/models) ─► React UI
-```
-
-Layout: `src/rcm/{data,features,models,rules,decision,explain,batch,db,api,adapters}`, `rules/rules.yaml`,
-`ml/` (training scripts), `web/` (UI), `docker/`, `tests/`.
+Control is the operator's application (organizations, subscriptions, keys). The demo runs every service on
+synthetic data only.
 
 ## Quick start
 
-```bash
-python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
-make setup                                              # pip install -e ".[dev]"
-make test
-```
-
-### With your real data
+Agents and engineers start with [AGENTS.md](AGENTS.md): commands, repository map, invariants, conventions.
 
 ```bash
-mkdir -p data/raw && cp "<path>/approval_data_sent_to_cand.csv" data/raw/
-make clean-data          # raw csv -> data/processed/claims_clean.parquet (+ service_code_map.json)
-make train               # trains full + no_clinical models, registers them, sets the production alias
-make api                 # http://localhost:8000/docs
-make web                 # http://localhost:5173
+python3.12 -m venv .venv && make setup   # editable install with the dev extras
+make demo                                # synthetic data and demo models, no real data needed
+make local                               # API :8010, platform :5173, marketing site :5175
+make test                                # the whole Python suite
+cd web && npm test                       # the web tests
 ```
 
-### Without real data (synthetic demo)
+Docker on one machine: `make up` starts the API on :8001, the web app on :8082 and Postgres on :5433 (plus the
+worker and the booking service); `make down` stops them. `make help` lists every target.
 
-```bash
-make demo && make api
-```
+## Documents
 
-### Docker
-
-```bash
-make demo        # or make train, so models/registry exists
-make up          # api on :8000, UI on :8080, Postgres
-```
-
-## Extending
-
-- **New features**: add `FeatureSpec` rows in `features/spec.py` and a `FeatureBlock` subclass decorated with
-  `@register_block` (see `features/blocks/`). Leakage tests check every feature's source columns.
-- **New rules**: add an entry to `rules/rules.yaml`. `hard` rules must carry measured `precision >= 0.98` and
-  `support >= 200`; otherwise use `soft`. New condition operators: `@register_operator` in `rules/operators.py`.
-- **New entry points** (FHIR, HL7, queue workers): convert to `CanonicalRequest` and call `ScoringService`.
-- **New explanation language**: add a module with the same names as `explain/strings_en.py`.
-
-## Safety rules built in
-
-Post-decision columns never reach the model (`LEAKY_COLUMNS`); thresholds and calibration never touch the
-validation split; the database stores hashes, flags and probabilities only; logs never contain request bodies;
-the system never suggests ICD codes.
+| File | What it holds |
+|---|---|
+| [MASTER_PLAN.md](MASTER_PLAN.md) | The target architecture, hosting and the current steps |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Profiles, layers, tenants, access model, web app |
+| [docs/SECURITY.md](docs/SECURITY.md) | Sign-in, MFA, SSO, networks, roles, encryption, logging |
+| [docs/OPERATIONS.md](docs/OPERATIONS.md) | Servers, deploys, backups, Control, booking, model runtime |
+| [docs/services/recovery.md](docs/services/recovery.md) | Denial Recovery and the change plan index |
+| [docs/services/insights.md](docs/services/insights.md) | Denial Insights and the Denial X-ray |
+| [docs/services/prior_auth.md](docs/services/prior_auth.md) | Prior-auth: data, models, scoring, rules |
+| [docs/services/claims.md](docs/services/claims.md) | Claim Check and SBS codes |
+| [docs/services/documentation.md](docs/services/documentation.md) | Dictation, form, ICD-10-AM |
+| [docs/DOMAIN.md](docs/DOMAIN.md) | Glossary: payers, NPHIES, reason codes, CHI windows, codes |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | The owner's decisions, one line each, open questions last |
+| [docs/BACKLOG.md](docs/BACKLOG.md) | Open items by service |
+| [docs/DATA_REQUESTS.md](docs/DATA_REQUESTS.md) | Data a hospital provides and where it goes |
+| [docs/reports/](docs/reports/) | Generated evaluation reports (written by the `ml/` scripts) |

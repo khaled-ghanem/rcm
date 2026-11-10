@@ -1,4 +1,4 @@
-"""Staying signed in, trusted browsers and the MFA switch (rcm.api.grants; docs/admin.md, "Sessions")."""
+"""Staying signed in, trusted browsers and the MFA switch (rcm.api.grants; docs/SECURITY.md, "Sessions")."""
 
 import time
 from datetime import UTC, datetime, timedelta

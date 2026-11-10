@@ -16,7 +16,8 @@ from rcm.dictation.engine import Transcriber, structure, suggest_codes
 from rcm.dictation.form import documentation_gaps, verify_form
 from rcm.services.llm_engine import clients
 
-# the base Qwen GGUF (the fine-tune was dropped 2026-10-24, docs/local_ai.md) and the trained Whisper
+# the base Qwen GGUF (the fine-tune was dropped 2026-10-24; docs/services/documentation.md) and the trained
+# Whisper
 LLM_DIR, ASR_DIR = "qwen2.5_7b_instruct_base_gguf", "saudi_rcm_whisper_turbo_ct2"
 
 

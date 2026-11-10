@@ -1,4 +1,4 @@
-"""The criteria cards (docs/recovery_change_plan.md C31, C32, C36): for a service family, what shows a service of it was
+"""The criteria cards (docs/services/recovery.md, C31, C32, C36): for a service family, what shows a service of it was
 needed, criterion by criterion, so a denied line's paper is read against the family's own standard instead of only the
 generic triangle (the complaint, the examination, the reason).
 

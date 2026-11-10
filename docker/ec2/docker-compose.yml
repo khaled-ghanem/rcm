@@ -57,7 +57,7 @@ services:
       - llm
     mem_limit: 4500m
     restart: unless-stopped
-  # the subscription reminders, once a day (docs/platform.md); mail only when RCM_MAIL_FROM is set in .env
+  # the subscription reminders, once a day (docs/OPERATIONS.md); mail only when RCM_MAIL_FROM is set in .env
   notifier:
     image: teriaq-api  # the image the api service builds; never pulled
     pull_policy: never

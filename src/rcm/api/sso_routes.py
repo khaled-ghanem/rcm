@@ -1,4 +1,4 @@
-"""Signing in with the hospital's own accounts (rcm.admin.sso; docs/admin.md, phase 3).
+"""Signing in with the hospital's own accounts (rcm.admin.sso; docs/SECURITY.md, "Hospital sign-in (SSO)").
 
 | Method & path | Who | Notes |
 |---|---|---|

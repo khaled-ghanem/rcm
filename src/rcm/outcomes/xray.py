@@ -4,7 +4,7 @@ denial, from its payers' answers alone (an adjudicated export), in Arabic or Eng
 It is what the free diagnosis session promises within 48 hours (the site's "how we start"): the numbers are Denial
 Insights' own (rcm.outcomes.intelligence: Wilson intervals, groups of at least MIN_CELL lines, money first), laid out
 for a manager who reads it once, plus the payers' reason codes with the usual way back for each (the recovery agent's
-playbooks, docs/recovery_agent.md). Aggregates only: no line, patient, member, diagnosis or remark is in it, and groups
+playbooks, docs/services/recovery.md). Aggregates only: no line, patient, member, diagnosis or remark is in it, and groups
 under MIN_CELL lines are hidden. A synthetic input says so on every page.
 """
 

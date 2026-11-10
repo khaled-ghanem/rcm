@@ -1,4 +1,4 @@
-"""Each branch's own data (rcm.admin.branches; docs/admin.md, phase 3)."""
+"""Each branch's own data (rcm.admin.branches; docs/ARCHITECTURE.md, "Tenants and branches")."""
 
 import io
 

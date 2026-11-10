@@ -1,1 +1,1 @@
-"""Booking the introductory meeting from the public site: its own small service (docs/booking.md)."""
+"""Booking the introductory meeting from the public site: its own small service (docs/OPERATIONS.md)."""

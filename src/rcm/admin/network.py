@@ -1,4 +1,4 @@
-"""Network ranges per branch: which addresses a hospital's people and keys may come from (docs/admin.md).
+"""Network ranges per branch: which addresses a hospital's people and keys may come from (docs/SECURITY.md).
 
 Off by default. A hospital (or the owner) sets ranges on its branches and a mode:
 

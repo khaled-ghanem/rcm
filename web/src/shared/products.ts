@@ -9,7 +9,7 @@ export type Product = "recovery" | "prior_auth" | "claims" | "documentation" | "
 export const PRODUCT_ORDER: readonly Product[] = ["recovery", "prior_auth", "claims", "documentation", "insights"];
 
 /**
- * What the site sells (docs/service_review.md): two offers, each made of services. "Recover" brings back what was
+ * What the site sells (docs/DECISIONS.md): two offers, each made of services. "Recover" brings back what was
  * denied and shows where it is lost; "prevent" stops the next denial before the request is sent. The services stay
  * separate in the platform; the offers are how a visitor meets them.
  */

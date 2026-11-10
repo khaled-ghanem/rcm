@@ -3,7 +3,7 @@ technical adjudication-error names (data/nphies_errors.json, from the NPHIES IG 
 means NPHIES itself refused the message before any payer read it ("excluded", not "rejected").
 
 The dictionary only gives the *name* of a code. What the system can check about it, and what data it would need,
-is written in docs/rule_coverage.md.
+is written in docs/reports/rule_coverage.md.
 """
 
 from __future__ import annotations

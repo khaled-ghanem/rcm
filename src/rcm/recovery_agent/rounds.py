@@ -1,4 +1,4 @@
-"""The printed round sheet (docs/recovery_change_plan.md C42): for doctors who will not open a link, one A4 sheet per
+"""The printed round sheet (docs/services/recovery.md, C42): for doctors who will not open a link, one A4 sheet per
 treating doctor with every question still open to them, ticked and signed on the ward round, photographed, and read.
 
 **The sheet.** One row per question of the doctor's open links (rcm.recovery_agent.desk): the claim, the visit date,

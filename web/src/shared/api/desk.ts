@@ -1,4 +1,4 @@
-/** The claims physician's desk and its measures (rcm/api/desk_routes.py; docs/recovery_change_plan.md, sprint 3): the
+/** The claims physician's desk and its measures (rcm/api/desk_routes.py; docs/services/recovery.md, "The claims physician's desk"): the
  * questions to the treating doctors, the doctor's own page (no sign-in), the criteria cards, the reviewer's labels, the
  * scorecard, the prevention report and the validation month. */
 import { withBranch } from "./branchState";

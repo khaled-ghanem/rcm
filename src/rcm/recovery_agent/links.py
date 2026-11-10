@@ -1,4 +1,4 @@
-"""The treating doctor answers from a link, with no sign-in (docs/recovery_change_plan.md C9, C35, C43, C44).
+"""The treating doctor answers from a link, with no sign-in (docs/services/recovery.md, C9, C35, C43, C44).
 
 The claims physician presses "ask the doctor" on a clinical line whose paper does not answer the payer. A link and a
 PIN are made: the physician sends them by hand at first (two messages, the link's text carrying no patient data), and

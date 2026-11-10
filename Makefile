@@ -63,7 +63,7 @@ up:
 down:
 	docker compose -f docker/docker-compose.yml down
 
-coverage-doc:  ## regenerate section D of docs/rule_coverage.md from the NPHIES dictionary
+coverage-doc:  ## regenerate section D of docs/reports/rule_coverage.md from the NPHIES dictionary
 	python ml/build_code_coverage_doc.py
 
 tradeoff:  ## alert-threshold trade-off table for the no_clinical model (no retraining)
@@ -281,7 +281,7 @@ demo-deploy:  ## build the landing page and the demo platform, copy them with th
 # landing page's booking runs; values travel over SSH stdin, never on a command line, and set_env.py refuses anything else
 BOOKING_KEYS = ^RCM_(GOOGLE_[A-Z_]+|PAYPAL_[A-Z_]+|PAYMOB_[A-Z_]+|BOOKING_[A-Z_]+|CONTACT_EMAIL|SUPPORT_EMAIL|SITE_URL|SITE_LINKEDIN_URL|SITE_WHATSAPP|OWNER_EMAIL)=
 demo-booking-keys:  ## send the booking settings from this laptop's .env to the demo server, then restart booking
-	@grep -qE '$(BOOKING_KEYS)' .env || { echo "no RCM_GOOGLE_* / RCM_PAYPAL_* / RCM_BOOKING_* lines in .env (docs/booking.md)"; exit 1; }
+	@grep -qE '$(BOOKING_KEYS)' .env || { echo "no RCM_GOOGLE_* / RCM_PAYPAL_* / RCM_BOOKING_* lines in .env (docs/OPERATIONS.md)"; exit 1; }
 	@$(MAKE) -s _booking-keys $(DEMO)
 
 _booking-keys:

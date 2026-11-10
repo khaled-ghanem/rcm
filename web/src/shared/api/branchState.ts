@@ -1,5 +1,5 @@
 /**
- * The branch the workspace is showing (docs/admin.md, phase 3): lists, Insights and uploads follow it. Kept here, with
+ * The branch the workspace is showing (docs/ARCHITECTURE.md, "Tenants and branches"): lists, Insights and uploads follow it. Kept here, with
  * no imports, so every API module can read it; the app sets it (app/components/Branch.tsx). null = all the branches
  * the person sees.
  */

@@ -1,4 +1,4 @@
-"""A fully synthetic hospital export for the demo (docs/platform.md, step 4): no row, text or patient of a real hospital.
+"""A fully synthetic hospital export for the demo (docs/OPERATIONS.md, "Stacks"): no row, text or patient of a real hospital.
 
     python ml/make_demo_export.py [--requests 12000] [--seed 11] [--out data/demo/demo_export.csv]
 

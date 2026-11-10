@@ -1,7 +1,7 @@
 """NPHIES messages in: the payers' answers (ClaimResponse) and requests for information (CommunicationRequest), read
 from the FHIR JSON every provider already receives, into the claims on file.
 
-The cheapest real feed of a hospital (docs/service_review.md): no CSV schema to fill. Accepted: one resource, a message
+The cheapest real feed of a hospital (docs/DECISIONS.md): no CSV schema to fill. Accepted: one resource, a message
 Bundle (claim-response, communication-request), a poll-response Bundle holding message Bundles, a JSON array of any of
 these, or NDJSON (one per line). Shapes follow the published NPHIES Financial Services IG (nphies-fs 1.0.0, the
 examples in tests/data/nphies):

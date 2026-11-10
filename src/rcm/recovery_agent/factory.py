@@ -2,7 +2,7 @@
 local Qwen by default, rcm/services/llm_engine.py), else the rule-only playbook agent. Both produce the same packages;
 the hybrid one reads more (shorthand, free text) and every statement it adds still passes `verify.py`.
 
-The API never waits for the model (docs/service_review.md, the architect's decision): the playbook agent makes the
+The API never waits for the model (docs/DECISIONS.md, the architect's decision): the playbook agent makes the
 package at once and the hybrid agent, when there is a model, refines it in the background (`refiner_factory`).
 `agent_factory` stays for the evaluation scripts, which run either agent in full."""
 

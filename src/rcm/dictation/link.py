@@ -1,4 +1,4 @@
-"""A doctor's approved dictation joins the patient's claim (docs/platform.md, step 6).
+"""A doctor's approved dictation joins the patient's claim (docs/services/documentation.md, "Flow").
 
 The verified form becomes a `clinical_note` document of the claim, one section per part of the form (only what the
 doctor said: "Not documented" parts are left out) and a last section with the diagnoses the doctor approved. From then

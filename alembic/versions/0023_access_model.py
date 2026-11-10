@@ -1,4 +1,4 @@
-"""who sees what (docs/access_model.md): the organization's kind, the price book, subscriptions by branch with the
+"""who sees what (docs/ARCHITECTURE.md, "Access model"): the organization's kind, the price book, subscriptions by branch with the
 contract price, and each person's role in each service
 
 Revision ID: 0023

@@ -1,5 +1,5 @@
 /**
- * What a customer bought and how it is priced (docs/access_model.md): the owner's price book and quotes, the
+ * What a customer bought and how it is priced (docs/ARCHITECTURE.md): the owner's price book and quotes, the
  * organization's kind, and the customer admin's view of their subscription (which branches each service covers,
  * the four-eyes rule).
  */

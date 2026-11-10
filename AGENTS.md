@@ -189,11 +189,9 @@ parity; `synth.py`, `helpers.py`, `conftest.py`).
 
 ## Read more
 
-- `MASTER_PLAN.md`: the target architecture, hosting and the current steps.
-- `docs/product_deployments.md`: product profiles and their boundaries.
-- `docs/engineering/20261107_architecture.md` and `docs/engineering/20261107_operations.md`: the
-  implementation map, operations and limitations.
-- `docs/engineering/20261109_control_activation.md`: how Control runs.
-- `docs/recovery_agent.md` and `docs/recovery_two_stage.md`: the recovery agent and the two-stage intake.
-- `docs/rules_engine.md`: rule lifecycle and measurement.
-- `docs/decisions.md`: what was decided, when and why.
+- `MASTER_PLAN.md`: the target architecture, hosting and the current steps; `README.md`: the document map.
+- `docs/ARCHITECTURE.md`, `docs/SECURITY.md`, `docs/OPERATIONS.md`: how it is built, protected and run.
+- `docs/services/`: one file per service (recovery, insights, prior_auth, claims, documentation);
+  `docs/services/recovery.md` holds the change plan index (C1 to C57) that code comments cite.
+- `docs/DOMAIN.md` (glossary), `docs/DECISIONS.md` (the owner's decisions), `docs/BACKLOG.md` (open work).
+- `docs/DATA_REQUESTS.md`: the data a hospital provides; `docs/reports/`: generated evaluation reports.
