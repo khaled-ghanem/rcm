@@ -108,7 +108,7 @@ Status: `todo` / `prompt sent` / `in review` / `accepted` / `blocked`.
 |---|---|---|---|
 | 1.1 | One instruction file for all three executors: AGENTS.md (at most 200 lines of verified current truth; Codex and Copilot read it), CLAUDE.md a few lines that import it; history stays in Git | Opus, review fixes by Claude | accepted: AGENTS.md 199 lines, CLAUDE.md 12, 100 references checked |
 | 1.2 | Docs: 13 living files (README, ARCHITECTURE, OPERATIONS, SECURITY, services/ x5, DOMAIN, DECISIONS, BACKLOG, DATA_REQUESTS; reports/ untouched); delete the rest after their live facts move; repoint every reference | Opus | accepted: 1,939 lines replace about 5,800; 0 dangling references |
-| 1.3 | marketing/ to the parent folder; root leftovers to `~/Desktop/teriaq_archive/`; remove from the Git tree; empty packages; a pre-push hook that refuses direct pushes to `main` | Sol | todo |
+| 1.3 | marketing/ to the parent folder; root leftovers to `~/Desktop/teriaq_archive/`; remove from the Git tree; empty packages; a pre-push hook that refuses direct pushes to `main` | Sol | prompt sent |
 | 1.4 | Purge marketing/ and other large blobs from Git history (git filter-repo), force push all branches and tags; owner confirms first | Sol, owner confirms | todo |
 | 1.5 | Dead code with evidence (vulture + coverage + import graph): API shims, rejected experiments, prototype wrappers | Sol | todo |
 | 1.6 | Tests: markers fast / slow / api, duplicates merged, suite time before and after | Sol | todo |

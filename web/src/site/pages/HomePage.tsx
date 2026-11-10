@@ -9,7 +9,8 @@ import { OFFERS, SERVICES, type Product } from "../../shared/products";
 import { HeroTour } from "../components/HeroTour";
 
 /*
- * The front door, specialised (marketing/02_strategy.md, 2026-11-03): the category (an AI platform for the healthcare
+ * The front door, specialised (2026-11-03, from the owner's marketing strategy, kept outside the repository):
+ * the category (an AI platform for the healthcare
  * revenue cycle) above one promise (denied NPHIES claims recovered before their deadline), a moving tour of the
  * services with Recovery first, the problem with its sources, how it works, the one-paper difference, the whole
  * platform (recover and prevent), the three audiences, how we start (the free Denial X-ray, a validation month, then a

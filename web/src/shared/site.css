@@ -985,7 +985,8 @@
 .return-card .bk-error { margin: var(--s-5); }
 
 /* ------------------------------------------------------------------
-   The specialised home (2026-11-03, marketing/02_strategy.md): the promise, the problem with its sources, how it works
+   The specialised home (2026-11-03, from the owner's marketing strategy, kept outside the repository):
+   the promise, the problem with its sources, how it works
    with a real screen, one paper per line, the three audiences, questions. The site keeps its own look.
 ------------------------------------------------------------------- */
 .hero-slogan { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: clamp(1rem, .9rem + .4vw, 1.2rem); color: #cfe7e4; }

@@ -1,6 +1,0 @@
-2026-10-23 23:52:05,896 INFO evaluate_agent: v1-s7-n6000-fc569d-hard playbook: recovered 941 of 953 recoverable SAR (98.7%), invented 0
-llama_context: n_ctx_per_seq (8192) < n_ctx_train (32768) -- the full capacity of the model will not be utilized
-2026-10-23 23:52:16,208 INFO rcm.services.llm_engine: local model loaded in 6.8 s
-2026-10-24 00:10:38,380 INFO evaluate_agent: v1-s7-n6000-fc569d-hard hybrid: recovered 941 of 953 recoverable SAR (98.7%), invented 0
-2026-10-24 00:10:42,807 INFO evaluate_agent: v1-s7-n6000-fc569d-hard playbook: recovered 30 of 953 recoverable SAR (3.1%), invented 0
-2026-10-24 00:10:42,840 INFO evaluate_agent: wrote docs/reports/agent_eval_local_finetuned.md

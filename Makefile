@@ -18,6 +18,10 @@ lint:
 typecheck:
 	mypy src
 
+.PHONY: hooks
+hooks:  ## install repository hooks (once per clone)
+	git config core.hooksPath scripts/git-hooks
+
 clean-data:
 	$(PY) -m rcm.data.clean_cli --raw $(RAW) --out data/processed/claims_clean.parquet
 

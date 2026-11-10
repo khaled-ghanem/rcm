@@ -36,3 +36,7 @@ data/*
 
 *.tsbuildinfo
 .platform-*.log
+
+/marketing/
+
+*.log

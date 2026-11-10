@@ -40,6 +40,7 @@ make local-api                              # the API on :8010 (port 8000 is tak
 make local                                  # API :8010 + platform :5173 + site :5175
 make worker                                 # queue worker, only with RCM_BATCH_MODE=queue
 make help                                   # every target, read from MAKE_COMMANDS.md
+make hooks                                  # once per clone: refuses direct pushes to main
 cd web && npm run dev                       # platform (app mode); dev:site, dev:control for the others
 cd web && npm test                          # vitest
 cd web && npm run build                     # tsc -b, then the app and site builds; build:control for Control
