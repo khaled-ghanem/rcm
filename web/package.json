@@ -16,6 +16,7 @@
     "build:recovery": "tsc -b && vite build --mode recovery",
     "build:insights": "tsc -b && vite build --mode insights",
     "test": "vitest run",
+    "check:bundles": "node scripts/check-bundles.mjs",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
