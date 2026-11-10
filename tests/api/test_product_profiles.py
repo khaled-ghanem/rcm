@@ -88,28 +88,29 @@ def test_recovery_runs_without_prediction_models_or_marketing_services(product_a
         assert "/v1/recovery/triage" in spec["paths"]
 
 
-def test_prediction_excludes_patient_uploads_and_recovery_and_keeps_model_readiness(product_app, monkeypatch):
+def test_prior_auth_excludes_patient_uploads_and_recovery_and_keeps_model_readiness(product_app, monkeypatch):
     def no_recovery(*args, **kwargs):
-        pytest.fail("Prediction tried to start the Recovery service")
+        pytest.fail("Prior authorization tried to start the Recovery service")
 
     monkeypatch.setattr("rcm.api.app.RecoveryService", no_recovery)
     monkeypatch.setattr("rcm.api.app.TriageService", no_recovery)
-    app = product_app("prediction")
+    app = product_app("prior_auth")
+    app.state.settings.platform_tenant = "hospital"  # an operator account: hospitals call this service by key
     with TestClient(app) as client:
         assert client.get("/healthz").status_code == 200
         assert client.get("/readyz").status_code == 503  # no PA models on disk
         assert not hasattr(app.state, "recovery")
         assert not hasattr(app.state, "triage")
         me = client.get("/v1/me", headers=headers(app)).json()
-        assert me["products"] == ["prior_auth", "claims"]
+        assert me["products"] == ["prior_auth"]
         assert client.post("/v1/score", headers=headers(app), json={}).status_code != 404
-        assert client.post("/v1/claims/check", headers=headers(app), json={}).status_code == 422
-        assert client.post("/v1/claims/check", json={}).status_code == 401
+        assert client.post("/v1/score", json={}).status_code == 401
         for url in ("/v1/recovery/triage", "/v1/claims", "/v1/claims/ABC", "/v1/batches", "/v1/outcomes/intelligence"):
             assert client.get(url, headers=headers(app)).status_code == 404, url
-        for url in ("/v1/claims/upload", "/v1/dictation/process", "/v1/auth/demo", "/v1/dev/token"):
+        for url in ("/v1/claims/check", "/v1/claims/upload", "/v1/dictation/process", "/v1/auth/demo", "/v1/dev/token"):
             assert client.post(url, headers=headers(app), json={}).status_code == 404, url
-        assert set(app.openapi()["paths"]) >= {"/v1/score", "/v1/claims/check", "/v1/admin/api-keys"}
+        assert set(app.openapi()["paths"]) >= {"/v1/score", "/v1/admin/api-keys"}
+        assert "/v1/claims/check" not in app.openapi()["paths"]
 
 
 def test_a_claims_subscription_does_not_unlock_recovery_storage(product_app):
@@ -142,10 +143,12 @@ def test_invalid_product_profile_cannot_silently_enable_the_suite():
         Settings(_env_file=None, product_profile="recovrey")
 
 
-@pytest.mark.parametrize("profile,endpoint", [("recovery", "/v1/claims"), ("prediction", "/v1/claims/check")])
+@pytest.mark.parametrize("profile,endpoint", [("recovery", "/v1/claims"), ("claims", "/v1/claims/check")])
 def test_restricted_production_requires_an_explicit_subscription(product_app, profile, endpoint):
     app = product_app(profile)
     app.state.settings.env = "prod"
+    if profile == "claims":
+        app.state.settings.platform_tenant = "hospital"  # an operator account, so the subscription check decides
     with TestClient(app) as client:
         assert client.get("/v1/me", headers=headers(app)).json()["products"] == []
         admin = {"Authorization": "Bearer " + create_token(app.state.settings.jwt_secret, "admin", "hospital", "admin", session_stamp=password_print(UserAccount(password_hash="unusable-test-password")))}
@@ -172,8 +175,8 @@ def test_operational_logs_do_not_copy_physician_tokens_or_unknown_urls(product_a
     assert all(secret not in m for m in messages)
 
 
-def test_prediction_key_scores_for_its_licensed_hospital_and_stops_on_expiry(settings, service):
-    config = settings.model_copy(update={"product_profile": "prediction", "env": "prod"})
+def test_a_prior_auth_key_scores_for_its_licensed_hospital_and_stops_on_expiry(settings, service):
+    config = settings.model_copy(update={"product_profile": "prior_auth", "env": "prod"})
     app = create_app(config, service)
     today = datetime.now(UTC).date()
     with app.state.sessions() as db:

@@ -138,7 +138,7 @@ def test_disabled_plan_also_blocks_an_existing_cached_retry(sessions, platform_s
 
 
 def test_independent_production_api_requires_an_explicit_allowance(sessions, platform_settings):
-    meter = Meter(sessions, platform_settings.model_copy(update={"env": "prod", "product_profile": "prediction"}))
+    meter = Meter(sessions, platform_settings.model_copy(update={"env": "prod", "product_profile": "prior_auth"}))
     with pytest.raises(ApiError) as unlicensed:
         meter.begin("hospital", "claims", "HIS", {}, 1, None)
     assert unlicensed.value.detail["code"] == "api_plan_required"
