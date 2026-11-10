@@ -13,11 +13,11 @@ from datetime import UTC, datetime
 from fastapi import FastAPI, Header, Request
 from sqlalchemy import select
 
-from rcm.api.errors import ApiError
 from rcm.config.settings import KEY_PREFIXES, SERVICE_PROFILES, secret_value
 from rcm.control.entitlements import epoch, version
 from rcm.control.keys import sign
 from rcm.control.models import ControlApiKey, Deployment, EntitlementPull, Organization, ServiceSubscription
+from rcm.platform.errors import ApiError
 from rcm.platform.metering.service import digest, utc
 
 

@@ -23,6 +23,16 @@ API_PROFILES = frozenset({"prior_auth", "claims", "documentation"})
 SERVICE_PROFILES = frozenset({"recovery", "insights", "prior_auth", "claims", "documentation"})
 # An API key names its service: a deployment refuses another service's key before looking it up.
 KEY_PREFIXES = {"prior_auth": "tq_pa_", "claims": "tq_cl_", "documentation": "tq_doc_"}
+# the services each profile publishes (the routes themselves: rcm.api.products)
+PROFILE_SERVICES: dict[str, frozenset[str]] = {
+    "suite": frozenset({"recovery", "prior_auth", "claims", "documentation", "insights"}),
+    "recovery": frozenset({"recovery"}),
+    "insights": frozenset({"insights"}),
+    "prior_auth": frozenset({"prior_auth"}),
+    "claims": frozenset({"claims"}),
+    "documentation": frozenset({"documentation"}),
+    "control": frozenset(),
+}
 LEGACY_KEY_PREFIX = "tq_live_"  # issued by an organization's admin before Control; read until the cut-over
 RETIRED_PROFILES = {"prediction": "The prediction profile was split: set RCM_PRODUCT_PROFILE to prior_auth or claims"}
 

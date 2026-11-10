@@ -21,8 +21,10 @@ import sys
 import tarfile
 import tempfile
 import uuid
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+from typing import Any
 
 from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from sqlalchemy.engine import make_url
@@ -331,7 +333,8 @@ def record_restore_verification(sessions, receipt_path: Path, keys: str) -> dict
     return {"verified": True, "run_id": receipt["run_id"]}
 
 
-def main() -> int:
+def main(control_settings: Callable[[Any], Any] | None = None) -> int:
+    """The backup command; Control's runs through rcm.control.backups, which passes its settings resolver."""
     from rcm.config import get_settings
     from rcm.db.session import create_schema, make_engine, make_session_factory, schema_profile
     from rcm.services.s3_storage import configure
@@ -347,8 +350,8 @@ def main() -> int:
     args = parser.parse_args()
     settings = get_settings()
     if settings.product_profile == "control":
-        from rcm.control.config import control_settings
-
+        if control_settings is None:
+            parser.exit(2, "Control's backups run as python -m rcm.control.backups\n")
         settings = control_settings(settings)
     try:
         if args.command == "restore":

@@ -15,11 +15,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy.orm import Session
 
 from rcm.adapters.canonical import CanonicalLine, CanonicalRequest, to_raw_frame
-from rcm.api.security import ApiError, User, require_role
 from rcm.data.schema import is_leaky
 from rcm.jsonutil import json_safe
 from rcm.logging import get_logger
 from rcm.models.service import ScoringService
+from rcm.platform.errors import ApiError
+from rcm.platform.identity import User, require_role
 from rcm.rules.engine import ACTIONS, FAMILIES, PACKS, RuleError, rule_from_definition
 from rcm.rules.measure import HistoryUnavailable
 from rcm.rules.operators import operator_names

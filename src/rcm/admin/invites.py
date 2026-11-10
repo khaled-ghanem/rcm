@@ -11,9 +11,9 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from rcm.api.accounts import AccountError, check_email, create_account
-from rcm.data.privacy import hash_identifier
 from rcm.db.models import AuditLog, Invitation, Site, Tenant
+from rcm.platform.accounts import AccountError, check_email, create_account
+from rcm.platform.hashing import hash_identifier
 from rcm.subscriptions import roles
 from rcm.subscriptions.access import SERVICES
 

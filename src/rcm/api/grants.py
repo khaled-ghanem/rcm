@@ -26,8 +26,9 @@ from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
 from rcm.config.settings import secret_value
-from rcm.data.privacy import hash_identifier
 from rcm.db.models import AuthGrant, UserAccount
+from rcm.platform.hashing import hash_identifier
+from rcm.platform.identity import password_print
 
 REFRESH, DEVICE = "refresh", "device"
 REFRESH_COOKIE = "tq_refresh"
@@ -37,10 +38,6 @@ ROTATION_GRACE = 60  # seconds the replaced refresh token still works (another t
 
 def _aware(when: datetime) -> datetime:
     return when if when.tzinfo else when.replace(tzinfo=UTC)
-
-
-def password_print(row: UserAccount) -> str:
-    return hashlib.sha256(row.password_hash.encode()).hexdigest()[:16]
 
 
 def mfa_print(row: UserAccount) -> str | None:

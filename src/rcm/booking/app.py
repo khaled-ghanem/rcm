@@ -12,11 +12,11 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 
-from rcm.api.errors import ApiError, error_response
 from rcm.booking.routes import register_booking_routes
 from rcm.booking.service import BookingService
 from rcm.config import Settings, get_settings
 from rcm.logging import configure_logging, get_logger
+from rcm.platform.errors import ApiError, error_response
 
 log = get_logger("booking")
 MAX_BODY_BYTES = 64 * 1024  # a booking form, or Paymob's transaction notification

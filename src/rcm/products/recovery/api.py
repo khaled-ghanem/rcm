@@ -25,7 +25,6 @@ from starlette.concurrency import run_in_threadpool
 
 from rcm.admin import branches
 from rcm.api.plan_routes import four_eyes_on
-from rcm.api.security import ApiError, User, require_role
 from rcm.batch import storage
 from rcm.db.crypto import MissingKey
 from rcm.db.models import AuditLog, UserAccount
@@ -33,6 +32,9 @@ from rcm.db.world_models import ApprovalLink
 from rcm.jsonutil import json_safe
 from rcm.logging import get_logger
 from rcm.platform.clinical_text import bind
+from rcm.platform.errors import ApiError
+from rcm.platform.identity import User, require_role
+from rcm.platform.sandbox import is_sandbox
 from rcm.recovery_agent import (
     backtest,
     benefits,
@@ -304,7 +306,7 @@ def register_recovery_routes(app: FastAPI) -> None:
         if view != "escalation":
             rows = priority.order(rows, sort, None if order is None else order == "desc")
         with request.app.state.sessions() as db:
-            synthetic = kb.is_sandbox(db, user.tenant_id)
+            synthetic = is_sandbox(db, user.tenant_id)
             settings = triage.recovery_settings(db, user.tenant_id)
             money = outcomes.money(db, user.tenant_id, lines)
         active_lines = [x for x in lines if not x.get("in_followup")]
@@ -922,7 +924,7 @@ def register_recovery_routes(app: FastAPI) -> None:
         if not settings.platform_tenant or user.tenant_id != settings.platform_tenant or user.role != "admin":
             raise ApiError(403, "forbidden", "Test cases are restricted to the internal platform administrator")
         with request.app.state.sessions() as db:
-            if not kb.is_sandbox(db, user.tenant_id):
+            if not is_sandbox(db, user.tenant_id):
                 raise ApiError(409, "not_synthetic", "The test cases live only in a demonstration organization")
             return bench.written(db, user.tenant_id)
 

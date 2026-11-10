@@ -7,14 +7,14 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import inspect, select
 
-from rcm.api.errors import ApiError
-from rcm.api.security import create_token
 from rcm.config.settings import secret_value
 from rcm.control.app import create_control_app
 from rcm.control.models import Customer, Invoice, Notification
 from rcm.control.notifications import deliver
 from rcm.control.schemas import PaymentIn
 from rcm.control.service import record_payment
+from rcm.platform.errors import ApiError
+from rcm.platform.identity import create_token
 
 
 @pytest.fixture()

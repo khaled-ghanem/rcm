@@ -28,7 +28,12 @@ from sqlalchemy import select
 
 from rcm.admin import managers, mfa, network
 from rcm.api import grants
-from rcm.api.accounts import (
+from rcm.api.demo_invites import invite_hash, invite_state
+from rcm.api.mfa_routes import challenge, finish_sign_in, issue_session
+from rcm.config.settings import secret_value
+from rcm.db.models import AuditLog, DemoInvite, Site, SsoConnection, Tenant, UserAccount
+from rcm.jsonutil import json_safe
+from rcm.platform.accounts import (
     AccountError,
     account_payload,
     active_admins,
@@ -39,20 +44,8 @@ from rcm.api.accounts import (
     hash_password,
     normalize_username,
 )
-from rcm.api.demo_invites import invite_hash, invite_state
-from rcm.api.mfa_routes import challenge, finish_sign_in, issue_session
-from rcm.api.security import (
-    MANAGERS,
-    ApiError,
-    RateLimiter,
-    User,
-    current_user,
-    require_manager,
-    require_role,
-)
-from rcm.config.settings import secret_value
-from rcm.db.models import AuditLog, DemoInvite, Site, SsoConnection, Tenant, UserAccount
-from rcm.jsonutil import json_safe
+from rcm.platform.errors import ApiError, RateLimiter
+from rcm.platform.identity import MANAGERS, User, current_user, password_print, require_manager, require_role
 from rcm.platform.workspaces.service import protect_owner, protect_owner_credentials
 from rcm.subscriptions import roles as service_roles
 from rcm.subscriptions.access import SeatsFull, check_assignable, check_people, clear_cache, tenant_access
@@ -203,7 +196,7 @@ def register_auth_routes(app: FastAPI) -> None:
             db.commit()
             grants.attach(request, response)
             return issue_session(settings, row.username, row.tenant_id, row.role, console, row.display_name,
-                                 session_stamp=grants.password_print(row))
+                                 session_stamp=password_print(row))
 
     @app.post("/v1/auth/logout", status_code=204)
     def logout(request: Request):

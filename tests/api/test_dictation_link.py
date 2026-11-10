@@ -1,9 +1,9 @@
 from datetime import UTC, date, datetime
 
 from rcm.config.settings import secret_value
-from rcm.data.privacy import hash_identifier
 from rcm.db.dictation_models import APPROVED, DRAFT, ClinicalDictationEncounter
 from rcm.db.world_models import Claim, ClaimDecision, ClaimDocument
+from rcm.platform.hashing import hash_identifier
 
 FORM = {"chief_complaint": "Chest pain for two hours.", "history_of_present_illness": "Pain on exertion, radiating to the left arm.",
         "physical_examination": "Not documented", "investigations_and_labs": "ECG ordered.", "treatment_plan": "Admit for observation."}

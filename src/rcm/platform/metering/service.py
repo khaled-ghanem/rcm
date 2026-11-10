@@ -20,10 +20,10 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy import case, select, update
 from sqlalchemy.exc import IntegrityError
 
-from rcm.api.errors import ApiError
 from rcm.config.settings import API_PROFILES, secret_value
 from rcm.db.models import ApiKey
 from rcm.jsonutil import json_safe
+from rcm.platform.errors import ApiError
 from rcm.platform.metering.models import UsageBucket, UsageMinute, UsageOperation, UsagePlan, UsageSubject
 from rcm.platform.operations.metrics import activate
 from rcm.platform.sql import insert_for
@@ -42,7 +42,7 @@ def key_bucket(key_id: int) -> str:
 def limit_key(sessions, settings, tenant: str, key_id: int, at: datetime | None = None) -> None:
     """Count one call of a hospital-system key in its minute; 429 `api_key_rate_limit` past RCM_API_KEY_PER_MINUTE.
 
-    Every key-callable route passes here (rcm.api.security.current_user), metered or not, on every worker alike."""
+    Every key-callable route passes here (rcm.platform.identity.current_user), metered or not, on every worker alike."""
     minute = (at or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M")
     bucket = key_bucket(key_id)
     with sessions.begin() as db:

@@ -6,12 +6,9 @@ from fastapi import Depends, FastAPI, Request
 from sqlalchemy import select
 
 from rcm.admin import mfa
-from rcm.api.accounts import bootstrap_admin
 from rcm.api.auth_routes import register_auth_routes
-from rcm.api.errors import error_response
 from rcm.api.mfa_routes import register_mfa_routes
 from rcm.api.products import restrict_routes
-from rcm.api.security import User, require_role
 from rcm.config import Settings, get_settings
 from rcm.config.settings import secret_value
 from rcm.control import models  # noqa: F401 (registers control-only tables)
@@ -20,7 +17,10 @@ from rcm.control.routes import register_routes
 from rcm.db.models import Tenant, UserAccount
 from rcm.db.session import create_schema, make_engine, make_session_factory
 from rcm.logging import configure_logging
+from rcm.platform.accounts import bootstrap_admin
+from rcm.platform.errors import error_response
 from rcm.platform.http import install_http
+from rcm.platform.identity import User, require_role
 
 
 def create_control_app(settings: Settings | None = None) -> FastAPI:

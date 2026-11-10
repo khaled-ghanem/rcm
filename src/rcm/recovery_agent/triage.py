@@ -65,6 +65,7 @@ from rcm.explain.nphies import error_name, is_error_code, reason_name
 from rcm.localize.glossary import arabic_name
 from rcm.logging import get_logger
 from rcm.platform.clinical_text import bind
+from rcm.platform.sandbox import is_sandbox
 from rcm.recovery_agent import (
     benefits,
     bulk,
@@ -94,7 +95,6 @@ from rcm.recovery_agent.types import (
     TASK_EMERGENCY_CARE,
 )
 from rcm.recovery_agent.workflow import sent_items
-from rcm.world.kb import is_sandbox
 from rcm.world.mechanisms import ROUTE_CORRECTED, ROUTE_DISPUTE, ROUTE_INFORMATION, ROUTE_JUSTIFIED
 from rcm.world.official import PAYER_REVIEW_DAYS, SOURCE_EXEC
 

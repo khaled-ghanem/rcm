@@ -6,6 +6,7 @@ from sqlalchemy import func, select
 from rcm.db.models import AuditLog
 from rcm.db.session import create_schema, make_engine, make_session_factory
 from rcm.db.world_models import Claim, ClaimDocument, Contract, ContractPrice, PayerSetting, RegulationSection
+from rcm.platform.sandbox import is_sandbox
 from rcm.world import kb
 
 
@@ -33,7 +34,7 @@ def test_write_world_writes_the_visible_world_and_replaces_it(sessions, world):
         assert _count(db, PayerSetting, tenant_id="sandbox") == len(world.settings_on_file)
         sections = db.scalars(select(ClaimDocument.sections)).first()
         assert sections and all(set(s) == {"ref", "heading", "text"} for s in sections)  # no answer-key facts
-        assert kb.is_sandbox(db, "sandbox") and kb.summary(db, "sandbox")["sandbox"] is True
+        assert is_sandbox(db, "sandbox") and kb.summary(db, "sandbox")["sandbox"] is True
 
 
 def test_synthetic_and_uploaded_never_mix(sessions, world):

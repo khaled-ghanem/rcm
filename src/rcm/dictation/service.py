@@ -31,7 +31,6 @@ from rcm.codes.icd import VALID, icd_catalog
 from rcm.codes.matcher import INVESTIGATION_CHAPTERS
 from rcm.codes.sbs import ACTIVE, catalog
 from rcm.config.settings import secret_value
-from rcm.data.privacy import hash_identifier
 from rcm.db.dictation_models import APPROVED, CHECKED, DRAFT, FAILED, PROCESSING, ClinicalDictationEncounter
 from rcm.db.models import AuditLog
 from rcm.dictation.engine import Transcriber, structure, suggest_codes
@@ -48,6 +47,7 @@ from rcm.dictation.form import (
 from rcm.logging import get_logger
 from rcm.models.service import ScoringService
 from rcm.platform.clinical_text import tenant_scope
+from rcm.platform.hashing import hash_identifier
 from rcm.services.s3_storage import appeal_key, audio_key
 
 log = get_logger(__name__)

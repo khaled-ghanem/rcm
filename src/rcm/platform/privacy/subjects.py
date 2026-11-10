@@ -10,7 +10,6 @@ import re
 
 from sqlalchemy import delete, func, inspect, or_, select
 
-from rcm.data.privacy import hash_identifier
 from rcm.db.dictation_models import ClinicalDictationEncounter, DictationSample
 from rcm.db.models import Batch, MemberEvent, ScoredLine, TrainingRun
 from rcm.db.world_models import (
@@ -30,6 +29,7 @@ from rcm.db.world_models import (
     WorkEvent,
 )
 from rcm.jsonutil import json_safe
+from rcm.platform.hashing import hash_identifier
 from rcm.platform.metering.models import UsageOperation, UsageSubject
 
 BY_CLAIM = (RecoveryResolution, RecoveryLineState, ApprovalLink, ClinicianLink, ReviewerLabel, WorkEvent)

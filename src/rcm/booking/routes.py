@@ -27,9 +27,9 @@ from typing import Literal
 from fastapi import FastAPI, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from rcm.api.errors import ApiError, RateLimiter
 from rcm.booking.service import BookingError, BookingService, Details
 from rcm.booking.visits import clean_path, clean_source, record
+from rcm.platform.errors import ApiError, RateLimiter
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]{2,}$")
 BOOKING_ID = re.compile(r"^[0-9a-f]{32}$")

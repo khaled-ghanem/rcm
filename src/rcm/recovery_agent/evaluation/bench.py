@@ -41,9 +41,10 @@ from rcm.db.world_models import (
     PriorAuthorization,
 )
 from rcm.localize.glossary import document_name
+from rcm.platform.sandbox import origins
 from rcm.recovery_agent import extract
 from rcm.recovery_agent.triage import TriageService
-from rcm.world.kb import SANDBOX_NAME, SandboxConflict, origins
+from rcm.world.kb import SANDBOX_NAME, SandboxConflict
 from rcm.world.official import RESPONSE_DAYS
 
 PREFIX = "SAMPLE-"

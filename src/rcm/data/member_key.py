@@ -19,7 +19,7 @@ import hashlib
 import numpy as np
 import pandas as pd
 
-from rcm.data.privacy import hash_identifier
+from rcm.platform.hashing import hash_identifier
 
 KEY_COLUMNS = ("company_name", "grade_key", "age", "department")
 REPEAT_WINDOW_DAYS = 14

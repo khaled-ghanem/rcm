@@ -29,18 +29,18 @@ from sqlalchemy import select
 from starlette.concurrency import run_in_threadpool
 
 from rcm.admin import branches, network
-from rcm.api.errors import RateLimiter
 from rcm.api.owner_routes import require_owner
-from rcm.api.security import ApiError, User, require_role
 from rcm.config.settings import secret_value
 from rcm.db.crypto import MissingKey
 from rcm.db.models import AuditLog, Tenant
 from rcm.db.world_models import Clinician, PayerCriterion
 from rcm.jsonutil import json_safe
+from rcm.platform.errors import ApiError, RateLimiter
+from rcm.platform.identity import User, require_role
+from rcm.platform.sandbox import is_sandbox, origins
 from rcm.recovery_agent import cards, desk, rounds, triage
 from rcm.subscriptions.access import desks_of
 from rcm.subscriptions.roles import PHYSICIAN_DESK
-from rcm.world import kb
 
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 MAX_PHOTO = 15 * 1024 * 1024  # a photo of a round sheet
@@ -556,7 +556,7 @@ def register_desk_routes(app: FastAPI) -> None:
             row = db.get(Tenant, tenant_id)
             if row is None:
                 raise ApiError(404, "not_found", "No such organization")
-            claims = kb.origins(db, tenant_id)
+            claims = origins(db, tenant_id)
             return json_safe({"pilot": (row.config_json or {}).get("pilot"), "has_uploads": "uploaded" in claims})
 
     @app.put("/v1/owner/tenants/{tenant_id}/pilot")
@@ -588,7 +588,7 @@ def register_desk_routes(app: FastAPI) -> None:
         with request.app.state.sessions() as db:
             if db.get(Tenant, tenant_id) is None:
                 raise ApiError(404, "not_found", "No such organization")
-            if kb.is_sandbox(db, tenant_id):
+            if is_sandbox(db, tenant_id):
                 raise ApiError(409, "sandbox_tenant", "A demonstration organization is reset, not purged")
         counts = await run_in_threadpool(lambda: guard(lambda: desk.purge(
             request.app.state.sessions, tenant_id, request.app.state.settings.data_dir, f"teriaq:{user.user_id}")))

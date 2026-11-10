@@ -15,15 +15,15 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import make_url
 
 from rcm.config.settings import secret_value
-from rcm.control.schemas import Heartbeat
 from rcm.db.models import Subscription, Tenant, UserAccount
 from rcm.db.world_models import Claim, RecoveryPackage
 from rcm.platform.metering.models import UsageBucket, UsageOperation, UsagePlan
 from rcm.platform.metering.service import utc
 from rcm.platform.operations.models import ActivationEvent, BackupRun, RequestMetric
+from rcm.platform.operations.report import Heartbeat
 from rcm.platform.privacy.models import PrivacyRequest
+from rcm.platform.sandbox import is_sandbox
 from rcm.subscriptions.access import state_of
-from rcm.world.kb import is_sandbox
 
 
 def safe_endpoint(url: str, *, allow_local: bool = True) -> str:

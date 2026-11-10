@@ -4,8 +4,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from sqlalchemy import func, select
 
-from rcm.api.errors import ApiError
 from rcm.config.settings import secret_value
+from rcm.platform.errors import ApiError
 from rcm.platform.metering.models import UsageOperation, UsagePlan, UsageSubject
 from rcm.platform.metering.service import Meter, limit_key
 

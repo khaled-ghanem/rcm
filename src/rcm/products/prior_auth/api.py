@@ -9,8 +9,6 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from rcm.adapters.canonical import CanonicalRequest
-from rcm.api.schemas import PayerMemory, ScoreResponse
-from rcm.api.security import ApiError, User, require_role
 from rcm.config.settings import secret_value
 from rcm.db.aliases import load_aliases
 from rcm.db.member_history import MemberHistory
@@ -18,8 +16,11 @@ from rcm.db.models import AuditLog, MemberEvent
 from rcm.db.review import list_unseen
 from rcm.jsonutil import json_safe
 from rcm.logging import get_logger
+from rcm.models.schemas import PayerMemory, ScoreResponse
 from rcm.models.service import ScoringService
 from rcm.outcomes.memory import tenant_memory
+from rcm.platform.errors import ApiError
+from rcm.platform.identity import User, require_role
 from rcm.platform.privacy.policy import require_processing
 
 log = get_logger(__name__)

@@ -5,13 +5,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from rcm.api.accounts import hash_password
-from rcm.api.errors import ApiError
-from rcm.api.grants import password_print
-from rcm.api.security import create_token
 from rcm.config.settings import secret_value
 from rcm.db.models import AuditLog, Tenant, UserAccount
+from rcm.platform.accounts import hash_password
+from rcm.platform.errors import ApiError
 from rcm.platform.http import install_http
+from rcm.platform.identity import create_token, password_print
 from rcm.platform.workspaces.models import WorkspaceOwner
 from rcm.platform.workspaces.routes import protect_owner, register_routes
 

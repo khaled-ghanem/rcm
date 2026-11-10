@@ -8,9 +8,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from rcm.admin import network, support
-from rcm.api.security import create_token
 from rcm.config.settings import secret_value
 from rcm.db.models import Invitation, TrainingRun
+from rcm.platform.identity import create_token
 from rcm.subscriptions.access import clear_cache
 
 PASSWORD = "a long enough password"

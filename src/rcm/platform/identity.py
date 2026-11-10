@@ -1,4 +1,5 @@
-"""JWT auth (people), API keys (hospital systems), roles, tenant scoping and an in-memory rate limiter."""
+"""Who is calling, in the shared kernel: people (JWT), hospital systems (API keys), roles, tenant scoping and the
+platform owner. Every service, Control and the kernel's own routes authorize through here."""
 
 from __future__ import annotations
 
@@ -12,13 +13,10 @@ from fastapi import Depends, Header, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
-from rcm.api.errors import (  # noqa: F401  (re-exported: the routes import them from here)
-    ApiError,
-    RateLimiter,
-)
-from rcm.config.settings import API_PROFILES, KEY_PREFIXES, LEGACY_KEY_PREFIX, secret_value
-from rcm.data.privacy import hash_identifier
+from rcm.config.settings import API_PROFILES, KEY_PREFIXES, LEGACY_KEY_PREFIX, PROFILE_SERVICES, secret_value
 from rcm.db.models import ApiKey, UserAccount
+from rcm.platform.errors import ApiError
+from rcm.platform.hashing import hash_identifier
 
 # a branch admin works in the services like an operator, and manages the people of their own branches only
 # (rcm.admin.managers); the organization's administration stays the admin's
@@ -60,6 +58,11 @@ def create_token(secret: str, user_id: str, tenant_id: str, role: str, minutes: 
     return jwt.encode(claims, secret, algorithm=ALGORITHM)
 
 
+def password_print(row: UserAccount) -> str:
+    """A short print of the account's password hash: a session made before a password change no longer matches."""
+    return hashlib.sha256(row.password_hash.encode()).hexdigest()[:16]
+
+
 def decode_token(secret: str, token: str) -> User:
     try:
         claims = jwt.decode(token, secret, algorithms=[ALGORITHM])
@@ -89,8 +92,6 @@ def current_user(request: Request, authorization: str | None = Header(default=No
     elif x_api_key:
         if request.app.state.settings.product_profile == "control":
             raise ApiError(401, "unauthorized", "Use an operator sign-in session")
-        from rcm.api.products import PROFILE_SERVICES
-
         settings = request.app.state.settings
         user = authenticate(request.app.state.sessions, secret_value(settings.hash_secret), x_api_key, request.url.path,
                             services=None if settings.product_profile == "suite"
@@ -102,8 +103,6 @@ def current_user(request: Request, authorization: str | None = Header(default=No
     else:
         raise ApiError(401, "unauthorized", "Missing bearer token or API key")
     if user.support is None and user.key_id is None and not user.user_id.startswith("demo:"):
-        from rcm.api.grants import password_print
-
         with request.app.state.sessions() as db:
             account = db.scalar(select(UserAccount).where(UserAccount.username == user.user_id))
             if account is not None and (not account.active or account.tenant_id != user.tenant_id
@@ -216,3 +215,9 @@ def require_role(role: str):
     return dependency
 
 
+def require_owner(request: Request, user: User = Depends(require_role("admin"))) -> User:
+    """Teriaq's owner console: an admin of RCM_PLATFORM_TENANT signed in through the admin console."""
+    platform = request.app.state.settings.platform_tenant
+    if not platform or user.tenant_id != platform or user.console != "admin":
+        raise ApiError(403, "not_owner", "Only Teriaq's owner console can do this")
+    return user

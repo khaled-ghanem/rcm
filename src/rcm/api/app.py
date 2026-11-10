@@ -20,7 +20,6 @@ from sqlalchemy.orm import Session, sessionmaker
 from rcm.adapters.canonical import CanonicalRequest
 from rcm.admin import branches
 from rcm.advice.service import AdviceService
-from rcm.api.accounts import bootstrap_admin
 from rcm.api.admin_routes import register_admin_routes
 from rcm.api.api_keys import register_api_key_routes
 from rcm.api.auth_routes import register_auth_routes
@@ -30,9 +29,7 @@ from rcm.api.kb_routes import register_kb_routes
 from rcm.api.mfa_routes import register_mfa_routes
 from rcm.api.owner_routes import register_owner_routes
 from rcm.api.plan_routes import register_plan_routes
-from rcm.api.products import PROFILE_SERVICES, restrict_routes
-from rcm.api.schemas import ScoreResponse
-from rcm.api.security import ApiError, RateLimiter, User, create_token, current_user, require_role
+from rcm.api.products import restrict_routes
 from rcm.api.sso_routes import register_sso_routes
 from rcm.batch.jobs import run_batch, suffix_for
 from rcm.batch.storage import read_file, write_file
@@ -40,8 +37,7 @@ from rcm.booking.routes import register_booking_routes
 from rcm.booking.service import BookingService
 from rcm.claims.service import ClaimsService
 from rcm.config import Settings, get_settings
-from rcm.config.settings import secret_value
-from rcm.data.privacy import hash_identifier
+from rcm.config.settings import PROFILE_SERVICES, secret_value
 from rcm.db.crypto import MissingKey
 from rcm.db.member_history import member_history
 from rcm.db.models import Batch, ScoredLine, SupportSession, Tenant, UserAccount
@@ -52,9 +48,14 @@ from rcm.jsonutil import json_safe  # noqa: F401  (re-exported)
 from rcm.localize.factory import make_localizer
 from rcm.logging import configure_logging, get_logger
 from rcm.models.registry import Registry
+from rcm.models.schemas import ScoreResponse
 from rcm.models.service import ScoringService
 from rcm.outcomes.appeal import AppealService
 from rcm.outcomes.ingest import load_names
+from rcm.platform.accounts import bootstrap_admin
+from rcm.platform.errors import ApiError, RateLimiter
+from rcm.platform.hashing import hash_identifier
+from rcm.platform.identity import User, create_token, current_user, require_role
 from rcm.platform.metering.routes import register_routes as register_metering_routes
 from rcm.platform.metering.service import Meter
 from rcm.platform.operations.entitlements import stale as entitlements_stale

@@ -29,8 +29,8 @@ import struct
 from datetime import UTC, datetime
 from functools import lru_cache
 
-from rcm.data.privacy import hash_identifier
 from rcm.db.models import UserAccount
+from rcm.platform.hashing import hash_identifier
 
 STEP = 30
 DIGITS = 6

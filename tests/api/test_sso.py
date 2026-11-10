@@ -12,10 +12,10 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from rcm.admin import sso
-from rcm.api.accounts import create_account
-from rcm.api.security import create_token
 from rcm.config.settings import secret_value
 from rcm.db.models import AuditLog, Invitation, Tenant, UserAccount
+from rcm.platform.accounts import create_account
+from rcm.platform.identity import create_token
 
 PASSWORD = "correct horse battery"
 DIRECTORY = "0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b"

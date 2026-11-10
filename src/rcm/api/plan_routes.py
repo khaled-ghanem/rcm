@@ -21,10 +21,11 @@ from sqlalchemy import select
 
 from rcm.admin import branches
 from rcm.api.owner_routes import Kind, require_owner
-from rcm.api.products import PROFILE_SERVICES, ProductProfile
-from rcm.api.security import ApiError, User, require_manager, require_role
+from rcm.config.settings import PROFILE_SERVICES, ProductProfile
 from rcm.db.models import AuditLog, Site, Subscription, Tenant, UserAccount
 from rcm.jsonutil import json_safe
+from rcm.platform.errors import ApiError
+from rcm.platform.identity import User, require_manager, require_role
 from rcm.recovery_agent.triage import recovery_settings
 from rcm.subscriptions import pricing, roles
 from rcm.subscriptions.access import clear_cache, tenant_access

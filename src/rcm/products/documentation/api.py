@@ -28,7 +28,6 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
-from rcm.api.security import ApiError, User, require_role
 from rcm.claims.ingest import read_table
 from rcm.db.aliases import load_aliases
 from rcm.db.crypto import MissingKey
@@ -36,6 +35,8 @@ from rcm.dictation import store
 from rcm.dictation.link import ClaimNotFound, NotApproved, claims_for, link_to_claim
 from rcm.dictation.service import MAX_AUDIO_BYTES, DictationError, NotFound
 from rcm.jsonutil import json_safe
+from rcm.platform.errors import ApiError
+from rcm.platform.identity import User, require_role
 from rcm.services.s3_storage import StoreError
 from rcm.subscriptions.access import tenant_access
 from rcm.world.kb import KbError, SandboxConflict

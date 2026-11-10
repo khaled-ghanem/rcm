@@ -24,8 +24,8 @@ from sqlalchemy.orm import Session, sessionmaker
 from rcm.adapters.canonical import REQUEST_REF
 from rcm.config.settings import secret_value
 from rcm.data.member_key import REPEAT_WINDOW_DAYS, build_member_key, merge_history
-from rcm.data.privacy import hash_identifier
 from rcm.db.models import MemberEvent
+from rcm.platform.hashing import hash_identifier
 
 DEFAULT_KEEP_DAYS = 120
 CHUNK = 500  # keys per IN (...) and rows per insert

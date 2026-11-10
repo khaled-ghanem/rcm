@@ -11,9 +11,12 @@ import logging
 import signal
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 from urllib.parse import quote
 
 from sqlalchemy import create_engine, delete, event, select, update
@@ -85,20 +88,28 @@ def cleanup(sessions, settings, at: datetime | None = None) -> None:
                 run.state = "expired"
 
 
-def tick(settings, sessions, client=None) -> dict:
-    if settings.product_profile == "control":
-        from rcm.control.alerts import evaluate
-        from rcm.control.notifications import deliver
+@dataclass(frozen=True)
+class ControlHooks:
+    """What Control adds to its own maintenance process (rcm.control.worker): its settings, alert evaluation and the
+    notification outbox. Passed in, so the kernel imports no Control module."""
 
+    settings: Callable[[Any], Any]
+    evaluate: Callable[[Any], None]
+    deliver: Callable[[Any, str, Any], Any]
+
+
+def tick(settings, sessions, client=None, control: ControlHooks | None = None) -> dict:
+    if control is not None:
         with sessions.begin() as db:
-            evaluate(db)
-        notification = deliver(sessions, secret_value(settings.control_webhook_url), client)
+            control.evaluate(db)
+        notification = control.deliver(sessions, secret_value(settings.control_webhook_url), client)
         report = collect(settings, sessions, client)
         return {"notifications": notification, "reported": send(settings, report, client)}
     return report_once(settings, sessions, client)
 
 
-def main() -> None:
+def main(control: ControlHooks | None = None) -> None:
+    """Every deployment's maintenance loop; Control's runs through rcm.control.worker, which passes `control`."""
     from rcm.services.s3_storage import configure
 
     parser = argparse.ArgumentParser(description=__doc__)
@@ -107,10 +118,9 @@ def main() -> None:
     args = parser.parse_args()
     settings = get_settings()
     if settings.product_profile == "control":
-        from rcm.control import models  # noqa: F401
-        from rcm.control.config import control_settings
-
-        settings = control_settings(settings)
+        if control is None:
+            raise SystemExit("Control's maintenance runs as python -m rcm.control.worker")
+        settings = control.settings(settings)
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
@@ -160,7 +170,7 @@ def main() -> None:
                     job = None
                 if job is None and backup_due(sessions, settings):
                     job = executor.submit(create_backup, settings, sessions, store)
-                result = tick(settings, sessions)
+                result = tick(settings, sessions, control=control)
                 if settings.product_profile != "control":
                     from rcm.platform.privacy.service import PrivacyService
 

@@ -4,9 +4,9 @@ Passwords are hashed with scrypt (the standard library, no extra package): a ran
 stored string, so the cost can rise later without breaking old hashes. Verification is constant-time, and an unknown
 name still costs one hash so the answer time does not tell which names exist.
 
-    python -m rcm.api.accounts create --username khaled --role admin --tenant demo   # asks for the password
-    python -m rcm.api.accounts password --username khaled                            # sets a new one
-    python -m rcm.api.accounts mfa-reset --username khaled    # two-step sign-in off (a lost phone); set up again next time
+    python -m rcm.platform.accounts create --username khaled --role admin --tenant demo   # asks for the password
+    python -m rcm.platform.accounts password --username khaled                            # sets a new one
+    python -m rcm.platform.accounts mfa-reset --username khaled    # two-step sign-in off (a lost phone); set up again next time
 """
 
 from __future__ import annotations

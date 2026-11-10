@@ -10,8 +10,6 @@ from fastapi import Body, Depends, FastAPI, Header, Query, Request
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
-from rcm.api.errors import ApiError
-from rcm.api.security import User
 from rcm.config.settings import secret_value
 from rcm.control import alerts
 from rcm.control.entitlements import register_entitlement_routes
@@ -29,11 +27,13 @@ from rcm.control.models import (
     Receipt,
 )
 from rcm.control.pull import register_pull_route
-from rcm.control.schemas import ContractIn, CostIn, DeploymentIn, Heartbeat, InvoiceIn, PaymentIn, ReasonIn
+from rcm.control.schemas import ContractIn, CostIn, DeploymentIn, InvoiceIn, PaymentIn, ReasonIn
 from rcm.control.service import audit, finances, public_invoice, record_payment, register_deployment
 from rcm.jsonutil import json_safe
-from rcm.platform.identity import require_owner
+from rcm.platform.errors import ApiError
+from rcm.platform.identity import User, require_owner
 from rcm.platform.metering.service import digest, utc
+from rcm.platform.operations.report import Heartbeat
 
 
 def node_public(node: Deployment, at: datetime | None = None, pulled_at: datetime | None = None) -> dict:

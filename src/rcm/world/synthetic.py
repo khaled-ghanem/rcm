@@ -27,7 +27,7 @@ from datetime import date, timedelta
 import numpy as np
 import pandas as pd
 
-from rcm.data.privacy import hash_identifier
+from rcm.platform.hashing import hash_identifier
 from rcm.world import evidence as ev
 from rcm.world.base import BasePopulation
 from rcm.world.contracts import WorldContract, build_contract

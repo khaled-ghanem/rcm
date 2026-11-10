@@ -21,16 +21,17 @@ from sqlalchemy.orm import Session
 from rcm.admin import branches
 from rcm.advice.evidence import build_evidence
 from rcm.advice.service import standard_advice
-from rcm.api.schemas import AdviceOut
-from rcm.api.security import ApiError, User, require_role
 from rcm.batch import worklist
 from rcm.batch.report import ARABIC_COLUMNS, FLAGGED_LIGHTS, LANGS, report_paths
 from rcm.batch.storage import fetch_file
 from rcm.db.models import Batch, WorklistMark
 from rcm.jsonutil import json_safe
 from rcm.models.measured import measured_for
+from rcm.models.schemas import AdviceOut
 from rcm.outcomes.memory import tenant_memory
-from rcm.world.kb import is_sandbox
+from rcm.platform.errors import ApiError
+from rcm.platform.identity import User, require_role
+from rcm.platform.sandbox import is_sandbox
 
 HISTORY_LIMIT = 20
 MAX_PAGE_SIZE = 200

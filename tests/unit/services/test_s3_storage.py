@@ -2,8 +2,9 @@ import boto3
 import pytest
 from moto import mock_aws
 
-from rcm.batch.storage import MAGIC, fetch_file, read_file, remove_file, write_file
+from rcm.batch.storage import fetch_file, read_file, remove_file, write_file
 from rcm.config.settings import Settings
+from rcm.platform.sealing import MAGIC
 from rcm.services import s3_storage
 from rcm.services.s3_storage import LocalStore, S3Store, StoreError, appeal_key, audio_key
 

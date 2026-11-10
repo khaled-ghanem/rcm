@@ -9,7 +9,7 @@ import uuid
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 
-from rcm.api.errors import ApiError, error_response
+from rcm.platform.errors import ApiError, error_response
 from rcm.platform.operations.metrics import record_request
 
 

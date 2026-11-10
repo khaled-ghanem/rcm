@@ -74,8 +74,8 @@ def test_text_becomes_a_coded_form_with_nothing_approved(client, token, dictatio
 def test_audio_is_stored_encrypted_and_transcribed(client, token, dictation, monkeypatch):
     from cryptography.fernet import Fernet
 
-    from rcm.batch.storage import MAGIC
     from rcm.config import get_settings
+    from rcm.platform.sealing import MAGIC
 
     monkeypatch.setattr(get_settings(), "data_key", Fernet.generate_key().decode())
     files = {"file": ("visit.wav", b"RIFF-fake-audio", "audio/wav")}

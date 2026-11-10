@@ -5,10 +5,10 @@ import time
 import pytest
 
 from rcm.admin import mfa
-from rcm.api.accounts import create_account
-from rcm.api.security import create_token
 from rcm.config.settings import secret_value
 from rcm.db.models import AuditLog, Tenant, UserAccount
+from rcm.platform.accounts import create_account
+from rcm.platform.identity import create_token
 
 PASSWORD = "correct horse battery"
 
@@ -162,7 +162,7 @@ def test_a_lost_phone_is_reset_by_another_admin_or_the_owner_never_by_support(pe
 
 
 def test_the_command_line_resets_the_owners_own(people, settings, monkeypatch):
-    from rcm.api import accounts
+    from rcm.platform import accounts
 
     enrol(people, "sara.admin")
     monkeypatch.setattr("rcm.config.get_settings", lambda: settings)

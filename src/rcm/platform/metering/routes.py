@@ -7,9 +7,9 @@ from typing import Literal
 from fastapi import Depends, FastAPI, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from rcm.api.security import ApiError, User, require_role
 from rcm.db.models import AuditLog, Tenant
-from rcm.platform.identity import require_owner
+from rcm.platform.errors import ApiError
+from rcm.platform.identity import User, require_owner, require_role
 from rcm.platform.metering.models import UsagePlan
 from rcm.platform.operations.entitlements import refuse_if_managed
 

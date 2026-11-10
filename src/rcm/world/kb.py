@@ -23,7 +23,7 @@ from datetime import UTC, date, datetime
 from typing import Any
 
 import pandas as pd
-from sqlalchemy import delete, func, insert, inspect, or_, select
+from sqlalchemy import delete, func, insert, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from rcm.data.archive import check_zip
@@ -44,6 +44,7 @@ from rcm.db.world_models import (
     PriorAuthorization,
     RegulationSection,
 )
+from rcm.platform.sandbox import is_sandbox, origins, present
 from rcm.world.contracts import CONTRACT_PREFIX
 from rcm.world.official import official_sections
 from rcm.world.synthetic import World
@@ -58,7 +59,6 @@ SETTING_TYPES: dict[str, Callable] = {
 SETTING_LIMITS = {"pa_threshold_sar": (0, 1_000_000), "notes": (0, 2000), "resubmission_window_source": (0, 2000)}
 DAY_LIMITS = (0, 3650)
 TERM_KEYS = set(SETTING_TYPES) - {"notes"} | {"exclusions", "required_documents", "pa_categories", "amendment"}
-TENANT_TABLES = (PayerSetting, Contract, Member, PriorAuthorization, Claim, ClaimDocument)
 REFERENCE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$")
 CLAUSE_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9.-]{0,31}$")
 MAX_PRICE_ROWS = 100_000
@@ -78,24 +78,6 @@ class NotFound(LookupError):
 
 
 # ---- tenant state --------------------------------------------------------------------------------------------------
-def _present(db: Session, model) -> bool:
-    """Whether this database holds the table: a single-service database holds only its own (RCM_SCHEMA_SCOPE)."""
-    return inspect(db.get_bind()).has_table(model.__tablename__)
-
-
-def origins(db: Session, tenant_id: str) -> set[str]:
-    found: set[str] = set()
-    for model in TENANT_TABLES:
-        if _present(db, model):
-            found |= set(db.scalars(select(model.origin).where(model.tenant_id == tenant_id).distinct()))
-    found |= set(db.scalars(select(RegulationSection.origin).where(RegulationSection.tenant_id == tenant_id).distinct()))
-    return found
-
-
-def is_sandbox(db: Session, tenant_id: str) -> bool:
-    return ORIGIN_SYNTHETIC in origins(db, tenant_id)
-
-
 def _guard_upload(db: Session, tenant_id: str) -> None:
     if is_sandbox(db, tenant_id):
         raise SandboxConflict("this tenant holds a synthetic world; upload real data to a real tenant")
@@ -614,7 +596,7 @@ def summary(db: Session, tenant_id: str) -> dict:
     """What the tenant has on file, and the payers it deals with that have no contract or settings yet."""
     contracts = list_contracts(db, tenant_id)
     settings = payer_settings(db, tenant_id)
-    claims = _present(db, Claim)  # a prior-authorization database holds no claims
+    claims = present(db, Claim)  # a prior-authorization database holds no claims
     claim_payers = set(db.scalars(select(Claim.payer).where(Claim.tenant_id == tenant_id).distinct())) if claims else set()
     with_contract = {c["payer"] for c in contracts}
     with_settings = {s["payer"] for s in settings}

@@ -16,11 +16,11 @@ from pathlib import Path
 
 from rcm.db.crypto import MissingKey, cipher
 from rcm.logging import get_logger
+from rcm.platform.sealing import MAGIC
 from rcm.services.s3_storage import StoreError, mirror, mirror_key
 
 log = get_logger(__name__)
 
-MAGIC = b"TQENC1\n"  # an encrypted file starts with this; xlsx starts with "PK" and a CSV with its header
 
 
 def seal(content: bytes) -> bytes:

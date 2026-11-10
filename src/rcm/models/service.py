@@ -16,15 +16,6 @@ from typing import TYPE_CHECKING, Literal, cast
 import pandas as pd
 
 from rcm.adapters.canonical import CanonicalRequest, to_raw_frame
-from rcm.api.schemas import (
-    DataNoteOut,
-    ExplanationOut,
-    Factor,
-    LineResult,
-    ModelInfo,
-    RuleFired,
-    ScoreResponse,
-)
 from rcm.data.claims_parser import ClaimsParseError, clean_claims
 from rcm.data.file_checks import add_file_checks
 from rcm.data.member_key import add_repeat_features
@@ -45,6 +36,15 @@ from rcm.models.reference import (
     apply_outlier_penalty,
 )
 from rcm.models.registry import Registry, RegistryError
+from rcm.models.schemas import (
+    DataNoteOut,
+    ExplanationOut,
+    Factor,
+    LineResult,
+    ModelInfo,
+    RuleFired,
+    ScoreResponse,
+)
 from rcm.rules.engine import RuleSet
 
 if TYPE_CHECKING:

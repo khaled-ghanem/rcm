@@ -130,7 +130,7 @@ def _key_site(db: Session, prefix: str) -> list[int] | None:
 
 def check(request: Request, user) -> None:
     """Refuse (enforce) or note (monitor) a call from outside the caller's branches' ranges."""
-    from rcm.api.security import ApiError  # the security module imports this one
+    from rcm.platform.errors import ApiError
 
     platform = request.app.state.settings.platform_tenant
     if user.tenant_id == platform or user.support or user.user_id.startswith("demo:"):

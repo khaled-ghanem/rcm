@@ -25,15 +25,17 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from rcm.admin import branches, invites, managers, mfa, network, support, training
-from rcm.api.accounts import AccountError, account_payload
-from rcm.api.security import ApiError, RateLimiter, User, create_token, require_manager, require_role
+from rcm.admin import branches, invites, managers, network, support, training
+from rcm.admin.org_settings import settings_payload
 from rcm.config.settings import secret_value
 from rcm.db.models import AuditLog, Invitation, Site, SupportSession, Tenant, TrainingRun, UserAccount
 from rcm.jsonutil import json_safe
 from rcm.logging import get_logger
 from rcm.models.registry import Registry
 from rcm.models.tenant_models import status as model_status
+from rcm.platform.accounts import AccountError, account_payload
+from rcm.platform.errors import ApiError, RateLimiter
+from rcm.platform.identity import User, create_token, require_manager, require_role
 from rcm.subscriptions.access import SERVICES, clear_cache
 
 log = get_logger("admin")
@@ -92,23 +94,6 @@ class AcceptIn(BaseModel):
 def site_payload(row: Site) -> dict:
     return {"id": row.id, "name": row.name, "city": row.city, "timezone": row.timezone, "ip_ranges": row.ip_ranges or [],
             "active": row.active, "created_at": row.created_at}
-
-
-def settings_payload(tenant: Tenant, db=None, mfa_on: bool = True) -> dict:
-    """The hospital's security settings; with a database session also how many people use two-step sign-in (and how
-    many who must have not set it up yet; `mfa_on` is the server's switch)."""
-    support_cfg = (tenant.config_json or {}).get("support") or {}
-    out: dict[str, dict] = {"network": {"mode": network.mode_of(tenant.config_json)},
-           "support": {"allowed": bool(support_cfg.get("allowed")), "until": support_cfg.get("until"),
-                       "open_now": support.allowed_now(tenant.config_json)},
-           "mfa": {"policy": mfa.policy_of(tenant.config_json)}}
-    if db is not None:
-        people = db.scalars(select(UserAccount).where(UserAccount.tenant_id == tenant.id,
-                                                      UserAccount.active.is_(True))).all()
-        out["mfa"].update({"people": len(people), "enabled": sum(1 for p in people if mfa.enabled(p)),
-                           "missing": sum(1 for p in people if not mfa.enabled(p)
-                                          and mfa.required(p, tenant.config_json, mfa_on))})
-    return out
 
 
 def _config(tenant: Tenant, key: str, value: dict) -> None:

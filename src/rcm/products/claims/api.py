@@ -19,7 +19,6 @@ from starlette.concurrency import run_in_threadpool
 
 from rcm.adapters import nphies
 from rcm.admin import branches
-from rcm.api.security import ApiError, User, require_role
 from rcm.batch import storage
 from rcm.claims import ingest, mapping
 from rcm.claims.service import ClaimsService, NotFound
@@ -28,6 +27,8 @@ from rcm.db.crypto import MissingKey
 from rcm.db.models import AuditLog
 from rcm.db.world_models import UploadProfile
 from rcm.jsonutil import json_safe
+from rcm.platform.errors import ApiError
+from rcm.platform.identity import User, require_role
 from rcm.platform.privacy.policy import require_processing
 from rcm.recovery_agent import outcomes
 from rcm.recovery_agent.triage import paper_path

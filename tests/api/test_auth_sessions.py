@@ -7,11 +7,11 @@ import pytest
 
 from rcm.admin import mfa
 from rcm.api import grants
-from rcm.api.accounts import create_account, hash_password
-from rcm.api.security import create_token
 from rcm.config import Settings
 from rcm.config.settings import secret_value
 from rcm.db.models import AuditLog, AuthGrant, Tenant, UserAccount
+from rcm.platform.accounts import create_account, hash_password
+from rcm.platform.identity import create_token
 
 PASSWORD = "correct horse battery"
 

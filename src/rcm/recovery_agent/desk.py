@@ -669,7 +669,7 @@ def purge(sessions: sessionmaker[Session], tenant: str, data_dir: str | Path, us
     papers' files, packages, decisions on lines, questions to doctors and the directory, saved layouts, payer
     conditions and labels. A synthetic world is never purged this way."""
     from rcm.platform.privacy.models import DataPolicy
-    from rcm.world.kb import is_sandbox
+    from rcm.platform.sandbox import is_sandbox
 
     counts: dict[str, int] = {}
     with sessions() as db:

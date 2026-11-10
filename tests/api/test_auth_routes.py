@@ -2,10 +2,10 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from rcm.api.accounts import bootstrap_admin, create_account, hash_password, verify_password
-from rcm.api.security import create_token
 from rcm.config.settings import secret_value
 from rcm.db.models import DemoInvite, UserAccount
+from rcm.platform.accounts import bootstrap_admin, create_account, hash_password, verify_password
+from rcm.platform.identity import create_token
 
 PASSWORD = "correct horse battery"
 

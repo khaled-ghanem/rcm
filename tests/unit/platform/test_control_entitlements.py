@@ -7,10 +7,10 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from rcm.api.security import create_token
 from rcm.config.settings import secret_value
 from rcm.control.app import create_control_app
 from rcm.control.models import ControlApiKey, OperatorAudit
+from rcm.platform.identity import create_token
 
 NEW_ROUTES = [("get", "/v1/control/organizations"), ("post", "/v1/control/organizations"),
               ("put", "/v1/control/organizations/00000000-0000-0000-0000-000000000000"),

@@ -4,13 +4,13 @@ import io
 
 import pytest
 
-from rcm.api.accounts import create_account
-from rcm.api.security import create_token
 from rcm.claims.service import ClaimsService
 from rcm.config.settings import secret_value
 from rcm.data.claims_parser import read_raw
 from rcm.db.models import Batch, Site, Tenant
 from rcm.outcomes.store import batch_files
+from rcm.platform.accounts import create_account
+from rcm.platform.identity import create_token
 
 PASSWORD = "correct horse battery"
 HEAD = ("claim_ref,payer,member_id,service_date,submitted_on,service_code,service_name,quantity,unit_price,outcome,"

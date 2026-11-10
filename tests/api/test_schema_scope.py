@@ -12,11 +12,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import inspect
 
 from rcm.api.app import create_app
-from rcm.api.security import create_token
 from rcm.config.settings import secret_value
 from rcm.control.app import create_control_app
 from rcm.db.models import Base
 from rcm.db.session import CONTROL_IDENTITY, KERNEL_TABLES, PROFILE_TABLES
+from rcm.platform.identity import create_token
 from rcm.subscriptions.access import clear_cache
 
 SERVICES = ("recovery", "insights", "prior_auth", "claims", "documentation")

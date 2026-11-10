@@ -15,13 +15,14 @@ from fastapi import Depends, FastAPI, Request
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
-from rcm.api.security import ApiError, User, require_role
 from rcm.codes import mapping
 from rcm.codes import search as code_search
 from rcm.codes.matcher import default_matcher
 from rcm.codes.sbs import catalog
 from rcm.jsonutil import json_safe
 from rcm.platform.clinical_text import bind
+from rcm.platform.errors import ApiError
+from rcm.platform.identity import User, require_role
 from rcm.recovery_agent.factory import model_clients
 
 

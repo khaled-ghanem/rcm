@@ -2,10 +2,10 @@ import pytest
 from fastapi.testclient import TestClient
 
 from rcm.api.app import create_app
-from rcm.api.security import create_token
 from rcm.config import Settings
 from rcm.config.settings import secret_value
 from rcm.models.service import ScoringService
+from rcm.platform.identity import create_token
 
 
 @pytest.fixture()

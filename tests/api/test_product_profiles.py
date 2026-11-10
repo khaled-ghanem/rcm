@@ -9,11 +9,10 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from rcm.api.app import create_app
-from rcm.api.grants import password_print
-from rcm.api.security import create_token
 from rcm.config import Settings
 from rcm.config.settings import secret_value
 from rcm.db.models import ApiKey, PlatformSetting, Subscription, Tenant, UserAccount
+from rcm.platform.identity import create_token, password_print
 from rcm.platform.metering.models import UsagePlan
 from rcm.platform.operations import entitlements
 from rcm.platform.privacy.models import DataPolicy

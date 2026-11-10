@@ -10,12 +10,12 @@ from pydantic import SecretStr
 from sqlalchemy import select
 
 from rcm.api.app import create_app
-from rcm.api.security import create_token, key_hash
 from rcm.config import Settings
 from rcm.config.settings import secret_value
 from rcm.control import keys as control_keys
 from rcm.control.app import create_control_app
 from rcm.db.models import ApiKey, AuditLog, PlatformSetting
+from rcm.platform.identity import create_token, key_hash
 from rcm.platform.operations import entitlements
 from rcm.subscriptions.access import clear_cache
 

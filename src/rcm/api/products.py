@@ -14,18 +14,6 @@ from fastapi.routing import APIRoute
 
 from rcm.config.settings import API_PROFILES, ProductProfile
 
-__all__ = ["API_PROFILES", "PROFILE_SERVICES", "ProductProfile", "restrict_routes", "route_enabled"]
-
-PROFILE_SERVICES: dict[str, frozenset[str]] = {
-    "suite": frozenset({"recovery", "prior_auth", "claims", "documentation", "insights"}),
-    "recovery": frozenset({"recovery"}),
-    "insights": frozenset({"insights"}),
-    "prior_auth": frozenset({"prior_auth"}),
-    "claims": frozenset({"claims"}),
-    "documentation": frozenset({"documentation"}),
-    "control": frozenset(),
-}
-
 # Shared administration is required even for machine integrations: each organization owns its people, keys and
 # subscriptions. Public demo access and the marketing site's booking are intentionally absent here.
 _SHARED = re.compile(

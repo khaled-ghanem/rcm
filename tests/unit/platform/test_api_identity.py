@@ -3,10 +3,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from rcm.admin.branches import _person
-from rcm.api.errors import ApiError
-from rcm.api.security import authenticate, key_hash
 from rcm.config.settings import secret_value
 from rcm.db.models import ApiKey
+from rcm.platform.errors import ApiError
+from rcm.platform.identity import authenticate, key_hash
 
 
 def test_key_identity_is_scoped_expiring_and_revocation_is_live(sessions, platform_settings):
