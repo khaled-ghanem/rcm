@@ -34,8 +34,8 @@ def register_routes(app: FastAPI, get_db: Callable, get_service: Callable, store
     def score(body: CanonicalRequest, request: Request, lang: Literal["en", "ar"] = "en",
               user: User = Depends(require_role("operator")),
               svc: ScoringService = Depends(get_service), db: Session = Depends(get_db)):
-        limiter = request.app.state.key_limiter if user.user_id.startswith("key:") else request.app.state.score_limiter
-        limiter.check(user.user_id)
+        if user.key_id is None:  # a hospital system's key is limited per minute by the SQL meter (rcm.platform.metering)
+            request.app.state.score_limiter.check(user.user_id)
         if body.tenant_id != user.tenant_id:
             raise ApiError(403, "forbidden", "Tenant mismatch")
         require_processing(app.state.sessions, settings, user.tenant_id)

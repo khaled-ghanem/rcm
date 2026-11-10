@@ -211,11 +211,11 @@ def test_freshness_fails_closed_only_in_prod_on_a_service_profile(product, platf
     at = datetime.now(UTC)
     prod = platform_settings.model_copy(update={"env": "prod", "product_profile": "prior_auth",
                                                 "jwt_secret": "j" * 40, "hash_secret": "h" * 40})
-    assert entitlements.stale(prod, product, at, cached=False)  # never synced
+    assert entitlements.stale(prod, product, at)  # never synced
     with product.begin() as db:
         db.add(PlatformSetting(key=entitlements.SETTING, value={"version": 1,
                                "verified_at": (at - timedelta(hours=71)).isoformat()}))
-    assert not entitlements.stale(prod, product, at, cached=False)
-    assert entitlements.stale(prod, product, at + timedelta(hours=2), cached=False)  # 73 hours
+    assert not entitlements.stale(prod, product, at)
+    assert entitlements.stale(prod, product, at + timedelta(hours=2))  # 73 hours
     for other in ({"env": "test"}, {"product_profile": "suite"}):
-        assert not entitlements.stale(prod.model_copy(update=other), product, at + timedelta(hours=2), cached=False)
+        assert not entitlements.stale(prod.model_copy(update=other), product, at + timedelta(hours=2))

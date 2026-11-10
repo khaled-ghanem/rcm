@@ -28,6 +28,13 @@ from rcm.platform.metering.models import UsageBucket, UsageMinute, UsageOperatio
 from rcm.platform.operations.metrics import activate
 from rcm.platform.sql import insert_for
 
+ORGANIZATION_PER_MINUTE = 600  # an organization's requests a minute per service when no plan says otherwise
+
+
+def key_bucket(key_id: int) -> str:
+    """The per-key minute count shares the organization's table: its `service` column names the key instead."""
+    return f"key:{key_id}"
+
 
 def utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
@@ -150,12 +157,22 @@ class Meter:
         minute = at.strftime("%Y-%m-%dT%H:%M")
         db.execute(insert_for(db, UsageMinute).values(tenant_id=tenant, service=service, minute=minute,
                    requests=0).on_conflict_do_nothing())
-        rate = plan.per_minute if plan else self.settings.api_key_per_minute
+        rate = plan.per_minute if plan else ORGANIZATION_PER_MINUTE
         changed = db.execute(update(UsageMinute).where(UsageMinute.tenant_id == tenant, UsageMinute.service == service,
                                UsageMinute.minute == minute, UsageMinute.requests < rate).values(
                                    requests=UsageMinute.requests + 1))
         if changed.rowcount != 1:
             raise ApiError(429, "api_rate_limit", "The organization has reached its requests-per-minute limit")
+        if key_id is not None:  # each hospital-system key has its own minute, shared by every worker
+            bucket = key_bucket(key_id)
+            db.execute(insert_for(db, UsageMinute).values(tenant_id=tenant, service=bucket, minute=minute,
+                       requests=0).on_conflict_do_nothing())
+            changed = db.execute(update(UsageMinute).where(UsageMinute.tenant_id == tenant, UsageMinute.service == bucket,
+                                   UsageMinute.minute == minute,
+                                   UsageMinute.requests < self.settings.api_key_per_minute).values(
+                                       requests=UsageMinute.requests + 1))
+            if changed.rowcount != 1:
+                raise ApiError(429, "api_key_rate_limit", "This API key has reached its requests-per-minute limit")
 
     def complete(self, hold: Hold, response: dict[str, Any], model_version: str | None = None) -> None:
         if hold.operation_id is None or hold.replay is not None:

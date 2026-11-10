@@ -160,3 +160,16 @@ def test_subject_indexes_normalize_surrounding_whitespace(sessions, platform_set
         subjects = db.scalars(select(UsageSubject)).all()
         assert len(subjects) == 1
         assert subjects[0].subject_hash == digest(platform_settings.hash_secret, "hospital", "subject", "patient-1")
+
+
+def test_each_key_has_its_own_minute_limit_next_to_the_organizations(sessions, platform_settings):
+    settings = platform_settings.model_copy(update={"api_key_per_minute": 2})
+    meter = Meter(sessions, settings)
+    for _ in range(2):
+        meter.begin("a", "claims", "key:first", {}, 1, None, key_id=1)
+    with pytest.raises(ApiError) as limited:
+        meter.begin("a", "claims", "key:first", {}, 1, None, key_id=1)
+    assert limited.value.detail["code"] == "api_key_rate_limit"
+    meter.begin("a", "claims", "key:second", {}, 1, None, key_id=2)  # another key of the same organization
+    meter.begin("a", "claims", "person", {}, 1, None)  # a signed-in operator has no key limit here
+    assert settings.api_key_per_minute == 2 and platform_settings.api_key_per_minute == 60

@@ -17,7 +17,6 @@ import base64
 import binascii
 import json
 import logging
-import time
 from datetime import UTC, date, datetime, timedelta
 from urllib.parse import urlsplit, urlunsplit
 
@@ -192,22 +191,12 @@ def sync_once(settings, sessions, client: httpx.Client | None = None) -> str:
         return rejected.reason
 
 
-_freshness: dict[int, tuple[float, bool]] = {}
-FRESHNESS_CACHE_SECONDS = 10.0
-
-
-def stale(settings, sessions, at: datetime | None = None, *, cached: bool = True) -> bool:
+def stale(settings, sessions, at: datetime | None = None) -> bool:
     """True when this deployment must fail closed: prod, a service profile, no valid snapshot within the grace."""
     if settings.env != "prod" or settings.product_profile not in SERVICE_PROFILES:
         return False
-    now = time.monotonic()
-    hit = _freshness.get(id(sessions))
-    if cached and hit is not None and now - hit[0] < FRESHNESS_CACHE_SECONDS:
-        return hit[1]
     at = at or datetime.now(UTC)
     with sessions() as db:
         stored = db.get(PlatformSetting, SETTING)
     verified = (stored.value or {}).get("verified_at") if stored is not None else None
-    result = verified is None or at - datetime.fromisoformat(verified) > timedelta(hours=settings.entitlement_grace_hours)
-    _freshness[id(sessions)] = (now, result)
-    return result
+    return verified is None or at - datetime.fromisoformat(verified) > timedelta(hours=settings.entitlement_grace_hours)

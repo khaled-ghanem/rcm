@@ -131,6 +131,7 @@ OWN_INSIGHTS = {
 }
 
 OWN_PRIOR_AUTH = {
+    ("POST", "/v1/owner/tenants/{tenant_id}/api-keys/{prefix}/revoke"),
     ("POST", "/v1/admin/kb/clauses/split"), ("GET", "/v1/admin/kb/contracts"),
     ("POST", "/v1/admin/kb/contracts"), ("DELETE", "/v1/admin/kb/contracts/{reference}"),
     ("GET", "/v1/admin/kb/contracts/{reference}"), ("POST", "/v1/admin/kb/contracts/{reference}/clauses"),
@@ -154,6 +155,7 @@ OWN_PRIOR_AUTH = {
 }
 
 OWN_CLAIMS = {
+    ("POST", "/v1/owner/tenants/{tenant_id}/api-keys/{prefix}/revoke"),
     ("POST", "/v1/admin/kb/clauses/split"), ("GET", "/v1/admin/kb/contracts"),
     ("POST", "/v1/admin/kb/contracts"), ("DELETE", "/v1/admin/kb/contracts/{reference}"),
     ("GET", "/v1/admin/kb/contracts/{reference}"), ("POST", "/v1/admin/kb/contracts/{reference}/clauses"),
@@ -168,6 +170,7 @@ OWN_CLAIMS = {
 }
 
 OWN_DOCUMENTATION = {
+    ("POST", "/v1/owner/tenants/{tenant_id}/api-keys/{prefix}/revoke"),
     ("GET", "/v1/codes/icd/{code}"), ("GET", "/v1/codes/sbs/search"), ("GET", "/v1/codes/sbs/{code}"),
     ("GET", "/v1/codes/search"), ("GET", "/v1/dictation/encounters"),
     ("GET", "/v1/dictation/encounters/{encounter_id}"),
@@ -210,7 +213,7 @@ CONTROL = {
     ("PUT", "/v1/control/organizations/{organization_id}"), ("GET", "/v1/control/subscriptions"),
     ("POST", "/v1/control/subscriptions"), ("PUT", "/v1/control/subscriptions/{subscription_id}"),
     ("GET", "/v1/control/api-keys"), ("POST", "/v1/control/api-keys"),
-    ("POST", "/v1/control/api-keys/{key_id}/revoke"),
+    ("POST", "/v1/control/api-keys/{key_id}/revoke"), ("GET", "/v1/control/entitlements"),
 }
 PRODUCTS = ("recovery", "insights", "prior_auth", "claims", "documentation")
 OWN = {"recovery": OWN_RECOVERY, "insights": OWN_INSIGHTS, "prior_auth": OWN_PRIOR_AUTH, "claims": OWN_CLAIMS,
@@ -274,9 +277,9 @@ def test_a_hospital_account_is_refused_on_an_api_service_but_an_operator_is_not(
             refused = client.get(url, headers=hospital)
             assert refused.status_code == 403 and refused.json()["error"]["code"] == "operator_only", url
         assert client.post("/v1/score", headers=hospital, json={}).json()["error"]["code"] == "operator_only"
-        # until Control issues keys (step 2.3) the hospital's admin still manages its own keys here
-        assert client.get("/v1/me", headers=hospital).status_code == 200
-        assert client.get("/v1/admin/api-keys", headers=hospital).status_code == 200
+        # keys come from Control: a hospital's admin has nothing to do here, not even its keys
+        for url in ("/v1/me", "/v1/admin/api-keys"):
+            assert client.get(url, headers=hospital).json()["error"]["code"] == "operator_only", url
         assert client.get("/v1/admin/rules", headers=person(app, "teriaq")).status_code == 200
 
 

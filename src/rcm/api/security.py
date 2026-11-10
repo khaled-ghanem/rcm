@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -15,7 +16,7 @@ from rcm.api.errors import (  # noqa: F401  (re-exported: the routes import them
     ApiError,
     RateLimiter,
 )
-from rcm.config.settings import API_PROFILES
+from rcm.config.settings import API_PROFILES, KEY_PREFIXES, LEGACY_KEY_PREFIX
 from rcm.data.privacy import hash_identifier
 from rcm.db.models import ApiKey, UserAccount
 
@@ -88,8 +89,12 @@ def current_user(request: Request, authorization: str | None = Header(default=No
     elif x_api_key:
         if request.app.state.settings.product_profile == "control":
             raise ApiError(401, "unauthorized", "Use an operator sign-in session")
-        user = authenticate(request.app.state.sessions, request.app.state.settings.hash_secret, x_api_key,
-                            request.url.path)
+        from rcm.api.products import PROFILE_SERVICES
+
+        settings = request.app.state.settings
+        user = authenticate(request.app.state.sessions, settings.hash_secret, x_api_key, request.url.path,
+                            services=None if settings.product_profile == "suite"
+                            else PROFILE_SERVICES[settings.product_profile])
     else:
         raise ApiError(401, "unauthorized", "Missing bearer token or API key")
     if user.support is None and user.key_id is None and not user.user_id.startswith("demo:"):
@@ -127,16 +132,12 @@ def current_user(request: Request, authorization: str | None = Header(default=No
     return user
 
 
-# On the three API services hospital systems call by key; people sign in there only from Teriaq's own organization,
-# or through a support session it opened. Until Control issues keys (MASTER_PLAN step 2.3) a hospital's admin may
-# still sign in to manage its keys.
-_HOSPITAL_PEOPLE_ON_API = re.compile(r"^/v1/(me(/.*)?|auth/.*|admin/(api-keys(/[^/]+)?|api-usage))$")
-
-
 def _operator_only(request: Request, user: User) -> None:
+    """On the three API services hospital systems call by key (issued in Control); people sign in there only from
+    Teriaq's own organization, or through a support session it opened."""
     settings = request.app.state.settings
     if (settings.product_profile in API_PROFILES and user.key_id is None and user.support is None
-            and user.tenant_id != settings.platform_tenant and not _HOSPITAL_PEOPLE_ON_API.match(request.url.path)):
+            and user.tenant_id != settings.platform_tenant):
         raise ApiError(403, "operator_only", "This service is called with an API key; people use operator accounts")
 
 
@@ -144,18 +145,39 @@ def key_hash(key: str, secret: str) -> str:
     return hash_identifier(key, f"{secret}:api-key")
 
 
-def authenticate(sessions: sessionmaker[Session], secret: str, key: str, path: str) -> User:
-    """The principal a key stands for; 401 for an unknown or revoked key, 403 outside the machine endpoints."""
+def key_service(key: str) -> str | None:
+    """The service a Control key names by its prefix (tq_pa_, tq_cl_, tq_doc_); None for any other key."""
+    return next((service for service, prefix in KEY_PREFIXES.items() if key.startswith(prefix)), None)
+
+
+def authenticate(sessions: sessionmaker[Session], secret: str, key: str, path: str, *,
+                 services: frozenset[str] | None = None) -> User:
+    """The principal a key stands for; 401 for an unknown or revoked key, 403 outside the machine endpoints.
+
+    A Control key names its service: on a deployment of another service it is refused (403 `api_key_service`) before
+    any lookup, and it is compared by its SHA-256. A `tq_live_` key (an organization admin's, before Control) is
+    compared by the deployment's HMAC until the cut-over. `services` is the deployment's (None on the suite)."""
+    key = key.strip()
+    named = key_service(key)
+    if named is not None and services is not None and named not in services:
+        raise ApiError(403, "api_key_service", "This key belongs to another Teriaq service")
     if not MACHINE_PATHS.match(path):
         raise ApiError(403, "api_key_scope", "API keys can call the scoring and claim-check endpoints only")
     from rcm.platform.metering.service import utc
     from rcm.subscriptions.access import services_for
 
-    digest = key_hash(key.strip(), secret)
+    if named is not None:
+        digest = hashlib.sha256(key.encode()).hexdigest()
+    elif key.startswith(LEGACY_KEY_PREFIX):
+        digest = key_hash(key, secret)
+    else:
+        raise ApiError(401, "unauthorized", "Invalid, expired or revoked API key")
     with sessions() as db:
         row = db.scalar(select(ApiKey).where(ApiKey.key_hash == digest))
         now = datetime.now(UTC)
         if row is None or row.revoked_at is not None or (row.expires_at and utc(row.expires_at) <= now):
+            raise ApiError(401, "unauthorized", "Invalid, expired or revoked API key")
+        if named is not None and row.services != [named]:  # a Control key is one service's, by its row too
             raise ApiError(401, "unauthorized", "Invalid, expired or revoked API key")
         required = services_for("POST" if path in {"/v1/score", "/v1/claims/check"} else "GET", path)
         if required and row.services is not None and not required.intersection(row.services):

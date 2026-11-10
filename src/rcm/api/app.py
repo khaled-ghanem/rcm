@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from datetime import UTC, datetime
@@ -54,6 +55,7 @@ from rcm.models.service import ScoringService
 from rcm.outcomes.appeal import AppealService
 from rcm.platform.metering.routes import register_routes as register_metering_routes
 from rcm.platform.metering.service import Meter
+from rcm.platform.operations.entitlements import stale as entitlements_stale
 from rcm.platform.operations.metrics import record_request
 from rcm.platform.privacy.routes import register_routes as register_privacy_routes
 from rcm.platform.privacy.service import PrivacyService
@@ -82,6 +84,10 @@ from rcm.world.kb import pa_thresholds, seed_official
 
 log = get_logger("rcm.access")
 MAX_JSON_BYTES = 1_000_000
+# What stays up when a single-service deployment fails closed (no valid entitlement snapshot within the grace): health,
+# sign-in and who-am-I (so the app can say why), the public site facts, and the operator's emergency key revocation.
+FAIL_OPEN = re.compile(r"^/(healthz|readyz)$|^/v1/(site|auth/.*|me(/(sessions|mfa(/.*)?|trusted-browsers))?"
+                       r"|owner/tenants/[^/]+/api-keys/[^/]+/revoke)$")
 # on every answer (a route may set its own first): no sniffing a JSON answer as a page, never inside another site's frame,
 # no full address sent onwards, no stored copies of patients' data, no camera / microphone / location from an answer
 SECURITY_HEADERS = {
@@ -140,7 +146,6 @@ def create_app(
     app.state.meter = Meter(app.state.sessions, settings)
     app.state.service = service if "prior_auth" in products else None
     app.state.score_limiter = RateLimiter(60, 60.0)  # people trying the API
-    app.state.key_limiter = RateLimiter(settings.api_key_per_minute, 60.0)  # hospital systems, per key
     # Arabic names for scored lines and for the payers' answer files
     app.state.localizer = make_localizer(settings, app.state.sessions) if products & {"prior_auth", "insights"} else None
     app.state.advice_limiter = RateLimiter(settings.advice_per_minute, 60.0)
@@ -204,6 +209,20 @@ def create_app(
         service.rule_source = app.state.rule_store.active_ruleset
     if app.state.service is not None and app.state.service.threshold_source is None:
         app.state.service.threshold_source = lambda tenant: pa_thresholds(app.state.sessions, tenant)
+
+    app.state.entitlements_checked = (float("-inf"), False)  # (when, stale): read again every 10 seconds
+
+    @app.middleware("http")
+    async def fail_closed(request: Request, call_next):
+        if not FAIL_OPEN.match(request.url.path):
+            checked_at, is_stale = request.app.state.entitlements_checked
+            if time.monotonic() - checked_at > 10:
+                is_stale = entitlements_stale(request.app.state.settings, request.app.state.sessions)
+                request.app.state.entitlements_checked = (time.monotonic(), is_stale)
+            if is_stale:
+                return _error(503, "entitlements_stale",
+                              "This service cannot confirm its subscriptions with Teriaq Control; try again later")
+        return await call_next(request)
 
     @app.middleware("http")
     async def request_context(request: Request, call_next):

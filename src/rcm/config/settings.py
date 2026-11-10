@@ -149,7 +149,7 @@ class Settings(BaseSettings):
     translate_names: bool = True  # machine-translate payer, department and service names for the Arabic interface
     translate_budget_seconds: float = Field(default=90.0, gt=0)
     advice_per_minute: int = Field(default=30, ge=1)
-    api_key_per_minute: int = Field(default=600, ge=1)  # scoring calls per minute for each hospital-system key
+    api_key_per_minute: int = Field(default=60, ge=1)  # metered calls per minute for each hospital-system key
     member_history_days: int = Field(default=120, ge=0)  # cross-request member history kept (0 = not kept at all)
     # the language model of every task (rcm/services/llm_engine.py): the local Qwen unless an external one is named
     llm_provider: Literal["local_qwen", "anthropic", "gemini", "none"] = Field(

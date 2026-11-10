@@ -1,5 +1,6 @@
 """Independent products must enforce their boundary on the server and survive without unrelated model services."""
 
+import hashlib
 from datetime import UTC, datetime, timedelta
 from unittest.mock import Mock
 
@@ -11,8 +12,9 @@ from rcm.api.app import create_app
 from rcm.api.grants import password_print
 from rcm.api.security import create_token
 from rcm.config import Settings
-from rcm.db.models import Subscription, Tenant, UserAccount
+from rcm.db.models import ApiKey, PlatformSetting, Subscription, Tenant, UserAccount
 from rcm.platform.metering.models import UsagePlan
+from rcm.platform.operations import entitlements
 from rcm.platform.privacy.models import DataPolicy
 from rcm.subscriptions.access import clear_cache
 
@@ -147,6 +149,9 @@ def test_invalid_product_profile_cannot_silently_enable_the_suite():
 def test_restricted_production_requires_an_explicit_subscription(product_app, profile, endpoint):
     app = product_app(profile)
     app.state.settings.env = "prod"
+    with app.state.sessions.begin() as db:  # a fresh entitlement snapshot, so the subscription check decides
+        db.add(PlatformSetting(key=entitlements.SETTING, value={"version": 1,
+                                                                 "verified_at": datetime.now(UTC).isoformat()}))
     if profile == "claims":
         app.state.settings.platform_tenant = "hospital"  # an operator account, so the subscription check decides
     with TestClient(app) as client:
@@ -198,10 +203,16 @@ def test_a_prior_auth_key_scores_for_its_licensed_hospital_and_stops_on_expiry(s
     payload = {"tenant_id": "hospital", "lines": [{"line_id": "L1", "request_id": "R1",
                "request_datetime": "2025-05-03T10:00:00", "payer": "BUPA", "service_category": "Investigations",
                "service_code": "FMLAB-2023", "quantity": 1, "amount": 67.25}]}
+    secret_key = "tq_pa_" + "s" * 32  # as Control issues it: only its SHA-256 reaches the deployment
+    with app.state.sessions.begin() as db:
+        db.add(ApiKey(tenant_id="hospital", name="Hospital HIS", prefix=secret_key[:12], role="operator",
+                      services=["prior_auth"], key_hash=hashlib.sha256(secret_key.encode()).hexdigest(),
+                      created_by="control", expires_at=datetime.now(UTC) + timedelta(days=30)))
+        db.add(PlatformSetting(key=entitlements.SETTING, value={"version": 1,
+                                                                 "verified_at": datetime.now(UTC).isoformat()}))
     with TestClient(app) as client:
-        made = client.post("/v1/admin/api-keys", headers=admin, json={"name": "Hospital HIS"})
-        assert made.status_code == 201
-        key = {"X-API-Key": made.json()["key"]}
+        assert client.post("/v1/admin/api-keys", headers=admin, json={"name": "Hospital HIS"}).status_code == 403
+        key = {"X-API-Key": secret_key}
         assert client.get("/readyz").status_code == 200
         scored = client.post("/v1/score", headers=key, json=payload)
         assert scored.status_code == 200
