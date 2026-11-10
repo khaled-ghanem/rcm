@@ -160,6 +160,11 @@ earlier one, only the later one is listed. The target architecture and hosting d
   entitlement snapshot from Control every 60 s; Control never calls a product. In prod a deployment serves 72
   hours from its last valid snapshot, then fails closed (503). Why: each service sold, hosted and revoked on
   its own, with no inbound channel into the products.
+- 2026-11-10: The owner accepted the split's five open answers. On the three API services only Teriaq's
+  operator accounts sign in (rules, mapping, models, uploads); hospitals call by key. Prior-auth Excel
+  batches, the stored-claim check, the dictation claim link and `/v1/outcomes/recovery/*` stay in `suite`.
+  Outside `suite`, approve-and-predict answers `not_assessed`. The fail-closed grace is 72 hours, with a
+  Control alert after 5 minutes of silence. Why: each service stands alone and calls no other.
 
 ## Hosting and operations
 
