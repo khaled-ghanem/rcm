@@ -35,7 +35,11 @@ export function subscriptionState(s: Pick<ServiceSubscription, "status" | "start
 function Dialog({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const t = useControlText();
-  useEffect(() => { ref.current?.showModal?.(); }, []);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog || dialog.open) return;
+    if (typeof dialog.showModal === "function") dialog.showModal(); else dialog.setAttribute("open", "");  // older browsers
+  }, []);
   return <dialog ref={ref} className="ctl-dialog" aria-label={title} onCancel={(e) => { e.preventDefault(); close(); }}>
     <header><h2>{title}</h2><button className="btn btn-sm" type="button" onClick={close}>{t("close")}</button></header>{children}</dialog>;
 }
