@@ -9,8 +9,8 @@ RAW ?= data/raw/approval_data_sent_to_cand.csv
 setup:
 	$(PY) -m pip install -e ".[dev]"
 
-test:
-	$(PY) -m pytest tests -q
+test:  ## the whole suite, in parallel (pytest-xdist, one worker per core)
+	$(PY) -m pytest tests -q -n auto
 
 test-fast:  ## the suite without the slow tests (markers in pytest.ini)
 	$(PY) -m pytest tests -q -m "not slow"

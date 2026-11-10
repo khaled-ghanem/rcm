@@ -32,7 +32,7 @@ dash characters.
 ```bash
 python3.12 -m venv .venv && make setup      # editable install with the dev extras
 # optional extras: pip install -e ".[postgres,claude,aws,local-llm,dictation,ocr]"
-make test                                   # whole suite, about 13 minutes
+make test                                   # whole suite in parallel (pytest-xdist), about 4 minutes
 make test-fast                              # without the tests marked slow (pytest.ini markers)
 make test-api                               # only tests/api (marked api by tests/conftest.py)
 .venv/bin/python -m pytest tests/unit/rules/test_rules.py -q -k name   # one test
