@@ -11,12 +11,17 @@ Started 2026-11-09. Revised 2026-11-09 with the owner's decisions (five services
 1. Open only the files the prompt names. Do not read CLAUDE.md, docs/ or marketing/ unless named.
 2. Never print or read `.env`, secrets, `data/raw`, `rcm.db` contents or patient data. Never zip the working folder.
 3. Never touch the servers, DNS, Cloudflare or AWS, and never deploy, unless the step says so explicitly.
-4. One step = one branch `plan/<step>` from the branch the prompt names, unless the prompt says otherwise. Commit with
-   a clear message; push the branch; do not merge. Do not rewrite history unless the step says so.
+4. One batch = one branch `batch/<n>` (see "Batches" below); each step is one or more commits on it, and the
+   MASTER_PLAN status change goes in the step's last commit, not in a commit of its own. Push the branch; do not
+   open a pull request and do not merge (the orchestrator opens one PR when the batch ends). Do not rewrite
+   history unless the step says so.
 5. Delete code only with evidence (no import, no route, no test that guards an invariant). Keep these invariants:
    one normalizer, no outcome leakage, a person approves every recovery package, EN + AR for every user-facing
    string, clinical text encrypted at rest, tenant + subscription + role checks on every data route.
-6. Run the checks the prompt names. Run the full suite only when the prompt says so (it takes about 9 minutes).
+6. Tests by scope, never the full suite locally: CI runs the whole suite once, on the batch's pull request.
+   While working: the tests of the packages you touched (`pytest tests/unit/<package> tests/api/test_<x>.py`),
+   ruff, and mypy when Python changed. Once at the end of the step: `make test-fast`. Docs-only steps: no tests.
+   Run anything beyond that only when the prompt says so.
 7. Finish with this report and nothing else:
 
 ```
@@ -26,6 +31,21 @@ CHANGED: <files added / deleted / moved, counts>
 CHECKS: <command -> result line (counts)>
 NOT DONE / DOUBTS: <bullets, or "none">
 ```
+
+## Batches (decided 2026-11-10): one branch, one pull request, one CI run per batch
+
+Testing and merging after every small step cost time and tokens. The orchestrator reviews each step from its report
+and `git diff`, without re-running tests; the full suite runs once, in CI, when the batch's pull request opens.
+
+| Batch | Steps | Branch | Why together |
+|---|---|---|---|
+| B1 | 1.6, 1.7 | `plan/1.6` (already open) | finish the cleanup phase |
+| B2 | 2.1, 2.2 | `batch/2a` | the design and the profiles it defines |
+| B3 | 2.3 | `batch/2b` | Control keys and subscriptions: security-sensitive, reviewed alone |
+| B4 | 2.4, 2.5, 2.6 | `batch/2c` | boundaries, web builds, CSS layers |
+| B5 | 3.1, 3.8 | `batch/3` | the code side of hosting; 3.2 to 3.7 are server work with no merge |
+| B6 | 4.1 to 4.6 | `batch/4` | one UX pattern across Recovery and Insights |
+| B7 | 5.1 to 5.5 | `batch/5` | production; 5.4's security review sees the whole batch |
 
 ## What was found (2026-11-09)
 
@@ -109,9 +129,9 @@ Status: `todo` / `prompt sent` / `in review` / `accepted` / `blocked`.
 | 1.1 | One instruction file for all three executors: AGENTS.md (at most 200 lines of verified current truth; Codex and Copilot read it), CLAUDE.md a few lines that import it; history stays in Git | Opus, review fixes by Claude | accepted: AGENTS.md 199 lines, CLAUDE.md 12, 100 references checked |
 | 1.2 | Docs: 13 living files (README, ARCHITECTURE, OPERATIONS, SECURITY, services/ x5, DOMAIN, DECISIONS, BACKLOG, DATA_REQUESTS; reports/ untouched); delete the rest after their live facts move; repoint every reference | Opus | accepted: 1,939 lines replace about 5,800; 0 dangling references |
 | 1.3 | marketing/ to the parent folder; root leftovers to `~/Desktop/teriaq_archive/`; remove from the Git tree; empty packages; a pre-push hook that refuses direct pushes to `main` | Sol | accepted: merged as 8ac03eb (PR #5), CI green. marketing/ is in the parent folder (96 files, 16 MB); 13 files archived in `~/Desktop/teriaq_archive/root_20261110/`; tracked files 23.4 MB to 7.5 MB |
-| 1.4 | Git storage. Measured 2026-11-10: GitHub's history holds marketing/ (about 15 MB) and nothing else sensitive; the LeakageCheck zip is only in 36 local `refs/agents/*` checkpoint refs; six `tmp_pack_*` files (800 MiB) are local garbage from 2026-10-26. A history purge would change 135 of 138 commit ids, including ids the docs and release records cite. Local part: delete the checkpoint refs and the garbage packs, then `git gc`. Remote part: delete the merged branches. Purging marketing/ from GitHub's history is the owner's choice | Claude, owner confirms | waiting for the owner |
+| 1.4 | Git storage. Measured 2026-11-10: GitHub's history holds marketing/ (about 15 MB) and nothing else sensitive; the LeakageCheck zip is only in 36 local `refs/agents/*` checkpoint refs; six `tmp_pack_*` files (800 MiB) are local garbage from 2026-10-26. A history purge would change 135 of 138 commit ids, including ids the docs and release records cite. Local part: delete the checkpoint refs and the garbage packs, then `git gc`. Remote part: delete the merged branches. Purging marketing/ from GitHub's history is the owner's choice | Claude, owner confirms | accepted 2026-11-10, option A (no history rewrite): agent and Codex checkpoint refs and the garbage packs deleted, `git gc`; .git 857 MB to 20 MB, the zip no longer stored; GitHub keeps only `main` |
 | 1.5 | Dead code with evidence (vulture + coverage + import graph): API shims, rejected experiments, prototype wrappers | Sol, finished by Claude | accepted: 8 API shims and 1 unreachable line removed; the 4 experiments stay (Makefile targets and tests use them); vulture's other 6 findings are cache keys, table registration imports and an interface parameter; 1403 passed, as before |
-| 1.6 | Tests: markers fast / slow / api, duplicates merged, suite time before and after | Sol | todo |
+| 1.6 | Tests: markers fast / slow / api, duplicates merged, suite time before and after | Opus (Sol is out of credit until 2026-11-12) | in review: markers slow and api; 3 duplicates merged; make test in parallel (xdist, one thread per worker), 535 s to 195 s; test-fast 1346 tests in 246 s |
 | 1.7 | Makefile grouped and pruned; `make help` from comments; MAKE_COMMANDS.md removed | Luna | todo |
 
 ### Phase 2: five services and Control
