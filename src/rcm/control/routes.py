@@ -26,6 +26,7 @@ from rcm.control.models import (
     OperatorAudit,
     Receipt,
 )
+from rcm.control.pull import register_pull_route
 from rcm.control.schemas import ContractIn, CostIn, DeploymentIn, Heartbeat, InvoiceIn, PaymentIn, ReasonIn
 from rcm.control.service import audit, finances, public_invoice, record_payment, register_deployment
 from rcm.jsonutil import json_safe
@@ -44,6 +45,7 @@ def node_public(node: Deployment, at: datetime | None = None) -> dict:
 
 def register_routes(app: FastAPI) -> None:
     register_entitlement_routes(app)  # organizations, subscriptions, API keys (rcm.control.entitlements)
+    register_pull_route(app)  # each deployment's signed snapshot (rcm.control.pull)
 
     def sessions(request):
         return request.app.state.sessions

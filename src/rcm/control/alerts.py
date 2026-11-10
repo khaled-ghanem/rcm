@@ -6,7 +6,8 @@ from datetime import UTC, datetime
 
 from sqlalchemy import select, update
 
-from rcm.control.models import Alert, Customer, Deployment, Invoice, Notification
+from rcm.config.settings import SERVICE_PROFILES
+from rcm.control.models import Alert, Customer, Deployment, EntitlementPull, Invoice, Notification
 from rcm.db.models import PlatformSetting
 from rcm.platform.metering.service import utc
 from rcm.platform.sql import insert_for
@@ -49,6 +50,12 @@ def evaluate(db, at: datetime | None = None) -> None:
             restored = backup.get("last_restore_verified")
             if not restored or (at - datetime.fromisoformat(restored)).days > 30:
                 add(node.id, "restore_unverified", "warning", {})
+        if node.product in SERVICE_PROFILES:  # a single-service deployment pulls its entitlements every minute
+            pull = db.get(EntitlementPull, node.id)
+            silent = (at - utc(pull.pulled_at if pull else node.created_at)).total_seconds()
+            if silent > 300:
+                add(node.id, "entitlements_not_pulled", "critical" if silent > 3600 else "warning",
+                    {"age_seconds": int(silent)})
         requests, errors = data.get("requests", 0), data.get("errors", 0)
         if requests >= 20 and errors / requests >= .05:
             add(node.id, "api_error_rate", "critical", {"requests": requests, "errors": errors})

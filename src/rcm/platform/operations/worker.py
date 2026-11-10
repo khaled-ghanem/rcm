@@ -10,6 +10,7 @@ import argparse
 import logging
 import signal
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -19,11 +20,13 @@ from sqlalchemy import create_engine, delete, event, select, update
 from sqlalchemy.engine import make_url
 
 from rcm.config import get_settings
+from rcm.config.settings import SERVICE_PROFILES
 from rcm.db.session import create_schema, make_engine, make_session_factory
 from rcm.platform.metering.models import UsageMinute, UsageOperation
 from rcm.platform.metering.service import utc
 from rcm.platform.operations.agent import collect, send
 from rcm.platform.operations.backups import create_backup
+from rcm.platform.operations.entitlements import sync_once
 from rcm.platform.operations.models import BackupRun, RequestMetric
 
 log = logging.getLogger(__name__)
@@ -132,9 +135,24 @@ def main() -> None:
         engine.dispose()
         return
     store = configure(settings)
+    # A single-service deployment pulls its entitlements on its own, usually shorter, clock than the heartbeat.
+    pulls = settings.product_profile in SERVICE_PROFILES
+    step = min(settings.operations_interval_seconds, settings.entitlement_sync_seconds) if pulls else \
+        settings.operations_interval_seconds
+    next_tick = next_pull = 0.0
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="encrypted-backup") as executor:
         job = None
         while not stopped.is_set():
+            if pulls and time.monotonic() >= next_pull:
+                next_pull = time.monotonic() + settings.entitlement_sync_seconds
+                try:
+                    log.info("entitlements: %s", sync_once(settings, sessions))
+                except Exception as exc:
+                    log.error("entitlement sync failure: %s", type(exc).__name__)
+            if time.monotonic() < next_tick and not args.once:
+                stopped.wait(step)
+                continue
+            next_tick = time.monotonic() + settings.operations_interval_seconds
             try:
                 if job is not None and job.done():
                     job.result()
@@ -158,7 +176,7 @@ def main() -> None:
                 if job is not None:
                     job.result()
                 break
-            stopped.wait(settings.operations_interval_seconds)
+            stopped.wait(step)
 
 
 if __name__ == "__main__":
