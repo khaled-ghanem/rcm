@@ -1,6 +1,7 @@
 """Resolve a dedicated control database consistently for its API, worker and backup command."""
 from pathlib import Path
 
+from pydantic import SecretStr
 from sqlalchemy.engine import make_url
 
 from rcm.config import Settings
@@ -21,5 +22,5 @@ def control_settings(original: Settings) -> Settings:
                                     Path(control_url.database or "").resolve() == Path(product_url.database or "").resolve()):
         raise ValueError("The operator platform requires a database separate from the product database")
     platform = original.platform_tenant or "teriaq-control"
-    return original.model_copy(update={"database_url": url, "platform_tenant": platform, "demo_tenant": "",
+    return original.model_copy(update={"database_url": SecretStr(url), "platform_tenant": platform, "demo_tenant": "",
                                        "bootstrap_admin_tenant": platform})
