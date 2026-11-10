@@ -26,8 +26,8 @@ make test                                # the whole Python suite
 cd web && npm test                       # the web tests
 ```
 
-Docker on one machine: `make up` starts the API on :8001, the web app on :8082 and Postgres on :5433 (plus the
-worker and the booking service); `make down` stops them. `make help` lists every target.
+Docker on one machine: `make local-docker` starts the API on :8001, the web app on :8082 and Postgres on :5433 (plus the
+worker and the booking service); `make local-docker-stop` stops them. `make help` lists every target.
 
 ## Documents
 

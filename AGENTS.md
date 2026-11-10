@@ -41,7 +41,7 @@ make typecheck                              # mypy src (keep it at zero errors)
 make local-api                              # the API on :8010 (port 8000 is taken on this machine)
 make local                                  # API :8010 + platform :5173 + site :5175
 make worker                                 # queue worker, only with RCM_BATCH_MODE=queue
-make help                                   # every target, read from MAKE_COMMANDS.md
+make help                                   # every target, read from the ## comments in the Makefile
 make hooks                                  # once per clone: refuses direct pushes to main
 cd web && npm run dev                       # platform (app mode); dev:site, dev:control for the others
 cd web && npm test                          # vitest
@@ -185,7 +185,7 @@ backup), `docker/` (images, compose files per server and per product), `alembic/
 - pandas 3 string columns keep NaN under `.where(notna, None)`: call `.astype(object)` first.
 - The API's CSP is `default-src 'none'`: printable pages come back as HTML in JSON and print from a blob tab.
 - `make api` uses port 8000, which is taken on this machine; use `make local-api` (8010).
-- New make targets need a row in `MAKE_COMMANDS.md`, or `make help` will not list them.
+- A new make target needs a `##` comment on its line, or `make help` will not list it.
 - React effects use block bodies: `window.scrollTo` returns a Promise in new Chrome and React calls it as a
   cleanup.
 - Regex written through a shell heredoc needs raw strings; a plain `\b` becomes a backspace character.
