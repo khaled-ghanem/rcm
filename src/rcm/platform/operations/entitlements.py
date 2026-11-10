@@ -26,7 +26,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from sqlalchemy import select
 
 from rcm.config.settings import SERVICE_PROFILES
-from rcm.db.models import ApiKey, PlatformSetting, Subscription, Tenant
+from rcm.db.models import ApiKey, AuditLog, PlatformSetting, Subscription, Tenant
 from rcm.platform.metering.models import UsagePlan
 from rcm.platform.operations.agent import safe_endpoint
 
@@ -90,7 +90,7 @@ def verify(settings, body: dict, at: datetime) -> dict:
     try:
         payload = json.loads(text)
         issued = datetime.fromisoformat(payload["issued_at"])
-        if payload.get("format") != 1 or not isinstance(payload["version"], int):
+        if payload.get("format") != 2 or not isinstance(payload["version"], int) or not isinstance(payload["epoch"], str):
             raise ValueError("format")
     except (ValueError, KeyError, TypeError):
         raise Rejected("malformed") from None
@@ -106,21 +106,30 @@ def _moment(value: str | None) -> datetime | None:
 
 
 def apply(sessions, payload: dict, body: dict, at: datetime) -> str:
-    """Write a verified snapshot in one transaction: "applied", or "unchanged" when its version is the current one."""
+    """Write a verified snapshot in one transaction: "applied", "unchanged" when its version is the current one, or
+    "epoch_changed" when Control's database was restored (a new epoch may carry a lower version; it is audited)."""
     service = payload["service"]
     with sessions.begin() as db:
         stored = db.get(PlatformSetting, SETTING)
-        current = int((stored.value or {}).get("version", -1)) if stored is not None else -1
-        if payload["version"] < current:
+        previous = (stored.value or {}) if stored is not None else {}
+        current = int(previous.get("version", -1))
+        renewed = stored is not None and previous.get("epoch") != payload["epoch"]
+        if payload["version"] < current and not renewed:
             raise Rejected("old_version")
-        record = {"version": payload["version"], "issued_at": payload["issued_at"], "verified_at": at.isoformat(),
-                  "service": service, "payload": body["payload"], "signature": body["signature"]}
+        record = {"version": payload["version"], "epoch": payload["epoch"], "issued_at": payload["issued_at"],
+                  "verified_at": at.isoformat(), "service": service, "payload": body["payload"],
+                  "signature": body["signature"]}
         if stored is None:
             db.add(PlatformSetting(key=SETTING, value=record, updated_by=FROM_CONTROL))
         else:
             stored.value, stored.updated_by = record, FROM_CONTROL
-        if payload["version"] == current:
+        if payload["version"] == current and not renewed:
             return "unchanged"
+        if renewed:
+            db.add(AuditLog(tenant_id=FROM_CONTROL, user_id=FROM_CONTROL, action="epoch_changed",
+                            object_type="entitlements", object_id=payload["epoch"][:64],
+                            detail={"previous_epoch": previous.get("epoch"), "previous_version": current,
+                                    "version": payload["version"]}))
         suspended_orgs = {o["tenant_id"] for o in payload["organizations"] if o["status"] != "active"}
         for org in payload["organizations"]:
             tenant = db.get(Tenant, org["tenant_id"])
@@ -173,7 +182,7 @@ def apply(sessions, payload: dict, body: dict, at: datetime) -> str:
         for row in db.scalars(select(ApiKey).where(ApiKey.created_by == FROM_CONTROL, ApiKey.revoked_at.is_(None))):
             if row.key_hash not in hashes and service in (row.services or []):
                 row.revoked_at = at
-        return "applied"
+        return "epoch_changed" if renewed else "applied"
 
 
 def sync_once(settings, sessions, client: httpx.Client | None = None) -> str:

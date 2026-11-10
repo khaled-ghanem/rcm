@@ -221,3 +221,46 @@ def test_freshness_fails_closed_only_in_prod_on_a_service_profile(product, platf
     assert entitlements.stale(prod, product, at + timedelta(hours=2))  # 73 hours
     for other in ({"env": "test"}, {"product_profile": "suite"}):
         assert not entitlements.stale(prod.model_copy(update=other), product, at + timedelta(hours=2))
+
+
+def test_a_restored_control_with_a_new_epoch_is_accepted_once_and_audited(control, product, platform_settings):
+    from rcm.control.entitlements import new_epoch
+    from rcm.db.models import AuditLog
+
+    node = deployment(control)
+    org, _ = customer(control)
+    key = issue(control, org)
+    settings = settings_for(platform_settings, node)
+    body = control.get("/v1/control/entitlements", headers={"X-Control-Agent-Key": node["agent_key"]}).json()
+    payload = json.loads(body["payload"])
+    assert entitlements.sync_once(settings, product, Replay(body)) == "applied"
+    with product.begin() as db:  # the operator's emergency revocation before the restore
+        db.execute(update(ApiKey).where(ApiKey.prefix == key["prefix"]).values(revoked_at=datetime.now(UTC)))
+    with control.app.state.sessions.begin() as db:  # the restore steps renew the epoch
+        renewed = new_epoch(db, "test", "Restored from the nightly backup")
+    assert renewed != payload["epoch"]
+    restored = signed({**payload, "epoch": renewed, "version": payload["version"] - 1})
+    assert entitlements.sync_once(settings, product, Replay(restored)) == "epoch_changed"
+    assert entitlements.sync_once(settings, product, Replay(restored)) == "unchanged"
+    older = signed({**payload, "epoch": renewed, "version": payload["version"] - 2})
+    assert entitlements.sync_once(settings, product, Replay(older)) == "old_version"
+    with product() as db:
+        entries = db.scalars(select(AuditLog).where(AuditLog.action == "epoch_changed")).all()
+        assert len(entries) == 1 and entries[0].detail["previous_epoch"] == payload["epoch"]
+        assert db.scalar(select(ApiKey).where(ApiKey.prefix == key["prefix"])).revoked_at is not None
+    pulled = json.loads(control.get("/v1/control/entitlements",
+                                    headers={"X-Control-Agent-Key": node["agent_key"]}).json()["payload"])
+    assert pulled["epoch"] == renewed
+
+
+def test_a_same_epoch_lower_version_stays_rejected(control, product, platform_settings):
+    node = deployment(control)
+    customer(control)
+    settings = settings_for(platform_settings, node)
+    body = control.get("/v1/control/entitlements", headers={"X-Control-Agent-Key": node["agent_key"]}).json()
+    payload = json.loads(body["payload"])
+    entitlements.sync_once(settings, product, Replay(body))
+    lower = signed({**payload, "version": payload["version"] - 1})
+    assert entitlements.sync_once(settings, product, Replay(lower)) == "old_version"
+    missing = {k: v for k, v in payload.items() if k != "epoch"}
+    assert entitlements.sync_once(settings, product, Replay(signed(missing))) == "malformed"

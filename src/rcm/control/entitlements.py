@@ -2,6 +2,11 @@
 
 Every change is a row of Control's own audit; the newest of those rows is the snapshot version, so a deployment can
 tell a newer snapshot from an older one without a separate counter. The deployments pull their slice (rcm.control.pull).
+
+Each Control database also carries a random epoch, made once. A database restored from a backup goes back to lower
+versions, so the restore steps renew the epoch (`python -m rcm.control.entitlements --new-epoch --reason ...`,
+docs/OPERATIONS.md): a deployment accepts a lower version only from a new epoch, audits it, and keeps every revocation
+it already holds.
 """
 
 from __future__ import annotations
@@ -28,9 +33,11 @@ from rcm.control.schemas import (
     SubscriptionUpdate,
 )
 from rcm.control.service import audit
+from rcm.db.models import PlatformSetting
 from rcm.jsonutil import json_safe
 from rcm.platform.identity import require_owner
 from rcm.platform.metering.service import utc
+from rcm.platform.sql import insert_for
 
 ACTIONS = ("organization_created", "organization_updated", "subscription_created", "subscription_updated",
            "api_key_issued", "api_key_revoked")
@@ -42,6 +49,52 @@ def new_api_key(service: str) -> tuple[str, str, str]:
     """(key, its SHA-256 hex, the prefix shown in lists). The key itself is returned once and never stored."""
     key = KEY_PREFIXES[service] + secrets.token_urlsafe(24)  # 32 random URL-safe characters
     return key, hashlib.sha256(key.encode()).hexdigest(), key[:12]
+
+
+EPOCH = "control_epoch"
+
+
+def epoch(db) -> str:
+    """This Control database's epoch, made the first time it is asked for (concurrent first pulls agree on one)."""
+    db.execute(insert_for(db, PlatformSetting).values(key=EPOCH, value={"epoch": secrets.token_hex(16)},
+                                                      updated_by="system").on_conflict_do_nothing())
+    return str(db.get(PlatformSetting, EPOCH).value["epoch"])
+
+
+def new_epoch(db, actor: str, reason: str) -> str:
+    """A fresh epoch after a restore, so the deployments accept this database's lower versions (audited)."""
+    value = secrets.token_hex(16)
+    row = db.get(PlatformSetting, EPOCH)
+    if row is None:
+        db.add(PlatformSetting(key=EPOCH, value={"epoch": value}, updated_by=actor))
+    else:
+        row.value, row.updated_by = {"epoch": value}, actor
+    audit(db, actor, "epoch_renewed", EPOCH, {"reason": reason})
+    return value
+
+
+def main(argv: list[str] | None = None) -> None:
+    import argparse
+
+    from rcm.config import get_settings
+    from rcm.control.config import control_settings
+    from rcm.control.schemas import ReasonIn
+    from rcm.db.session import create_schema, make_engine, make_session_factory
+
+    parser = argparse.ArgumentParser(description="Renew Control's epoch after restoring its database from a backup")
+    parser.add_argument("--new-epoch", action="store_true", required=True)
+    parser.add_argument("--reason", required=True)
+    args = parser.parse_args(argv)
+    settings = control_settings(get_settings())
+    reason = ReasonIn(reason=args.reason).reason
+    engine = make_engine(settings.database_url)
+    try:
+        create_schema(engine, scope="control")
+        with make_session_factory(engine).begin() as db:
+            new_epoch(db, "bootstrap:restore", reason)
+    finally:
+        engine.dispose()
+    print("A new epoch is set; the deployments will accept this database's snapshots at their next pull.")
 
 
 def version(db) -> int:
@@ -182,3 +235,7 @@ def register_entitlement_routes(app: FastAPI) -> None:
                 row.revoked_at = datetime.now(UTC)
                 audit(db, user.user_id, "api_key_revoked", row.id, {"prefix": row.prefix, "reason": body.reason})
             return _key(row)
+
+
+if __name__ == "__main__":
+    main()

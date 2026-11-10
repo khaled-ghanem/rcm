@@ -15,7 +15,7 @@ from sqlalchemy import select
 
 from rcm.api.errors import ApiError
 from rcm.config.settings import KEY_PREFIXES, SERVICE_PROFILES
-from rcm.control.entitlements import version
+from rcm.control.entitlements import epoch, version
 from rcm.control.keys import sign
 from rcm.control.models import ControlApiKey, Deployment, EntitlementPull, Organization, ServiceSubscription
 from rcm.platform.metering.service import digest, utc
@@ -38,7 +38,7 @@ def snapshot(db, service: str, deployment_id: str, at: datetime) -> dict:
         Organization, Organization.id == ControlApiKey.organization_id).where(
         ControlApiKey.service == service).order_by(ControlApiKey.created_at)).all() if service in KEY_PREFIXES else []
     return {
-        "format": 1, "service": service, "deployment_id": deployment_id, "version": version(db),
+        "format": 2, "service": service, "deployment_id": deployment_id, "version": version(db), "epoch": epoch(db),
         "issued_at": at.isoformat(),
         "organizations": [{"tenant_id": o.tenant_id, "name": o.name, "kind": o.kind, "status": o.status}
                           for _, o in rows],

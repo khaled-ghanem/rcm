@@ -141,6 +141,11 @@ but is not routed there: Control API paths answer 404 on the customer app.
 - Archives copy every object under the configured S3 prefix. `RCM_S3_PREFIX` is empty, so models are included:
   check scope and disk before enabling backups on a suite stack.
 - No full application recovery is rehearsed and no RTO or RPO is defined.
+- Restoring Control: (1) restore the archive into a new directory and point Control at it; (2) before clearing
+  the quarantine, run `python -m rcm.control.entitlements --new-epoch --reason "<why>"` in the Control container,
+  so deployments accept the restored, lower versions (each audits `epoch_changed` and keeps every key it already
+  revoked); (3) re-enter in Control any organization, subscription or key change made after the backup, and
+  revoke again any key revoked since then; (4) clear the quarantine and watch every deployment's next pull.
 
 Volumes: subscriber `runtime-data`, `appdata`, `batches` (+ read-only models and reference data); demo adds
 `demodata` and `booking`; Control `control-data`, `control-backups`; product template `product-data`,
