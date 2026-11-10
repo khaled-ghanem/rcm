@@ -42,7 +42,7 @@ and `git diff`, without re-running tests; the full suite runs once, in CI, when 
 | B1 | 1.6, 1.7 | `plan/1.6` (already open) | finish the cleanup phase |
 | B2 | 2.1, 2.2 | `batch/2a` | the design and the profiles it defines |
 | B3 | 2.3 | `batch/2b` | Control keys and subscriptions: security-sensitive, reviewed alone |
-| B4 | 2.4, 2.5, 2.6 | `batch/2c` | boundaries, web builds, CSS layers |
+| B4 | 2.4 to 2.10 | `batch/2c` | boundaries, web builds, CSS layers, and the four items from the 2026-11-10 external review |
 | B5 | 3.1, 3.8 | `batch/3` | the code side of hosting; 3.2 to 3.7 are server work with no merge |
 | B6 | 4.1 to 4.6 | `batch/4` | one UX pattern across Recovery and Insights |
 | B7 | 5.1 to 5.5 | `batch/5` | production; 5.4's security review sees the whole batch |
@@ -139,10 +139,14 @@ Status: `todo` / `prompt sent` / `in review` / `accepted` / `blocked`.
 |---|---|---|---|
 | 2.1 | Design: the five profiles' routes, tables, key prefixes, gateway paths; Control entitlement model and pull sync; import-linter contract. Output: ARCHITECTURE section + one decision record | Opus | accepted: section "Service split" in docs/ARCHITECTURE.md (83 tables owned, key prefixes tq_pa_/tq_cl_/tq_doc_, signed pull every 60 s, fail closed after 72 h, import-linter contracts) |
 | 2.2 | Profiles: `prediction` split into `prior_auth` and `claims`; new `insights` and `documentation`; route policy, OpenAPI per profile, tests that other services' routes are absent | Opus (Sol is out of credit until 2026-11-12) | accepted: seven profiles, `prediction` retired with a message, one factory (`create_app`); routes per profile: suite 257, recovery 186, insights 96, prior_auth 130, claims 113, documentation 98, control 36; API profiles refuse hospital people (403 `operator_only`); 29 profile tests |
-| 2.3 | Control: organizations, per-service subscriptions, API keys issued in Control; the deployments' pull agent; usage per service and key; Control pages | Opus | 2.3a (backend) in review, batch B3, branch `batch/2b`: organizations, subscriptions and keys in Control, signed pull every 60 s, service key prefixes, per-key limit, fail closed after 72 h; 2.3b (Control pages) next |
+| 2.3 | Control: organizations, per-service subscriptions, API keys issued in Control; the deployments' pull agent; usage per service and key; Control pages | Opus | 2.3a accepted: Control organizations, subscriptions and keys; Ed25519-signed pull, stored and re-verified, 300 s clock at fetch, 72 h grace from the last valid fetch (restart-safe); per-service key prefixes by SHA-256, `tq_live_` by HMAC until the cut-over; per-key limit in the SQL meter; 4 new test files. 2.3b (Control pages) prompt sent |
 | 2.4 | import-linter in CI; fix violations | Sol | todo |
 | 2.5 | Web: Recovery and Insights as separate builds, each showing only its own service | Opus | todo |
 | 2.6 | Split site.css into site / app / control layers and tokens | Luna | todo |
+| 2.7 | Clinical-text guard (moved from 5.4 after the 2026-11-10 external review): dictation text, papers and claim notes never reach an external model provider unless the deployment sets `RCM_ALLOW_EXTERNAL_LLM_CLINICAL` (off by default; the demo's synthetic tenant may); one kernel check before every provider call, with tests | Opus | todo |
+| 2.8 | Insights parity: the service-name map and the saved aliases load without the prediction model, so Insights groups answer files exactly as `suite` does; a parity test on the same file | Opus | todo |
+| 2.9 | Schema per profile: the code that creates only a profile's tables (kernel + its own), tested on every profile, so step 3.5 only runs a tested command | Opus | todo |
+| 2.10 | Monthly volume: per-minute limits stay hard (429); at 100% of the monthly plan the meter records overage and Control alerts; a hard stop only above the plan's hard cap. Owner decides the cap | Opus, owner decides | todo |
 
 ### Phase 3: hosting on one server
 | Step | Work | Executor | Status |
@@ -154,7 +158,7 @@ Status: `todo` / `prompt sent` / `in review` / `accepted` / `blocked`.
 | 3.5 | Deploy recovery, insights, gateway + three APIs, Control re-pointed; test accounts deleted; subscriber `suite` stack retired | Sol, with owner | todo |
 | 3.6 | Cloudflare Tunnel for every hostname; no inbound ports; SSH replaced by Session Manager | Sol, with owner | todo |
 | 3.7 | Demo server: encrypted backup to S3, verified, instance terminated, address released; volume deleted after 7 days | Owner approves, Sol runs | todo |
-| 3.8 | Releases from CI: tests, image tagged by commit, deploy by tag | Sol | todo |
+| 3.8 | Releases from CI: tests, image tagged by commit, deploy by tag; cache the OCR apt packages in CI (about 3.5 of 8 to 12 minutes) | Sol | todo |
 
 ### Phase 4: UI and UX
 | Step | Work | Executor | Status |
@@ -172,8 +176,9 @@ Status: `todo` / `prompt sent` / `in review` / `accepted` / `blocked`.
 | 5.1 | PostgreSQL per production deployment; encrypted daily backups to S3; a timed restore drill with evidence | Sol | todo |
 | 5.2 | Monitoring and alerts: uptime, 5xx, latency, memory, disk, backup failure, to the owner's email | Sol | todo |
 | 5.3 | Secrets in AWS SSM Parameter Store; rotate once | Sol | todo |
-| 5.4 | Security review against OWASP ASVS level 2; pip-audit and npm audit in CI; page CSP; proxy log redaction; Cloudflare rate rules; a code-level guard so clinical text (dictation, papers) never reaches an external model provider unless the deployment allows it | Opus review, Sol fixes | todo |
+| 5.4 | Security review against OWASP ASVS level 2; pip-audit and npm audit in CI; page CSP; proxy log redaction; Cloudflare rate rules; verify the clinical-text guard of step 2.7 | Opus review, Sol fixes | todo |
 | 5.5 | One-command move of a deployment to another server, rehearsed; Kingdom host ready before the first real data | Sol, owner | todo |
+| 5.6 | Audited purge of an organization's or an upload's data (prospects of the free Denial X-ray once the report is delivered; PDPL requests), with a receipt recorded in Control that names counts and time, never data | Opus | todo |
 
 Order: phase 0, then 1; 4.1 (design only) may run beside phase 1; then 2.1, 3.1-3.2 (quick win), 2.2-2.6, 3.3-3.8,
 4, 5. Full test suite once at the end of each phase.
