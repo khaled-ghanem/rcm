@@ -12,6 +12,7 @@ from rcm.api.app import create_app
 from rcm.api.grants import password_print
 from rcm.api.security import create_token
 from rcm.config import Settings
+from rcm.config.settings import secret_value
 from rcm.db.models import ApiKey, PlatformSetting, Subscription, Tenant, UserAccount
 from rcm.platform.metering.models import UsagePlan
 from rcm.platform.operations import entitlements
@@ -48,7 +49,7 @@ def headers(app):
         from sqlalchemy import select
         row = db.scalar(select(UserAccount).where(UserAccount.username == "operator"))
         stamp = password_print(row) if row else None
-    return {"Authorization": "Bearer " + create_token(app.state.settings.jwt_secret, "operator", "hospital", "operator",
+    return {"Authorization": "Bearer " + create_token(secret_value(app.state.settings.jwt_secret), "operator", "hospital", "operator",
                                                        session_stamp=stamp)}
 
 
@@ -71,7 +72,7 @@ def test_recovery_runs_without_prediction_models_or_marketing_services(product_a
         assert me["products"] == ["recovery"]
         assert set(me["service_roles"]) == {"recovery"}
         assert {s["service"] for s in me["subscriptions"]} == {"recovery"}
-        admin = {"Authorization": "Bearer " + create_token(app.state.settings.jwt_secret, "admin", "hospital", "admin",
+        admin = {"Authorization": "Bearer " + create_token(secret_value(app.state.settings.jwt_secret), "admin", "hospital", "admin",
             session_stamp=password_print(UserAccount(password_hash="unusable-test-password")))}
         subscription = client.get("/v1/admin/subscription", headers=admin).json()
         assert {s["service"] for s in subscription["services"]} == {"recovery"}
@@ -156,7 +157,7 @@ def test_restricted_production_requires_an_explicit_subscription(product_app, pr
         app.state.settings.platform_tenant = "hospital"  # an operator account, so the subscription check decides
     with TestClient(app) as client:
         assert client.get("/v1/me", headers=headers(app)).json()["products"] == []
-        admin = {"Authorization": "Bearer " + create_token(app.state.settings.jwt_secret, "admin", "hospital", "admin", session_stamp=password_print(UserAccount(password_hash="unusable-test-password")))}
+        admin = {"Authorization": "Bearer " + create_token(secret_value(app.state.settings.jwt_secret), "admin", "hospital", "admin", session_stamp=password_print(UserAccount(password_hash="unusable-test-password")))}
         assert client.get("/v1/admin/subscription", headers=admin).json()["services"] == []
         if profile == "recovery":
             result = client.get(endpoint, headers=headers(app))
@@ -198,7 +199,7 @@ def test_a_prior_auth_key_scores_for_its_licensed_hospital_and_stops_on_expiry(s
         db.commit()
         license_id = license_row.id
     clear_cache()
-    admin = {"Authorization": "Bearer " + create_token(config.jwt_secret, "admin", "hospital", "admin",
+    admin = {"Authorization": "Bearer " + create_token(secret_value(config.jwt_secret), "admin", "hospital", "admin",
                                                        session_stamp=password_print(account))}
     payload = {"tenant_id": "hospital", "lines": [{"line_id": "L1", "request_id": "R1",
                "request_datetime": "2025-05-03T10:00:00", "payer": "BUPA", "service_category": "Investigations",

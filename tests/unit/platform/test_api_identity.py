@@ -5,11 +5,12 @@ import pytest
 from rcm.admin.branches import _person
 from rcm.api.errors import ApiError
 from rcm.api.security import authenticate, key_hash
+from rcm.config.settings import secret_value
 from rcm.db.models import ApiKey
 
 
 def test_key_identity_is_scoped_expiring_and_revocation_is_live(sessions, platform_settings):
-    secret = platform_settings.hash_secret
+    secret = secret_value(platform_settings.hash_secret)
     key = "tq_live_synthetic-only-api-key"
     with sessions.begin() as db:
         row = ApiKey(tenant_id="hospital", name="HIS", prefix="same-prefix", key_hash=key_hash(key, secret),
@@ -36,7 +37,7 @@ def test_key_identity_is_scoped_expiring_and_revocation_is_live(sessions, platfo
 
 def test_similar_prefixes_do_not_mix_branch_access(sessions, platform_settings):
     # Prefixes are for recognition; only the unique authenticated record determines access.
-    secret = platform_settings.hash_secret
+    secret = secret_value(platform_settings.hash_secret)
     with sessions.begin() as db:
         db.add_all([ApiKey(tenant_id="hospital", name=str(site), prefix="same-prefix", key_hash=key_hash(f"tq_live_{site}", secret),
             site_id=site, role="operator", services=["claims"], created_by="test") for site in (11, 22)])

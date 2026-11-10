@@ -20,6 +20,7 @@ from rcm.api.app import create_app
 from rcm.api.security import create_token, key_hash
 from rcm.codes.sbs import catalog
 from rcm.config import Settings
+from rcm.config.settings import secret_value
 from rcm.control.app import create_control_app
 from rcm.db.models import ApiKey
 from rcm.subscriptions.access import clear_cache
@@ -243,7 +244,7 @@ def deployment(settings):
 
 
 def person(app, tenant="hospital", role="admin"):
-    return {"Authorization": "Bearer " + create_token(app.state.settings.jwt_secret, f"{role}-{tenant}", tenant, role)}
+    return {"Authorization": "Bearer " + create_token(secret_value(app.state.settings.jwt_secret), f"{role}-{tenant}", tenant, role)}
 
 
 @pytest.mark.parametrize("profile", [*PRODUCTS, "suite", "control"])
@@ -295,7 +296,7 @@ def test_a_key_for_claims_is_refused_on_the_documentation_service(deployment):
     with app.state.sessions.begin() as db:
         db.add(ApiKey(tenant_id="hospital", name="HIS", prefix=key[:12], role="operator", services=["claims"],
                       expires_at=datetime.now(UTC) + timedelta(days=30), created_by="test",
-                      key_hash=key_hash(key, app.state.settings.hash_secret)))
+                      key_hash=key_hash(key, secret_value(app.state.settings.hash_secret))))
     with TestClient(app) as client:
         refused = client.post("/v1/dictation/process", headers={"X-API-Key": key}, data={"text": TEXT})
         assert refused.status_code == 403 and refused.json()["error"]["code"] == "api_key_scope"

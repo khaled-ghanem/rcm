@@ -13,6 +13,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import attributes
 
 from rcm.config import get_settings
+from rcm.config.settings import secret_value
 from rcm.db.crypto import MissingKey, encrypting
 from rcm.db.session import make_engine, make_session_factory
 from rcm.db.world_models import RecoveryPackage
@@ -42,7 +43,7 @@ def main() -> None:
     parser.add_argument("--tenant", required=True)
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
-    engine = make_engine(get_settings().database_url)
+    engine = make_engine(secret_value(get_settings().database_url))
     try:
         count = rewrite(make_session_factory(engine), args.tenant, args.apply)
         print(f"Replies {'re-encrypted' if args.apply else 'matched (dry run)'}: {count}")

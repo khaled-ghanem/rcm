@@ -6,6 +6,7 @@ import pytest
 from cryptography.exceptions import InvalidTag
 from cryptography.fernet import Fernet
 
+from rcm.config.settings import secret_value
 from rcm.db.models import Tenant
 from rcm.db.world_models import Claim, ClaimDocument
 from rcm.platform.operations.backups import (
@@ -36,14 +37,14 @@ def test_encrypted_database_and_papers_restore_with_verified_counts_and_decrypti
     artifact = platform_settings.backup_dir / result["artifact_name"]
     assert b"PRIVATE-SYNTHETIC" not in artifact.read_bytes()
     assert artifact.stat().st_mode & 0o777 == 0o600
-    receipt = restore_backup(artifact, tmp_path / "restored", platform_settings.data_key)
+    receipt = restore_backup(artifact, tmp_path / "restored", secret_value(platform_settings.data_key))
     assert receipt["checks"]["counts"]["claims"] == 1
     assert receipt["checks"]["decrypted_column_samples"] == 2
     assert (tmp_path / "restored" / "papers" / "hospital_D-1.bin").read_bytes() == b"synthetic original paper"
     assert (tmp_path / "restored" / ".restore-quarantine").exists()
     assert result["replica_copies"] == 1
     assert (platform_settings.backup_replica_dir / artifact.name).read_bytes() == artifact.read_bytes()
-    record_restore_verification(sessions, tmp_path / "restored" / ".restore-receipt", platform_settings.data_key)
+    record_restore_verification(sessions, tmp_path / "restored" / ".restore-receipt", secret_value(platform_settings.data_key))
     with sessions() as db:
         assert db.get(BackupRun, result["id"]).restored_at is not None
 
@@ -55,7 +56,7 @@ def test_tampering_is_rejected_before_extracting_any_content(sessions, platform_
     content[-20] ^= 1
     path.write_bytes(content)
     with pytest.raises(InvalidTag):
-        restore_backup(path, tmp_path / "restored", platform_settings.data_key)
+        restore_backup(path, tmp_path / "restored", secret_value(platform_settings.data_key))
     assert not (tmp_path / "restored").exists()
 
 
@@ -66,7 +67,7 @@ def test_restore_never_overwrites_an_existing_directory(sessions, platform_setti
     marker = target / "important.txt"
     marker.write_text("keep")
     with pytest.raises(BackupError, match="new_directory"):
-        restore_backup(platform_settings.backup_dir / result["artifact_name"], target, platform_settings.data_key)
+        restore_backup(platform_settings.backup_dir / result["artifact_name"], target, secret_value(platform_settings.data_key))
     assert marker.read_text() == "keep"
 
 
@@ -74,7 +75,7 @@ def test_key_rotation_can_restore_an_archive_encrypted_with_the_old_key(sessions
     result = create_backup(platform_settings, sessions)
     new_key = Fernet.generate_key().decode()
     receipt = restore_backup(platform_settings.backup_dir / result["artifact_name"], tmp_path / "restored",
-                             new_key + "," + platform_settings.data_key)
+                             new_key + "," + secret_value(platform_settings.data_key))
     assert receipt["checks"]["authenticated"]
 
 
@@ -82,14 +83,14 @@ def test_a_signed_archive_with_path_traversal_is_still_refused(platform_settings
     import base64
     artifact = tmp_path / "malformed.tqb"
     with artifact.open("wb") as handle:
-        writer = EncryptedWriter(handle, base64.urlsafe_b64decode(platform_settings.data_key))
+        writer = EncryptedWriter(handle, base64.urlsafe_b64decode(secret_value(platform_settings.data_key)))
         with tarfile.open(fileobj=writer, mode="w|gz") as archive:
             info = tarfile.TarInfo("../escape.txt")
             info.size = 4
             archive.addfile(info, io.BytesIO(b"data"))
         writer.finish()
     with pytest.raises(BackupError, match="unsafe_archive_path"):
-        restore_backup(artifact, tmp_path / "restored", platform_settings.data_key)
+        restore_backup(artifact, tmp_path / "restored", secret_value(platform_settings.data_key))
     assert not (tmp_path / "escape.txt").exists()
 
 
@@ -100,7 +101,7 @@ def test_object_store_files_missing_from_local_cache_are_included(sessions, plat
     store = RemoteStore(tmp_path / "remote")
     store.put_bytes("uploads/doctor_audio/hospital/sample.wav", b"synthetic remote audio")
     result = create_backup(platform_settings, sessions, store)
-    restore_backup(platform_settings.backup_dir / result["artifact_name"], tmp_path / "restored", platform_settings.data_key)
+    restore_backup(platform_settings.backup_dir / result["artifact_name"], tmp_path / "restored", secret_value(platform_settings.data_key))
     assert (tmp_path / "restored" / "uploads/doctor_audio/hospital/sample.wav").read_bytes() == b"synthetic remote audio"
 
 

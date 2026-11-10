@@ -9,6 +9,7 @@ from rcm.api.accounts import hash_password
 from rcm.api.errors import ApiError
 from rcm.api.grants import password_print
 from rcm.api.security import create_token
+from rcm.config.settings import secret_value
 from rcm.db.models import AuditLog, Tenant, UserAccount
 from rcm.platform.http import install_http
 from rcm.platform.workspaces.models import WorkspaceOwner
@@ -39,7 +40,7 @@ def workspace(sessions, platform_settings):
 def auth(client, name, *, support=None):
     with client.app.state.sessions() as db:
         row = db.scalar(select(UserAccount).where(UserAccount.username == name))
-        return {"Authorization": "Bearer " + create_token(client.app.state.settings.jwt_secret, row.username,
+        return {"Authorization": "Bearer " + create_token(secret_value(client.app.state.settings.jwt_secret), row.username,
             row.tenant_id, row.role, console="app", support=support, session_stamp=password_print(row))}
 
 

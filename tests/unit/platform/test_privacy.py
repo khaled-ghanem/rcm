@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import func, select
 
 from rcm.api.errors import ApiError
+from rcm.config.settings import secret_value
 from rcm.db.models import Batch, Tenant
 from rcm.db.world_models import Claim, ClaimDocument
 from rcm.platform.metering.models import UsageOperation, UsageSubject
@@ -26,7 +27,7 @@ def privacy(sessions, platform_settings):
                 purpose="Revenue cycle processing", lawful_basis="contractual_necessity", retention_days=90,
                 accepted_by="controller-admin", four_eyes=True))
         for tenant, patient, reference in (("a", "patient-1", "A1"), ("a", "patient-2", "A2"), ("b", "patient-1", "B1")):
-            member, _ = keys(patient, tenant, platform_settings.hash_secret)
+            member, _ = keys(patient, tenant, secret_value(platform_settings.hash_secret))
             claim = Claim(tenant_id=tenant, claim_ref=reference, member_key=member, payer="PAYER",
                 encounter_type="outpatient", service_date=date(2026, 11, 1), submitted_on=date(2026, 11, 2),
                 diagnoses=[f"PRIVATE-{reference}"], identifiers={"mrn": patient}, origin="uploaded")
@@ -174,7 +175,7 @@ def test_patient_linked_predictions_are_included_and_erased_without_touching_oth
 
     with sessions.begin() as db:
         for tenant, patient in (("a", "patient-1"), ("a", "patient-2"), ("b", "patient-1")):
-            _, member = keys(patient, tenant, platform_settings.hash_secret)
+            _, member = keys(patient, tenant, secret_value(platform_settings.hash_secret))
             db.add(ScoredLine(tenant_id=tenant, member_key=member, request_hash="hashed-request",
                 line_hash="hashed-line", light="yellow", model_version="synthetic-version"))
     identifier = approved(privacy, "export")

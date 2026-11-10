@@ -14,6 +14,7 @@ import httpx
 from sqlalchemy import func, select
 from sqlalchemy.engine import make_url
 
+from rcm.config.settings import secret_value
 from rcm.control.schemas import Heartbeat
 from rcm.db.models import Subscription, Tenant, UserAccount
 from rcm.db.world_models import Claim, RecoveryPackage
@@ -80,7 +81,7 @@ def collect(settings, sessions, client=None) -> dict:
                                 packages=db.scalar(select(func.count()).select_from(RecoveryPackage)) or 0)
     except Exception:
         pass  # an unavailable database is a reportable state, not a forged healthy result
-    url = make_url(settings.database_url)
+    url = make_url(secret_value(settings.database_url))
     if url.drivername.startswith("sqlite") and url.database and Path(url.database).is_file():
         database["size_bytes"] = Path(url.database).stat().st_size
     api_ready = False
@@ -143,13 +144,13 @@ def collect(settings, sessions, client=None) -> dict:
 
 
 def send(settings, payload: dict, client=None) -> bool:
-    if not settings.control_agent_url or not settings.control_agent_key:
+    if not settings.control_agent_url or not secret_value(settings.control_agent_key):
         return False
     own = client is None
     http = client or httpx.Client(timeout=10, follow_redirects=False)
     try:
         response = http.post(safe_endpoint(settings.control_agent_url), json=payload,
-                             headers={"X-Control-Agent-Key": settings.control_agent_key})
+                             headers={"X-Control-Agent-Key": secret_value(settings.control_agent_key)})
         response.raise_for_status()
         return bool(response.json().get("accepted"))
     finally:

@@ -32,6 +32,7 @@ from rcm.admin import branches, network
 from rcm.api.errors import RateLimiter
 from rcm.api.owner_routes import require_owner
 from rcm.api.security import ApiError, User, require_role
+from rcm.config.settings import secret_value
 from rcm.db.crypto import MissingKey
 from rcm.db.models import AuditLog, Tenant
 from rcm.db.world_models import Clinician, PayerCriterion
@@ -181,7 +182,7 @@ def register_desk_routes(app: FastAPI) -> None:
         return request.app.state.triage
 
     def secret(request: Request) -> str:
-        return request.app.state.settings.hash_secret
+        return secret_value(request.app.state.settings.hash_secret)
 
     def guard(call):
         try:

@@ -30,6 +30,7 @@ from rcm.codes import mapping
 from rcm.codes.icd import VALID, icd_catalog
 from rcm.codes.matcher import INVESTIGATION_CHAPTERS
 from rcm.codes.sbs import ACTIVE, catalog
+from rcm.config.settings import secret_value
 from rcm.data.privacy import hash_identifier
 from rcm.db.dictation_models import APPROVED, CHECKED, DRAFT, FAILED, PROCESSING, ClinicalDictationEncounter
 from rcm.db.models import AuditLog
@@ -203,7 +204,7 @@ class DictationService:
     def _member(self, member_id: str | None, tenant_id: str) -> str | None:
         if not member_id or not str(member_id).strip():
             return None
-        return hash_identifier(str(member_id).strip(), f"{self.settings.hash_secret}:{tenant_id}")
+        return hash_identifier(str(member_id).strip(), f"{secret_value(self.settings.hash_secret)}:{tenant_id}")
 
     # ---- approve and check ------------------------------------------------------------------------------------------
     def approve_and_predict(self, tenant_id: str, user: str, encounter_id: str, *, form: dict | None,

@@ -25,6 +25,7 @@ from fastapi import Request, Response
 from sqlalchemy import delete, or_, select, update
 from sqlalchemy.orm import Session
 
+from rcm.config.settings import secret_value
 from rcm.data.privacy import hash_identifier
 from rcm.db.models import AuthGrant, UserAccount
 
@@ -71,7 +72,7 @@ def issue(db: Session, request: Request, row: UserAccount, kind: str, days: int,
         AuthGrant.expires_at < now - timedelta(days=1), AuthGrant.revoked_at.is_not(None))))
     token = secrets.token_urlsafe(32)
     db.add(AuthGrant(tenant_id=row.tenant_id, account_id=row.id, kind=kind,
-                     token_hash=_hash(token, request.app.state.settings.hash_secret), console=console, method=method,
+                     token_hash=_hash(token, secret_value(request.app.state.settings.hash_secret)), console=console, method=method,
                      pwd=password_print(row), mfa=mfa_print(row) if kind == DEVICE else None,
                      user_agent=(request.headers.get("user-agent") or "")[:200], created_at=now, last_used_at=now,
                      expires_at=now + timedelta(days=days)))
@@ -83,7 +84,7 @@ def find(db: Session, request: Request, token: str | None, kind: str) -> tuple[A
     None. A replaced refresh token shown after the grace period ends the grant: it was copied."""
     if not token or len(token) > 200:
         return None
-    digest = _hash(token, request.app.state.settings.hash_secret)
+    digest = _hash(token, secret_value(request.app.state.settings.hash_secret))
     now = datetime.now(UTC)
     grant = db.scalar(select(AuthGrant).where(AuthGrant.token_hash == digest, AuthGrant.kind == kind))
     previous = False
@@ -110,14 +111,14 @@ def rotate(db: Session, request: Request, grant: AuthGrant, days: int) -> str:
     now = datetime.now(UTC)
     token = secrets.token_urlsafe(32)
     grant.prev_hash, grant.rotated_at = grant.token_hash, now
-    grant.token_hash = _hash(token, request.app.state.settings.hash_secret)
+    grant.token_hash = _hash(token, secret_value(request.app.state.settings.hash_secret))
     grant.last_used_at, grant.expires_at = now, now + timedelta(days=days)
     return token
 
 
 def revoke_token(db: Session, request: Request, token: str | None, kind: str) -> None:
     if token and len(token) <= 200:
-        digest = _hash(token, request.app.state.settings.hash_secret)
+        digest = _hash(token, secret_value(request.app.state.settings.hash_secret))
         db.execute(update(AuthGrant).where(AuthGrant.kind == kind, or_(AuthGrant.token_hash == digest,
                                                                        AuthGrant.prev_hash == digest))
                    .values(revoked_at=datetime.now(UTC)))

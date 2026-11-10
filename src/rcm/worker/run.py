@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from rcm.batch.jobs import next_queued_batch_id, requeue_stale, run_batch
 from rcm.config import Settings, get_settings
+from rcm.config.settings import secret_value
 from rcm.db.member_history import member_history
 from rcm.db.models import Batch
 from rcm.db.review import record_unseen
@@ -76,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--once", action="store_true", help="process the queue until it is empty, then exit")
     args = ap.parse_args(argv)
     configure_logging(settings.log_level, settings.log_json)
-    engine = make_engine(settings.database_url)
+    engine = make_engine(secret_value(settings.database_url))
     create_schema(engine)
     sessions = make_session_factory(engine)
     configure_store(settings)  # the batch files the API wrote are in S3 when a bucket is set

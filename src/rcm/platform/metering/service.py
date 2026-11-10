@@ -21,7 +21,7 @@ from sqlalchemy import case, select, update
 from sqlalchemy.exc import IntegrityError
 
 from rcm.api.errors import ApiError
-from rcm.config.settings import API_PROFILES
+from rcm.config.settings import API_PROFILES, secret_value
 from rcm.db.models import ApiKey
 from rcm.jsonutil import json_safe
 from rcm.platform.metering.models import UsageBucket, UsageMinute, UsageOperation, UsagePlan, UsageSubject
@@ -86,13 +86,13 @@ class Meter:
         if idempotency_key is not None and (not 1 <= len(idempotency_key) <= 200
                                            or not idempotency_key.isascii() or any(c.isspace() for c in idempotency_key)):
             raise ApiError(422, "idempotency_key", "Use an ASCII Idempotency-Key of at most 200 characters without spaces")
-        if idempotency_key and data_cipher(self.settings.data_key) is None:
+        if idempotency_key and data_cipher(secret_value(self.settings.data_key)) is None:
             raise ApiError(503, "idempotency_encryption", "Encrypted retry storage is not configured")
         if idempotency_key and not subjects and self.settings.env == "prod" and self.settings.product_profile in API_PROFILES:
             raise ApiError(422, "idempotency_subject", "A stable patient identifier is required to cache a clinical retry response")
-        fingerprint = digest(self.settings.hash_secret, tenant, service,
+        fingerprint = digest(secret_value(self.settings.hash_secret), tenant, service,
                              json.dumps(jsonable_encoder(json_safe(payload)), sort_keys=True, separators=(",", ":"), ensure_ascii=False))
-        idem = digest(self.settings.hash_secret, tenant, "idempotency", idempotency_key) if idempotency_key else None
+        idem = digest(secret_value(self.settings.hash_secret), tenant, "idempotency", idempotency_key) if idempotency_key else None
         op_id = str(uuid.uuid4())
         try:
             with self.sessions.begin() as db:
@@ -100,12 +100,12 @@ class Meter:
                 db.add(UsageOperation(id=op_id, tenant_id=tenant, service=service, period=at.strftime("%Y-%m"),
                                      principal=principal, key_id=key_id, site_id=site_id, idempotency_hash=idem,
                                      fingerprint=fingerprint, state="running", units=units, started_at=at,
-                                     subject_hashes=[digest(self.settings.hash_secret, tenant, "subject", s)
+                                     subject_hashes=[digest(secret_value(self.settings.hash_secret), tenant, "subject", s)
                                                      for s in sorted(set(subjects or []))]))
                 db.flush()
                 for subject in sorted(set(subjects or [])):
                     db.add(UsageSubject(tenant_id=tenant,
-                           subject_hash=digest(self.settings.hash_secret, tenant, "subject", subject), operation_id=op_id))
+                           subject_hash=digest(secret_value(self.settings.hash_secret), tenant, "subject", subject), operation_id=op_id))
                 self._reserve(db, tenant, service, units, at, key_id)
         except IntegrityError:
             if idem is None:
@@ -123,7 +123,7 @@ class Meter:
                 self._check_plan(db, tenant, service, key_id)
                 if old.state == "completed":
                     if old.response_ciphertext and old.response_expires_at and utc(old.response_expires_at) > at:
-                        cipher = data_cipher(self.settings.data_key)
+                        cipher = data_cipher(secret_value(self.settings.data_key))
                         if cipher is None:
                             raise ApiError(503, "idempotency_encryption", "Encrypted retry storage is unavailable") from None
                         return Hold(old.id, json.loads(cipher.decrypt(old.response_ciphertext.encode())))
@@ -189,7 +189,7 @@ class Meter:
             row = db.get(UsageOperation, hold.operation_id)
             if row is None or row.state != "running":
                 raise ApiError(409, "usage_state", "The usage reservation is no longer running")
-            cipher = data_cipher(self.settings.data_key) if row.idempotency_hash and not row.response_redacted else None
+            cipher = data_cipher(secret_value(self.settings.data_key)) if row.idempotency_hash and not row.response_redacted else None
             encrypted = cipher.encrypt(json.dumps(jsonable_encoder(json_safe(response)), separators=(",", ":")).encode()).decode() if cipher else None
             changed = db.execute(update(UsageOperation).where(UsageOperation.id == row.id,
                                    UsageOperation.state == "running").values(state="completed", finished_at=at,

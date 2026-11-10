@@ -15,7 +15,7 @@ from typing import get_args
 from sqlalchemy import select
 
 from rcm.config import get_settings
-from rcm.config.settings import ProductProfile
+from rcm.config.settings import ProductProfile, secret_value
 from rcm.control.config import control_settings
 from rcm.control.models import Deployment
 from rcm.control.schemas import DeploymentIn, ReasonIn
@@ -34,14 +34,14 @@ def provision(settings, body: DeploymentIn, destination: Path, endpoint: str, re
     if destination.exists():
         raise FileExistsError("The private agent file already exists; it has not been changed")
     destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    engine = make_engine(settings.database_url)
+    engine = make_engine(secret_value(settings.database_url))
     sessions = make_session_factory(engine)
     created = False
     try:
         with sessions.begin() as db:
             if db.scalar(select(Deployment.id).where(Deployment.name == body.name, Deployment.enabled.is_(True))):
                 raise ValueError("An active deployment with this name already exists; use Control for key rotation")
-            row, key = register_deployment(db, body, settings.hash_secret, "bootstrap:deployment-registration", reason=reason)
+            row, key = register_deployment(db, body, secret_value(settings.hash_secret), "bootstrap:deployment-registration", reason=reason)
             identifier = row.id
             values = {"RCM_CONTROL_AGENT_URL": endpoint, "RCM_CONTROL_AGENT_KEY": key}
             if body.product != "control":

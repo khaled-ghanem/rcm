@@ -51,6 +51,7 @@ from rcm.booking.store import (
     open_store,
     utc,
 )
+from rcm.config.settings import secret_value
 from rcm.logging import get_logger
 
 log = get_logger("booking")
@@ -124,20 +125,20 @@ class BookingService:
     @classmethod
     def from_settings(cls, settings) -> BookingService:
         s = settings
-        calendar = (GoogleCalendar(s.google_client_id, s.google_client_secret, s.google_refresh_token, s.google_calendar_id)
-                    if s.google_client_id and s.google_client_secret and s.google_refresh_token else None)
-        paypal = (PayPal(s.paypal_client_id, s.paypal_client_secret, s.paypal_env)
-                  if s.paypal_client_id and s.paypal_client_secret else None)
-        paymob = (Paymob(s.paymob_secret_key, s.paymob_public_key, s.paymob_integration_id, s.paymob_hmac_secret,
+        calendar = (GoogleCalendar(s.google_client_id, secret_value(s.google_client_secret), secret_value(s.google_refresh_token), s.google_calendar_id)
+                    if s.google_client_id and secret_value(s.google_client_secret) and secret_value(s.google_refresh_token) else None)
+        paypal = (PayPal(s.paypal_client_id, secret_value(s.paypal_client_secret), s.paypal_env)
+                  if s.paypal_client_id and secret_value(s.paypal_client_secret) else None)
+        paymob = (Paymob(secret_value(s.paymob_secret_key), s.paymob_public_key, s.paymob_integration_id, secret_value(s.paymob_hmac_secret),
                          api=s.paymob_api, checkout=s.paymob_checkout)
-                  if s.paymob_secret_key and s.paymob_public_key and s.paymob_integration_id and s.paymob_hmac_secret
+                  if secret_value(s.paymob_secret_key) and s.paymob_public_key and s.paymob_integration_id and secret_value(s.paymob_hmac_secret)
                   else None)
         return cls(settings, calendar=calendar, paypal=paypal, paymob=paymob)
 
     @property
     def sessions(self) -> sessionmaker[Session]:  # opened on first use: a platform that never books makes no file
         if self._sessions is None:
-            self._sessions = open_store(self.settings.booking_database_url, self.settings.data_dir)
+            self._sessions = open_store(secret_value(self.settings.booking_database_url), self.settings.data_dir)
         return self._sessions
 
     @property

@@ -19,6 +19,7 @@ from sqlalchemy import select
 
 from rcm.admin import network
 from rcm.api.security import ROLES, ApiError, User, clear_key_cache, key_hash, require_role
+from rcm.config.settings import secret_value
 from rcm.db.models import ApiKey, AuditLog, Site
 from rcm.jsonutil import json_safe
 from rcm.platform.identity import require_owner
@@ -93,7 +94,7 @@ def register_api_key_routes(app: FastAPI) -> None:
                     raise ApiError(422, "invalid_site", "That branch is not one of this hospital's")
             row = ApiKey(tenant_id=user.tenant_id, name=body.name, prefix=key[:12], role=body.role,
                          services=scopes, expires_at=expires, provider_id=provider,
-                         key_hash=key_hash(key, request.app.state.settings.hash_secret), created_by=user.user_id,
+                         key_hash=key_hash(key, secret_value(request.app.state.settings.hash_secret)), created_by=user.user_id,
                          site_id=body.site_id)
             db.add(row)
             db.flush()

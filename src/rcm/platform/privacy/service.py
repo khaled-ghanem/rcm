@@ -17,6 +17,7 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy import func, select, update
 
 from rcm.api.errors import ApiError
+from rcm.config.settings import secret_value
 from rcm.data.privacy import hash_identifier
 from rcm.db.models import AuditLog, Tenant
 from rcm.jsonutil import json_safe
@@ -39,7 +40,7 @@ class PrivacyService:
         self.sessions, self.settings, self.store = sessions, settings, store
 
     def cipher(self):
-        cipher = data_cipher(self.settings.data_key)
+        cipher = data_cipher(secret_value(self.settings.data_key))
         if cipher is None:
             raise ApiError(503, "privacy_encryption", "Configure encryption before storing identity or exporting records")
         return cipher
@@ -68,7 +69,7 @@ class PrivacyService:
             raise ApiError(422, "privacy_identity", "Enter the identifier used in the imported records")
         with self.sessions.begin() as db:
             row = PrivacyRequest(tenant_id=tenant, kind=kind, created_by=actor,
-                subject_hash=digest(self.settings.hash_secret, tenant, "subject", patient.strip()),
+                subject_hash=digest(secret_value(self.settings.hash_secret), tenant, "subject", patient.strip()),
                 subject_ciphertext=self.cipher().encrypt(json.dumps({"patient_id": patient.strip(), "reason": reason}).encode()).decode(),
                 due_on=(datetime.now(UTC) + timedelta(days=30)).date())
             db.add(row)
@@ -144,7 +145,7 @@ class PrivacyService:
             return self.public(self.owned(db, tenant, identifier))
 
     def make_export(self, tenant: str, actor: str, identifier: str, patient: str, execution: str) -> None:
-        member, history = keys(patient, tenant, self.settings.hash_secret)
+        member, history = keys(patient, tenant, secret_value(self.settings.hash_secret))
         with self.sessions() as db:
             found, gaps = groups(db, tenant, member, history), coverage(db, tenant)
             rows = export_rows(found)
@@ -182,7 +183,7 @@ class PrivacyService:
             event(db, tenant, actor, "privacy_export_prepared", row.id)
 
     def delete_live(self, tenant: str, actor: str, identifier: str, patient: str, execution: str) -> None:
-        member, history = keys(patient, tenant, self.settings.hash_secret)
+        member, history = keys(patient, tenant, secret_value(self.settings.hash_secret))
         with self.sessions.begin() as db:
             db.execute(update(Tenant).where(Tenant.id == tenant).values(name=Tenant.name))
             row, policy = self.owned(db, tenant, identifier), db.get(DataPolicy, tenant)
@@ -196,7 +197,7 @@ class PrivacyService:
                 raise ApiError(409, "privacy_coverage", "Shared or unindexed artifacts require manual reconciliation",
                                [{"coverage_gaps": gaps}])
             found = groups(db, tenant, member, history)
-            request_hashes = [hash_identifier(c.claim_ref, self.settings.hash_secret) for c in found["claims"]]
+            request_hashes = [hash_identifier(c.claim_ref, secret_value(self.settings.hash_secret)) for c in found["claims"]]
             counts, files = erase(db, tenant, member, history, row.subject_hash, request_hashes)
             # Invalidate all earlier exports of this subject; encrypted evidence of the request is no longer needed.
             related = db.scalars(select(PrivacyRequest).where(PrivacyRequest.tenant_id == tenant,

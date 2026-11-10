@@ -1686,6 +1686,7 @@ export const en = {
   "err.api.operator_only": "This service is used by your hospital system with an API key, not by signing in.",
   "err.api.entitlements_stale": "This service cannot confirm your subscription with Teriaq right now. Please try again later or contact Teriaq.",
   "err.api.keys_from_control": "Keys for this service are issued by Teriaq. Contact Teriaq for a new key.",
+  "err.api.managed_by_control": "This service's organizations, subscriptions and plans are managed in Teriaq Control.",
   "err.api.subscription_expired": "This service's subscription has ended. Contact Teriaq to renew it.",
   "err.api.subscription_read_only": "The subscription has ended: you can still view and export, but not change anything until it is renewed.",
   "err.api.subscription_suspended": "This service is suspended for your organization. Contact Teriaq.",

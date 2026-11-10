@@ -1,5 +1,6 @@
 from datetime import UTC, date, datetime
 
+from rcm.config.settings import secret_value
 from rcm.data.privacy import hash_identifier
 from rcm.db.dictation_models import APPROVED, DRAFT, ClinicalDictationEncounter
 from rcm.db.world_models import Claim, ClaimDecision, ClaimDocument
@@ -10,7 +11,7 @@ DX = [{"code": "I20.0", "code_type": "ICD-10-AM", "official_english_description"
 
 
 def seed(client, settings, tenant="h1"):
-    member = hash_identifier("MRN-77", f"{settings.hash_secret}:{tenant}")
+    member = hash_identifier("MRN-77", f"{secret_value(settings.hash_secret)}:{tenant}")
     with client.app.state.sessions() as db:
         for ref, day in (("CLM-1", date(2026, 10, 20)), ("CLM-2", date(2026, 9, 1))):
             db.add(Claim(tenant_id=tenant, claim_ref=ref, member_key=member, payer="BUPA", encounter_type="emergency",

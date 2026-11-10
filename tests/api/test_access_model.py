@@ -7,6 +7,7 @@ import pytest
 from rcm.api.accounts import create_account
 from rcm.api.security import create_token
 from rcm.claims.service import ClaimsService
+from rcm.config.settings import secret_value
 from rcm.db.models import Site, Subscription, Tenant, UserAccount
 from rcm.db.world_models import Claim, ClaimDecision, ClaimItem
 from rcm.subscriptions.access import clear_cache
@@ -23,7 +24,7 @@ def claims(*refs: str) -> str:
 @pytest.fixture()
 def org(client, settings, monkeypatch):
     """Al Noor: two branches, recovery + claims bought for one branch, and people with different roles."""
-    client.app.state.claims = ClaimsService(client.app.state.sessions, None, settings.hash_secret)
+    client.app.state.claims = ClaimsService(client.app.state.sessions, None, secret_value(settings.hash_secret))
     monkeypatch.setattr(client.app.state.settings, "platform_tenant", "teriaq")
     clear_cache()
     with client.app.state.sessions() as db:
@@ -52,7 +53,7 @@ def org(client, settings, monkeypatch):
 
     def who(name):
         role = people[name][0] if name in people else "admin"
-        return {"Authorization": "Bearer " + create_token(settings.jwt_secret, name, "noor", role,
+        return {"Authorization": "Bearer " + create_token(secret_value(settings.jwt_secret), name, "noor", role,
                                                          console="admin" if role in ("admin", "branch_admin") else "app")}
     return client, ids, who
 
@@ -109,7 +110,7 @@ def test_a_branch_admin_manages_the_staff_of_their_branches_only(org):
 
 def test_a_service_bought_for_some_branches_covers_only_those(org):
     client, ids, who = org
-    owner = {"Authorization": "Bearer " + create_token(client.app.state.settings.jwt_secret, "khaled", "teriaq", "admin",
+    owner = {"Authorization": "Bearer " + create_token(secret_value(client.app.state.settings.jwt_secret), "khaled", "teriaq", "admin",
                                                        console="admin")}
     terms = {"starts_on": "2026-01-01", "ends_on": "2027-12-31", "sites_limit": 1, "monthly_price": 4500, "billing": "annual"}
     for service in ("claims", "recovery"):
@@ -156,7 +157,7 @@ def test_the_organization_may_ask_for_four_eyes(org):
 
 def test_the_owner_prices_a_selection_and_names_the_kind(org):
     client, _, _ = org
-    owner = {"Authorization": "Bearer " + create_token(client.app.state.settings.jwt_secret, "khaled", "teriaq", "admin",
+    owner = {"Authorization": "Bearer " + create_token(secret_value(client.app.state.settings.jwt_secret), "khaled", "teriaq", "admin",
                                                        console="admin")}
     bad = client.put("/v1/owner/pricing", headers=owner, json={"prices": {"claims": -5}})
     assert bad.status_code == 422 and bad.json()["error"]["code"] == "invalid_pricing"

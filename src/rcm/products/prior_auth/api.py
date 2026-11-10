@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from rcm.adapters.canonical import CanonicalRequest
 from rcm.api.schemas import PayerMemory, ScoreResponse
 from rcm.api.security import ApiError, User, require_role
+from rcm.config.settings import secret_value
 from rcm.db.aliases import load_aliases
 from rcm.db.member_history import MemberHistory
 from rcm.db.models import AuditLog, MemberEvent
@@ -56,7 +57,7 @@ def register_routes(app: FastAPI, get_db: Callable, get_service: Callable, store
                     found = memory.recall(line.payer, line.service_code, line.service_name) if line else None
                     out.payer_memory = PayerMemory(**found) if found else None
             try:
-                store(db, settings.hash_secret, body, result)
+                store(db, secret_value(settings.hash_secret), body, result)
             except Exception as exc:
                 db.rollback()
                 log.error("audit write failed: %s", type(exc).__name__)
@@ -98,7 +99,7 @@ def register_routes(app: FastAPI, get_db: Callable, get_service: Callable, store
     @app.delete("/v1/admin/member-history")
     def forget_member_history(request: Request, user: User = Depends(require_role("admin")), db: Session = Depends(get_db)):
         """Delete the tenant's whole cross-request history (repeat rules start again from the next request)."""
-        count = MemberHistory(app.state.sessions, settings.hash_secret).forget(user.tenant_id)
+        count = MemberHistory(app.state.sessions, secret_value(settings.hash_secret)).forget(user.tenant_id)
         db.add(AuditLog(tenant_id=user.tenant_id, user_id=user.user_id, action="member_history_deleted",
                         object_type="member_history", object_id=str(count), ip=_ip(request)))
         db.commit()

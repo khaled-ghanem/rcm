@@ -1,3 +1,6 @@
+from rcm.config.settings import secret_value
+
+
 def test_search_validate_and_review_queue(client, token):
     viewer, operator = token("viewer", "h1"), token("operator", "h1")
     found = client.get("/v1/codes/sbs/search", params={"q": "SGPT (ALT)", "category": "INVESTIGATIONS"}, headers=viewer).json()
@@ -23,7 +26,7 @@ def test_search_validate_and_review_queue(client, token):
 def test_the_claim_check_validates_sbs_codes(client, token, settings):
     from rcm.claims.service import ClaimsService
 
-    client.app.state.claims = ClaimsService(client.app.state.sessions, None, settings.hash_secret)
+    client.app.state.claims = ClaimsService(client.app.state.sessions, None, secret_value(settings.hash_secret))
     viewer = token("viewer", "h1")
     claim = {"payer": "BUPA", "service_date": "2026-03-01", "submitted_on": "2026-03-02",
              "items": [{"service_code": "INT-1", "service_name": "MRI LUMBAR SPINE WITHOUT CONTRAST", "quantity": 1,

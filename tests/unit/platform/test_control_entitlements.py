@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from rcm.api.security import create_token
+from rcm.config.settings import secret_value
 from rcm.control.app import create_control_app
 from rcm.control.models import ControlApiKey, OperatorAudit
 
@@ -102,7 +103,7 @@ def test_revoking_is_audited_with_its_reason_and_duplicates_are_refused(control)
 
 @pytest.mark.parametrize("method,path", NEW_ROUTES)
 def test_only_the_owner_reaches_the_new_routes(control, method, path):
-    other = create_token(control.app.state.settings.jwt_secret, "operator-admin", "other", "admin", console="admin")
+    other = create_token(secret_value(control.app.state.settings.jwt_secret), "operator-admin", "other", "admin", console="admin")
     for headers in ({"Authorization": ""}, {"Authorization": "Bearer " + other}):
         kwargs = {"json": {}} if method in {"post", "put"} else {}
         answer = getattr(control, method)(path, headers=headers, **kwargs)

@@ -7,6 +7,7 @@ import pytest
 from rcm.admin import mfa
 from rcm.api.accounts import create_account
 from rcm.api.security import create_token
+from rcm.config.settings import secret_value
 from rcm.db.models import AuditLog, Tenant, UserAccount
 
 PASSWORD = "correct horse battery"
@@ -86,7 +87,7 @@ def test_wrong_codes_are_limited_and_a_new_password_ends_the_ticket(people):
     ticket = login(people, "sara.admin").json()["mfa_token"]
     codes = [people.post("/v1/auth/mfa", json={"mfa_token": ticket, "code": f"{i:06d}"}).status_code for i in range(6)]
     assert codes[:5] == [401] * 5 and codes[5] == 429
-    admin = create_token(people.app.state.settings.jwt_secret, "ali.admin", "h1", "admin", console="admin")
+    admin = create_token(secret_value(people.app.state.settings.jwt_secret), "ali.admin", "h1", "admin", console="admin")
     with people.app.state.sessions() as db:
         sara = db.query(UserAccount).filter_by(username="sara.admin").one()
     people.put(f"/v1/admin/users/{sara.id}", headers=bearer(admin), json={"password": "a brand new passphrase"})
@@ -129,7 +130,7 @@ def test_people_manage_their_own_and_cannot_switch_off_what_is_required(people, 
     admin = bearer(enrol(people, "sara.admin")[2]["access_token"])
     refused = people.post("/v1/me/mfa/disable", headers=admin, json={"code": "123456"})
     assert refused.status_code == 409 and refused.json()["error"]["code"] == "mfa_required"
-    demo = bearer(create_token(people.app.state.settings.jwt_secret, "demo:abc", "h1", "operator"))
+    demo = bearer(create_token(secret_value(people.app.state.settings.jwt_secret), "demo:abc", "h1", "operator"))
     assert people.get("/v1/me/mfa", headers=demo).json()["error"]["code"] == "no_account"
 
 
@@ -144,7 +145,7 @@ def test_a_lost_phone_is_reset_by_another_admin_or_the_owner_never_by_support(pe
     reset = people.post(f"/v1/admin/users/{ids['sara.admin']}/mfa/reset", headers=ali)
     assert reset.status_code == 200 and reset.json()["mfa"] is False
     assert login(people, "sara.admin").json()["mfa"] == "enroll"  # she sets it up again
-    owner = bearer(create_token(people.app.state.settings.jwt_secret, "khaled", "teriaq", "admin", console="admin"))
+    owner = bearer(create_token(secret_value(people.app.state.settings.jwt_secret), "khaled", "teriaq", "admin", console="admin"))
     detail = people.get("/v1/owner/tenants/h1", headers=owner).json()
     assert {a["username"]: a["mfa"] for a in detail["admins"]} == {"sara.admin": False, "ali.admin": True}
     by_owner = people.post(f"/v1/owner/tenants/h1/users/{ids['ali.admin']}/mfa/reset", headers=owner)
@@ -152,7 +153,7 @@ def test_a_lost_phone_is_reset_by_another_admin_or_the_owner_never_by_support(pe
     with people.app.state.sessions() as db:
         who = [(a.user_id, a.action) for a in db.query(AuditLog).filter_by(action="mfa_reset")]
     assert ("ali.admin", "mfa_reset") in who and ("teriaq:khaled", "mfa_reset") in who
-    helper = bearer(create_token(people.app.state.settings.jwt_secret, "teriaq support", "h1", "admin",
+    helper = bearer(create_token(secret_value(people.app.state.settings.jwt_secret), "teriaq support", "h1", "admin",
                                  console="admin", support=1))
     for method, path, body in (("post", f"/v1/admin/users/{ids['nurse.ops']}/mfa/reset", None),
                                ("put", "/v1/admin/settings/mfa", {"policy": "all"}), ("get", "/v1/me/mfa", None)):

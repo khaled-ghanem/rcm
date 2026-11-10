@@ -183,6 +183,13 @@ being demoted or disabled (409 `workspace_owner`); another admin cannot reset th
   overwrite, prints only the path).
 - Never print `.env`, tokens, keys or patient data, in code, logs, commits or tool output.
 
+## Accepted risks
+
+Cloudflare terminates TLS in front of every host, so it sees an API key once, in Control's answer when the key
+is issued, and every entitlement snapshot (organizations, terms, key hashes, never keys). A signed snapshot
+can be replayed for up to 300 s, which can hold back a revocation by that long. A deployment checks its
+freshness at most every 10 s, so failing closed may lag by that much.
+
 ## Open gaps
 
 Tenant isolation is enforced by the application (no Postgres row-level security); web pages have no CSP; the

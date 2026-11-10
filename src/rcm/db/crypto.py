@@ -16,6 +16,7 @@ from typing import Any
 from sqlalchemy.types import JSON, TypeDecorator
 
 from rcm.config import get_settings
+from rcm.config.settings import secret_value
 
 
 class MissingKey(RuntimeError):
@@ -33,7 +34,7 @@ def _cipher(keys: str):
 
 
 def cipher():
-    return _cipher(get_settings().data_key)
+    return _cipher(secret_value(get_settings().data_key))
 
 
 def encrypting() -> bool:

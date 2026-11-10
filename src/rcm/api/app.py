@@ -40,6 +40,7 @@ from rcm.booking.routes import register_booking_routes
 from rcm.booking.service import BookingService
 from rcm.claims.service import ClaimsService
 from rcm.config import Settings, get_settings
+from rcm.config.settings import secret_value
 from rcm.data.privacy import hash_identifier
 from rcm.db.crypto import MissingKey
 from rcm.db.member_history import member_history
@@ -139,7 +140,7 @@ def create_app(
     docs = settings.env != "prod"
     app = FastAPI(title="RCM denial prevention", version="0.1.0", docs_url="/docs" if docs else None,
                   redoc_url=None, openapi_url="/openapi.json" if docs else None)
-    engine = make_engine(settings.database_url)
+    engine = make_engine(secret_value(settings.database_url))
     create_schema(engine)
     app.state.settings = settings
     app.state.sessions = make_session_factory(engine)
@@ -160,9 +161,9 @@ def create_app(
     # papers are read by rules here (the API waits for no model); their files are kept under the app's data_dir; the
     # clinical reviewer's model, when the owner switched it on, reads kept clinical papers afterwards, in shadow
         app.state.triage = TriageService(app.state.sessions, data_dir=settings.data_dir,
-                                         reviewer_client=reviewer_client(settings), secret=settings.hash_secret)
+                                         reviewer_client=reviewer_client(settings), secret=secret_value(settings.hash_secret))
     app.state.claims = ClaimsService(app.state.sessions,
-                                    settings.registry_dir if "claims" in products else None, settings.hash_secret)
+                                    settings.registry_dir if "claims" in products else None, secret_value(settings.hash_secret))
     app.state.store = configure_store(settings)  # S3 when a bucket is set (EC2), else data_dir
     app.state.privacy = PrivacyService(app.state.sessions, settings, app.state.store)
     app.state.dictation_limiter = RateLimiter(settings.dictation_per_minute, 60.0)
@@ -176,7 +177,7 @@ def create_app(
         app.state.dictation = DictationService(app.state.sessions, settings, lambda: app.state.service,
                                                llm_clients(settings)[0], store=app.state.store,
                                                predict="prior_auth" in products)
-    bootstrap_admin(app.state.sessions, settings.bootstrap_admin_username, settings.bootstrap_admin_password,
+    bootstrap_admin(app.state.sessions, settings.bootstrap_admin_username, secret_value(settings.bootstrap_admin_password),
                     settings.bootstrap_admin_tenant)
     try:
         seed_official(app.state.sessions)  # shared NPHIES / CHI sections of the knowledge base (idempotent)
@@ -381,7 +382,7 @@ def create_app(
         return request.app.state.settings.data_dir / "batches"
 
     register_batch_routes(app, get_db, _work_dir)
-    register_outcome_routes(app, get_db, _work_dir, settings.hash_secret)
+    register_outcome_routes(app, get_db, _work_dir, secret_value(settings.hash_secret))
 
     def _run_batch_task(batch_id: str, suffix: str, work_dir, lang: str) -> None:
         run_batch(batch_id, app.state.sessions, app.state.service, work_dir, suffix, lang, app.state.localizer)
@@ -417,7 +418,7 @@ def create_app(
         @app.post("/v1/dev/token")
         def dev_token(user_id: str = "dev", tenant_id: str = "demo", role: str = "admin"):
             console = "admin" if role == "admin" else "app"
-            return {"access_token": create_token(settings.jwt_secret, user_id, tenant_id, role, console=console)}
+            return {"access_token": create_token(secret_value(settings.jwt_secret), user_id, tenant_id, role, console=console)}
 
     restrict_routes(app, settings.product_profile)
     return app

@@ -5,6 +5,7 @@ import pytest
 from sqlalchemy import func, select
 
 from rcm.api.errors import ApiError
+from rcm.config.settings import secret_value
 from rcm.platform.metering.models import UsageOperation, UsagePlan, UsageSubject
 from rcm.platform.metering.service import Meter, limit_key
 
@@ -159,7 +160,7 @@ def test_subject_indexes_normalize_surrounding_whitespace(sessions, platform_set
     with sessions() as db:
         subjects = db.scalars(select(UsageSubject)).all()
         assert len(subjects) == 1
-        assert subjects[0].subject_hash == digest(platform_settings.hash_secret, "hospital", "subject", "patient-1")
+        assert subjects[0].subject_hash == digest(secret_value(platform_settings.hash_secret), "hospital", "subject", "patient-1")
 
 
 def test_each_key_has_its_own_minute_limit_next_to_the_organizations(sessions, platform_settings):

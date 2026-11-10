@@ -50,6 +50,7 @@ def write_env(path: Path) -> str:
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     temporary = path.with_name(path.name + ".tmp")
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    written = False
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as handle:
             handle.writelines(line + "\n" for line in lines)
@@ -58,9 +59,10 @@ def write_env(path: Path) -> str:
             os.fsync(handle.fileno())
         os.chmod(temporary, 0o600)
         os.replace(temporary, path)
-    except BaseException:
-        temporary.unlink(missing_ok=True)
-        raise
+        written = True
+    finally:
+        if not written:  # a failed write never leaves the private key behind in the temporary file
+            temporary.unlink(missing_ok=True)
     return public
 
 

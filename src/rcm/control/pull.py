@@ -14,7 +14,7 @@ from fastapi import FastAPI, Header, Request
 from sqlalchemy import select
 
 from rcm.api.errors import ApiError
-from rcm.config.settings import KEY_PREFIXES, SERVICE_PROFILES
+from rcm.config.settings import KEY_PREFIXES, SERVICE_PROFILES, secret_value
 from rcm.control.entitlements import epoch, version
 from rcm.control.keys import sign
 from rcm.control.models import ControlApiKey, Deployment, EntitlementPull, Organization, ServiceSubscription
@@ -64,7 +64,7 @@ def register_pull_route(app: FastAPI) -> None:
         settings = request.app.state.settings
         if not x_control_agent_key or len(x_control_agent_key) > 200:
             raise ApiError(401, "agent_unauthorized", "Invalid deployment credential")
-        key_hash = digest(settings.hash_secret, "control", "agent", x_control_agent_key)
+        key_hash = digest(secret_value(settings.hash_secret), "control", "agent", x_control_agent_key)
         at = datetime.now(UTC)
         with request.app.state.sessions.begin() as db:
             node = db.scalar(select(Deployment).where(Deployment.key_hash == key_hash, Deployment.enabled.is_(True)))

@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from rcm.api.app import create_app
+from rcm.config.settings import secret_value
 from rcm.db.models import ALLOWED_COLUMNS, ScoredLine
 
 
@@ -225,6 +226,6 @@ def test_prediction_audit_links_patient_rights_without_storing_the_raw_identifie
     assert response.status_code == 200
     with client.app.state.sessions() as db:
         stored = db.scalar(select(ScoredLine))
-        _, expected = keys("SYNTHETIC-LINK-MRN", "demo", settings.hash_secret)
+        _, expected = keys("SYNTHETIC-LINK-MRN", "demo", secret_value(settings.hash_secret))
         assert stored.member_key == expected
         assert "SYNTHETIC-LINK-MRN" not in str({c.name: getattr(stored, c.name) for c in stored.__table__.columns})

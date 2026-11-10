@@ -16,7 +16,7 @@ from rcm.api.errors import (  # noqa: F401  (re-exported: the routes import them
     ApiError,
     RateLimiter,
 )
-from rcm.config.settings import API_PROFILES, KEY_PREFIXES, LEGACY_KEY_PREFIX
+from rcm.config.settings import API_PROFILES, KEY_PREFIXES, LEGACY_KEY_PREFIX, secret_value
 from rcm.data.privacy import hash_identifier
 from rcm.db.models import ApiKey, UserAccount
 
@@ -85,14 +85,14 @@ def current_user(request: Request, authorization: str | None = Header(default=No
     from rcm.subscriptions.access import enforce
 
     if authorization and authorization.lower().startswith("bearer "):
-        user = decode_token(request.app.state.settings.jwt_secret, authorization.split(" ", 1)[1])
+        user = decode_token(secret_value(request.app.state.settings.jwt_secret), authorization.split(" ", 1)[1])
     elif x_api_key:
         if request.app.state.settings.product_profile == "control":
             raise ApiError(401, "unauthorized", "Use an operator sign-in session")
         from rcm.api.products import PROFILE_SERVICES
 
         settings = request.app.state.settings
-        user = authenticate(request.app.state.sessions, settings.hash_secret, x_api_key, request.url.path,
+        user = authenticate(request.app.state.sessions, secret_value(settings.hash_secret), x_api_key, request.url.path,
                             services=None if settings.product_profile == "suite"
                             else PROFILE_SERVICES[settings.product_profile])
         from rcm.platform.metering.service import limit_key

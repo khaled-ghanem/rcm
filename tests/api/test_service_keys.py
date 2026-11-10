@@ -11,6 +11,8 @@ from sqlalchemy import select
 
 from rcm.api.app import create_app
 from rcm.api.security import create_token, key_hash
+from rcm.config import Settings
+from rcm.config.settings import secret_value
 from rcm.control import keys as control_keys
 from rcm.control.app import create_control_app
 from rcm.db.models import ApiKey, AuditLog, PlatformSetting
@@ -40,7 +42,7 @@ def add_key(app, key, services, *, created_by="control", hashed=None):
 
 
 def person(app, tenant, role="admin", console="admin"):
-    return {"Authorization": "Bearer " + create_token(app.state.settings.jwt_secret, f"{role}-{tenant}", tenant, role,
+    return {"Authorization": "Bearer " + create_token(secret_value(app.state.settings.jwt_secret), f"{role}-{tenant}", tenant, role,
                                                        console=console)}
 
 
@@ -58,8 +60,8 @@ def test_a_service_key_is_compared_by_its_sha256_and_a_legacy_key_by_the_hmac(de
     app = deployment("claims")
     good, hmac_stored, legacy = "tq_cl_" + "g" * 32, "tq_cl_" + "h" * 32, "tq_live_" + "l" * 32
     add_key(app, good, ["claims"])
-    add_key(app, hmac_stored, ["claims"], hashed=key_hash(hmac_stored, app.state.settings.hash_secret))
-    add_key(app, legacy, ["claims"], created_by="admin", hashed=key_hash(legacy, app.state.settings.hash_secret))
+    add_key(app, hmac_stored, ["claims"], hashed=key_hash(hmac_stored, secret_value(app.state.settings.hash_secret)))
+    add_key(app, legacy, ["claims"], created_by="admin", hashed=key_hash(legacy, secret_value(app.state.settings.hash_secret)))
     with TestClient(app) as client:
         assert client.get("/v1/me", headers={"X-API-Key": good}).status_code == 200
         assert client.get("/v1/me", headers={"X-API-Key": hmac_stored}).status_code == 401
@@ -176,3 +178,48 @@ def test_documentation_calls_reserve_and_settle_usage(deployment, tmp_path):
     with app.state.sessions() as db:
         bucket = db.get(UsageBucket, ("teriaq", "documentation", period))
         assert (bucket.used, bucket.reserved, bucket.completed_requests) == (1, 0, 1)
+
+
+OWNER_WRITES = [
+    ("post", "/v1/owner/tenants", {"id": "hospital-b", "name": "Synthetic B",
+                                   "admin": {"username": "b.admin", "password": "a long admin password"}}),
+    ("put", "/v1/owner/tenants/hospital/services/prior_auth", {"starts_on": "2026-01-01", "ends_on": "2026-12-31"}),
+    ("delete", "/v1/owner/tenants/hospital/services/prior_auth", None),
+    ("put", "/v1/owner/tenants/hospital/api-plans/prior_auth", {"monthly_limit": 100}),
+]
+
+
+@pytest.mark.parametrize("method,url,body", OWNER_WRITES)
+def test_the_owner_console_defers_to_control_when_the_deployment_pulls(deployment, method, url, body):
+    app = deployment("prior_auth", control_agent_url="https://control.example.test/v1/control/ingest")
+    with TestClient(app) as client:
+        kwargs = {"json": body} if body is not None else {}
+        answer = getattr(client, method)(url, headers=person(app, "teriaq"), **kwargs)
+        assert answer.status_code == 409 and answer.json()["error"]["code"] == "managed_by_control"
+
+
+def test_the_suite_owner_console_is_unchanged_and_the_emergency_revoke_stays(deployment):
+    suite = deployment("suite", control_agent_url="https://control.example.test/v1/control/ingest")
+    with TestClient(suite) as client:
+        owner = person(suite, "teriaq")
+        assert client.post("/v1/owner/tenants", headers=owner, json=OWNER_WRITES[0][2]).status_code == 201
+        assert client.put("/v1/owner/tenants/hospital-b/api-plans/prior_auth", headers=owner,
+                          json={"monthly_limit": 100}).status_code == 200
+    pulling = deployment("prior_auth", control_agent_url="https://control.example.test/v1/control/ingest")
+    key = "tq_pa_" + "e" * 32
+    add_key(pulling, key, ["prior_auth"])
+    with TestClient(pulling) as client:
+        revoked = client.post(f"/v1/owner/tenants/hospital/api-keys/{key[:12]}/revoke", headers=person(pulling, "teriaq"),
+                              json={"reason": "Leaked in a support ticket"})
+        assert revoked.status_code == 200
+
+
+def test_settings_never_print_a_secret(settings):
+    secrets = {"control_agent_key": "tq_agent_SYNTHETIC_AGENT", "jwt_secret": "J" * 40, "hash_secret": "H" * 40,
+               "data_key": "SYNTHETIC_DATA_KEY", "database_url": "postgresql://teriaq:SYNTHETIC_PASSWORD@db/rcm",
+               "anthropic_api_key": "SYNTHETIC_ANTHROPIC", "paymob_hmac_secret": "SYNTHETIC_HMAC"}
+    loaded = Settings(_env_file=None, **secrets)
+    for text in (repr(loaded), str(loaded), str(loaded.model_dump())):
+        for value in secrets.values():
+            assert value not in text
+    assert secret_value(loaded.control_agent_key) == "tq_agent_SYNTHETIC_AGENT"

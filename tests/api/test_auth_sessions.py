@@ -10,6 +10,7 @@ from rcm.api import grants
 from rcm.api.accounts import create_account, hash_password
 from rcm.api.security import create_token
 from rcm.config import Settings
+from rcm.config.settings import secret_value
 from rcm.db.models import AuditLog, AuthGrant, Tenant, UserAccount
 
 PASSWORD = "correct horse battery"
@@ -118,7 +119,7 @@ def test_the_refresh_keeps_the_console_and_follows_the_current_role(people):
 def test_a_demo_sign_in_drops_a_refresh_cookie_left_behind(people, monkeypatch):
     login(people, "nurse.ops")
     monkeypatch.setattr(people.app.state.settings, "demo_tenant", "sandbox")
-    admin = bearer(create_token(people.app.state.settings.jwt_secret, "sara.admin", "h1", "admin", console="admin"))
+    admin = bearer(create_token(secret_value(people.app.state.settings.jwt_secret), "sara.admin", "h1", "admin", console="admin"))
     key = people.post("/v1/admin/demo-invites", json={"name": "Visitor", "organization": "X"}, headers=admin)
     assert key.status_code == 201, key.text
     demo = people.post("/v1/auth/demo", json={"key": key.json()["key"]})
@@ -157,7 +158,7 @@ def test_a_trusted_browser_skips_the_code_until_the_second_step_is_reset(people,
     with people.app.state.sessions() as db:
         last = db.query(AuditLog).filter_by(action="signed_in_app").order_by(AuditLog.id.desc()).first()
         assert last.detail == {"mfa": "trusted_browser"}
-    other = bearer(create_token(people.app.state.settings.jwt_secret, "ali.admin", "h1", "admin", console="admin"))
+    other = bearer(create_token(secret_value(people.app.state.settings.jwt_secret), "ali.admin", "h1", "admin", console="admin"))
     sara = account(people, "sara.admin")
     assert people.post(f"/v1/admin/users/{sara.id}/mfa/reset", headers=other).status_code == 200
     assert login(people, "sara.admin").json()["mfa"] == "enroll"  # a reset second step ends the trust
@@ -169,7 +170,7 @@ def test_trust_is_per_account_and_can_be_forgotten(people, enrolled):
     # a cookie made for one account opens nothing for another, even under that account's name
     with people.app.state.sessions() as db:
         other = db.query(UserAccount).filter_by(username="ali.admin").one()
-        other.mfa_secret = mfa.seal(mfa.new_secret(), people.app.state.settings.hash_secret)
+        other.mfa_secret = mfa.seal(mfa.new_secret(), secret_value(people.app.state.settings.hash_secret))
         db.commit()
     people.cookies.set(grants.device_cookie("ali.admin"), trusted)
     assert login(people, "ali.admin").json()["mfa"] == "verify"
@@ -207,8 +208,8 @@ def test_without_the_switch_an_admin_signs_in_with_the_password_alone(people):
 def test_the_owner_may_make_it_optional_for_one_organization(people, monkeypatch):
     monkeypatch.setattr(people.app.state.settings, "mfa_required", True)
     monkeypatch.setattr(people.app.state.settings, "platform_tenant", "teriaq")
-    owner = bearer(create_token(people.app.state.settings.jwt_secret, "khaled", "teriaq", "admin", console="admin"))
-    hospital_admin = bearer(create_token(people.app.state.settings.jwt_secret, "sara.admin", "h1", "admin", console="admin"))
+    owner = bearer(create_token(secret_value(people.app.state.settings.jwt_secret), "khaled", "teriaq", "admin", console="admin"))
+    hospital_admin = bearer(create_token(secret_value(people.app.state.settings.jwt_secret), "sara.admin", "h1", "admin", console="admin"))
     assert people.put("/v1/admin/settings/mfa", json={"policy": "optional"}, headers=hospital_admin).status_code == 422
     assert login(people, "sara.admin").json()["mfa"] == "enroll"
     assert people.put("/v1/owner/tenants/h1/mfa", json={"policy": "optional"}, headers=owner).status_code == 200

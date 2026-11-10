@@ -23,6 +23,7 @@ from rcm.api.security import ApiError, User, require_role
 from rcm.batch import storage
 from rcm.claims import ingest, mapping
 from rcm.claims.service import ClaimsService, NotFound
+from rcm.config.settings import secret_value
 from rcm.db.crypto import MissingKey
 from rcm.db.models import AuditLog
 from rcm.db.world_models import UploadProfile
@@ -196,7 +197,7 @@ def register_claims_routes(app: FastAPI) -> None:
         and `date_order` as the person confirmed them (saved under `profile_name` for next time), else a layout saved
         before, else the mapper's own proposal when it has no doubt; otherwise 422 `mapping_needed`."""
         content = await read_upload(file)
-        sessions, secret = request.app.state.sessions, request.app.state.settings.hash_secret
+        sessions, secret = request.app.state.sessions, secret_value(request.app.state.settings.hash_secret)
         scope = branches.scope_of(request, user, ("claims", "recovery"))
         site = None
         if kind == "claims":  # claims belong to a branch; approvals and coverage are the member's, hospital-wide

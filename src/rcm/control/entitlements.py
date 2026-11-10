@@ -22,7 +22,7 @@ from sqlalchemy.exc import IntegrityError
 
 from rcm.api.errors import ApiError
 from rcm.api.security import User
-from rcm.config.settings import KEY_PREFIXES
+from rcm.config.settings import KEY_PREFIXES, secret_value
 from rcm.control.models import ControlApiKey, OperatorAudit, Organization, ServiceSubscription
 from rcm.control.schemas import (
     ApiKeyIn,
@@ -87,7 +87,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     settings = control_settings(get_settings())
     reason = ReasonIn(reason=args.reason).reason
-    engine = make_engine(settings.database_url)
+    engine = make_engine(secret_value(settings.database_url))
     try:
         create_schema(engine, scope="control")
         with make_session_factory(engine).begin() as db:

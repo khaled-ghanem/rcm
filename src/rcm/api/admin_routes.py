@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 from rcm.admin import branches, invites, managers, mfa, network, support, training
 from rcm.api.accounts import AccountError, account_payload
 from rcm.api.security import ApiError, RateLimiter, User, create_token, require_manager, require_role
+from rcm.config.settings import secret_value
 from rcm.db.models import AuditLog, Invitation, Site, SupportSession, Tenant, TrainingRun, UserAccount
 from rcm.jsonutil import json_safe
 from rcm.logging import get_logger
@@ -221,7 +222,7 @@ def send_invitation(settings, row: Invitation, hospital: str, link: str | None) 
 def make_invitation(db: Session, settings, tenant_id: str, body: InvitationIn, by: str) -> dict:
     try:
         row, token = invites.create(db, tenant_id=tenant_id, email=body.email, role=body.role, created_by=by,
-                                    secret=settings.hash_secret, display_name=body.display_name,
+                                    secret=secret_value(settings.hash_secret), display_name=body.display_name,
                                     services=list(body.services) if body.services is not None else None,
                                     sites=body.sites, days=body.days, service_roles=body.service_roles)
     except AccountError as exc:
@@ -440,7 +441,7 @@ def register_admin_routes(app: FastAPI) -> None:
     def see_invitation(token: str, request: Request):
         accepts.check(_ip(request) or "unknown")
         with request.app.state.sessions() as db:
-            row = invites.find(db, token, request.app.state.settings.hash_secret)
+            row = invites.find(db, token, secret_value(request.app.state.settings.hash_secret))
             if row is None:
                 raise ApiError(404, "invalid_invitation", "This invitation link is not valid")
             return json_safe(invites.preview(db, row))
@@ -450,7 +451,7 @@ def register_admin_routes(app: FastAPI) -> None:
         accepts.check(_ip(request) or "unknown")
         settings = request.app.state.settings
         with request.app.state.sessions() as db:
-            row = invites.find(db, token, settings.hash_secret)
+            row = invites.find(db, token, secret_value(settings.hash_secret))
             if row is None:
                 raise ApiError(404, "invalid_invitation", "This invitation link is not valid")
             try:
@@ -463,7 +464,7 @@ def register_admin_routes(app: FastAPI) -> None:
             clear_cache()
             minutes = settings.session_minutes
             console = "app"
-            return {"access_token": create_token(settings.jwt_secret, account.username, account.tenant_id, account.role,
+            return {"access_token": create_token(secret_value(settings.jwt_secret), account.username, account.tenant_id, account.role,
                                                  minutes=minutes, console=console, name=account.display_name),
                     "token_type": "bearer", "expires_in": minutes * 60, "role": account.role, "console": console,
                     "account": json_safe(account_payload(account))}

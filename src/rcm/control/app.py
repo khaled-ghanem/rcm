@@ -13,6 +13,7 @@ from rcm.api.mfa_routes import register_mfa_routes
 from rcm.api.products import restrict_routes
 from rcm.api.security import User, require_role
 from rcm.config import Settings, get_settings
+from rcm.config.settings import secret_value
 from rcm.control import models  # noqa: F401 (registers control-only tables)
 from rcm.control.config import control_settings
 from rcm.control.routes import register_routes
@@ -29,11 +30,11 @@ def create_control_app(settings: Settings | None = None) -> FastAPI:
     platform = settings.platform_tenant
     configure_logging(settings.log_level, settings.log_json)
     app = FastAPI(title="Teriaq Control", version="0.1.0", docs_url=None, redoc_url=None, openapi_url=None)
-    engine = make_engine(settings.database_url)
+    engine = make_engine(secret_value(settings.database_url))
     create_schema(engine, scope="control")
     app.state.settings = settings
     app.state.sessions = make_session_factory(engine)
-    bootstrap_admin(app.state.sessions, settings.bootstrap_admin_username, settings.bootstrap_admin_password, platform)
+    bootstrap_admin(app.state.sessions, settings.bootstrap_admin_username, secret_value(settings.bootstrap_admin_password), platform)
     register_auth_routes(app)
     register_mfa_routes(app)
     install_http(app)

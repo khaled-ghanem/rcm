@@ -25,7 +25,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from sqlalchemy import select
 
-from rcm.config.settings import SERVICE_PROFILES
+from rcm.config.settings import SERVICE_PROFILES, secret_value
 from rcm.db.models import ApiKey, AuditLog, PlatformSetting, Subscription, Tenant
 from rcm.platform.metering.models import UsagePlan
 from rcm.platform.operations.agent import safe_endpoint
@@ -57,7 +57,7 @@ def fetch(settings, client: httpx.Client | None = None) -> dict:
     http = client or httpx.Client(timeout=10, follow_redirects=False)
     try:
         response = http.get(pull_url(settings.control_agent_url),
-                            headers={"X-Control-Agent-Key": settings.control_agent_key})
+                            headers={"X-Control-Agent-Key": secret_value(settings.control_agent_key)})
     except httpx.HTTPError:
         raise Rejected("unreachable") from None
     finally:
@@ -189,7 +189,7 @@ def sync_once(settings, sessions, client: httpx.Client | None = None) -> str:
     """Fetch, verify and apply; the outcome as a code ("applied", "unchanged" or a rejection reason)."""
     if settings.product_profile not in SERVICE_PROFILES:
         return "not_applicable"
-    if not settings.control_agent_url or not settings.control_agent_key:
+    if not settings.control_agent_url or not secret_value(settings.control_agent_key):
         return "not_configured"
     at = datetime.now(UTC)
     try:
@@ -198,6 +198,15 @@ def sync_once(settings, sessions, client: httpx.Client | None = None) -> str:
     except Rejected as rejected:
         log.warning("entitlements not applied: %s", rejected.reason)
         return rejected.reason
+
+
+def refuse_if_managed(settings) -> None:
+    """A single-service deployment that pulls from Control takes its organizations, subscriptions and plans from
+    there: the owner console may not change them locally (409 `managed_by_control`). The suite is unchanged."""
+    if settings.product_profile in SERVICE_PROFILES and settings.control_agent_url:
+        from rcm.api.errors import ApiError
+
+        raise ApiError(409, "managed_by_control", "This service's organizations and subscriptions are set in Teriaq Control")
 
 
 def stale(settings, sessions, at: datetime | None = None) -> bool:

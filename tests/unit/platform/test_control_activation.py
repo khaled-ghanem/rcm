@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.exc import OperationalError
 
+from rcm.config.settings import secret_value
 from rcm.control.app import create_control_app
 from rcm.control.models import Deployment, OperatorAudit
 from rcm.control.provision import provision
@@ -34,12 +35,12 @@ def test_bootstrap_registration_is_audited_and_never_copies_control_secrets(cont
     assert destination.stat().st_mode & 0o777 == 0o600
     assert destination.parent.stat().st_mode & 0o777 == 0o700
     values = dict(line.split("=", 1) for line in destination.read_text().splitlines() if not line.startswith("#"))
-    assert values["RCM_JWT_SECRET"] != settings.jwt_secret
-    assert values["RCM_HASH_SECRET"] != settings.hash_secret
+    assert values["RCM_JWT_SECRET"] != secret_value(settings.jwt_secret)
+    assert values["RCM_HASH_SECRET"] != secret_value(settings.hash_secret)
     assert "RCM_DATA_KEY" not in values and "RCM_BOOTSTRAP_ADMIN_PASSWORD" not in values
     with sessions() as db:
         row = db.get(Deployment, identifier)
-        assert row.key_hash == digest(settings.hash_secret, "control", "agent", values["RCM_CONTROL_AGENT_KEY"])
+        assert row.key_hash == digest(secret_value(settings.hash_secret), "control", "agent", values["RCM_CONTROL_AGENT_KEY"])
         audit = db.scalar(select(OperatorAudit).where(OperatorAudit.object_id == identifier))
         assert audit.actor == "bootstrap:deployment-registration"
         assert audit.detail["reason"] == "Initial deployment activation"
@@ -89,7 +90,7 @@ def test_control_self_report_file_does_not_override_maintenance_identity(control
 
 
 def test_reporter_reads_wal_but_denies_writes_even_on_writable_mount(platform_settings, sessions):
-    engine = worker.reporter_engine(platform_settings.database_url)
+    engine = worker.reporter_engine(secret_value(platform_settings.database_url))
     with engine.connect() as connection:
         assert connection.scalar(text("select count(*) from tenants")) == 0
         with pytest.raises(OperationalError, match="readonly"):

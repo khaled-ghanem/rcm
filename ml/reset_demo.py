@@ -28,6 +28,8 @@ from pathlib import Path
 
 from sqlalchemy import delete, select
 
+from rcm.config.settings import secret_value
+
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
@@ -120,7 +122,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     s = get_settings()
     configure_logging(s.log_level)
-    engine = make_engine(s.database_url)
+    engine = make_engine(secret_value(s.database_url))
     create_schema(engine)
     sessions = make_session_factory(engine)
     if not args.keep_visits:
@@ -134,7 +136,7 @@ def main(argv: list[str] | None = None) -> int:
     if code == 0:
         log.info("test cases written: %s", write_bench(sessions, args.tenant))
     if code == 0 and args.api:
-        log.info("sample files sent: %s", send_files(args.api.rstrip("/"), s.jwt_secret, args.tenant, export))
+        log.info("sample files sent: %s", send_files(args.api.rstrip("/"), secret_value(s.jwt_secret), args.tenant, export))
     return code
 
 

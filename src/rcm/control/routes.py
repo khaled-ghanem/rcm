@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 
 from rcm.api.errors import ApiError
 from rcm.api.security import User
+from rcm.config.settings import secret_value
 from rcm.control import alerts
 from rcm.control.entitlements import register_entitlement_routes
 from rcm.control.models import (
@@ -71,7 +72,7 @@ def register_routes(app: FastAPI) -> None:
                          "code": a.code, "severity": a.severity, "state": a.state, "first_seen": a.first_seen,
                          "last_seen": a.last_seen, "acknowledged_by": a.acknowledged_by, "detail": a.detail})
                                for a in active_alerts],
-                    "notifications": {"configured": bool(request.app.state.settings.control_webhook_url),
+                    "notifications": {"configured": bool(secret_value(request.app.state.settings.control_webhook_url)),
                         "pending": db.scalar(select(func.count()).select_from(Notification).where(Notification.state != "sent")) or 0}}
 
     @app.get("/v1/control/customers")
@@ -85,7 +86,7 @@ def register_routes(app: FastAPI) -> None:
     @app.post("/v1/control/deployments", status_code=201)
     def create_deployment(body: DeploymentIn, request: Request, user: User = Depends(require_owner)):
         with sessions(request).begin() as db:
-            row, key = register_deployment(db, body, request.app.state.settings.hash_secret, user.user_id)
+            row, key = register_deployment(db, body, secret_value(request.app.state.settings.hash_secret), user.user_id)
             return {**node_public(row), "agent_key": key}
 
     @app.post("/v1/control/deployments/{deployment_id}/rotate-key")
@@ -96,7 +97,7 @@ def register_routes(app: FastAPI) -> None:
             row = db.get(Deployment, str(deployment_id))
             if row is None:
                 raise ApiError(404, "not_found", "Deployment not found")
-            row.key_hash = digest(request.app.state.settings.hash_secret, "control", "agent", key)
+            row.key_hash = digest(secret_value(request.app.state.settings.hash_secret), "control", "agent", key)
             row.key_prefix = key[:16]
             audit(db, user.user_id, "agent_key_rotated", row.id, {"reason": body.reason} if body else {})
         return {"agent_key": key}
@@ -115,7 +116,7 @@ def register_routes(app: FastAPI) -> None:
     def ingest(body: Heartbeat, request: Request, x_control_agent_key: str = Header(default="")):
         if not x_control_agent_key or len(x_control_agent_key) > 200:
             raise ApiError(401, "agent_unauthorized", "Invalid deployment credential")
-        key_hash = digest(request.app.state.settings.hash_secret, "control", "agent", x_control_agent_key)
+        key_hash = digest(secret_value(request.app.state.settings.hash_secret), "control", "agent", x_control_agent_key)
         at, observed = datetime.now(UTC), utc(body.observed_at)
         if abs((at - observed).total_seconds()) > 300:
             raise ApiError(422, "telemetry_clock", "Deployment telemetry is outside the allowed clock window")

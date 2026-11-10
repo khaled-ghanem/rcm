@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from rcm.api.security import create_token
+from rcm.config.settings import secret_value
 from rcm.subscriptions.access import clear_cache
 from rcm.world import kb
 from rcm.world.base import BasePopulation
@@ -49,7 +50,7 @@ def test_no_route_answers_500_to_a_wrong_call(client, settings, small_world, mon
     claim = small_world.cases[0]["claim_ref"]
 
     def bearer(user, tenant, role, console="app"):
-        return {"Authorization": "Bearer " + create_token(settings.jwt_secret, user, tenant, role, 30, console=console)}
+        return {"Authorization": "Bearer " + create_token(secret_value(settings.jwt_secret), user, tenant, role, 30, console=console)}
 
     callers = {
         "outsider": bearer("x.admin", "elsewhere", "admin", "admin"),
