@@ -5,7 +5,6 @@ import { afterEach, vi } from "vitest";
 import type { Me } from "../shared/api/client";
 import App from "../app/App";
 import { AuthContext, type AuthState } from "../app/auth";
-import { forgetSiteSettings } from "../shared/hooks";
 import { LanguageProvider } from "../shared/i18n";
 import { AdminDemosPage } from "../app/pages/admin/AdminDemosPage";
 import { AdminUsersPage } from "../app/pages/admin/AdminUsersPage";
@@ -18,16 +17,7 @@ import { ServiceIntroPage } from "../site/pages/ServiceIntroPage";
 import SiteApp from "../site/SiteApp";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-afterEach(() => { vi.unstubAllGlobals(); window.localStorage.clear(); forgetSiteSettings(); delete window.paypal; });
-
-/** /v1/site as the booking service answers it (closed: no calendar connected). */
-function site(over: { fee?: number | null; open?: boolean; paypal?: string | null; email?: string | null; whatsapp?: string | null } = {}) {
-  return {
-    linkedin_url: null, contact_email: over.email ?? null, support_email: over.email ?? null, booking_fee_usd: over.fee ?? null,
-    whatsapp: over.whatsapp ?? null,
-    booking: { open: over.open ?? false, currency: "USD", slot_minutes: 45, paypal_client_id: over.paypal ?? null },
-  };
-}
+afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); window.localStorage.clear(); });
 
 function auth(me: Partial<Me> | null, over: Partial<AuthState> = {}): AuthState {
   return {
@@ -61,7 +51,11 @@ function mount(ui: React.ReactNode, path: string, value: AuthState, route = "*")
 
 describe("HomePage", () => {
   it("leads with recovery for three audiences, shows the whole platform, and offers the free Denial X-ray as the way in", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json(site({ whatsapp: "201014689818" }))));
+    // the site's settings are fixed at build time (site.config.ts): nothing is fetched
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    vi.stubEnv("VITE_WHATSAPP", "+20 101 468 9818");
+    vi.stubEnv("VITE_MEETING_MINUTES", "45");
     mount(<HomePage />, "/", auth(null));
     // the promise, with the market and its system named, and the brand line above it
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Get denied NPHIES claims paid before their deadline runs out");
@@ -102,10 +96,11 @@ describe("HomePage", () => {
       "/services/recovery", "/services/insights", "/services/prior-auth", "/services/claims", "/services/documentation",
     ]);
     expect(platform.getByRole("group", { name: /Recover/ })).toHaveTextContent("Start here");
-    // one call to action everywhere, its length from the booking service, WhatsApp beside it at the end
+    // one call to action everywhere, its length from the build, WhatsApp beside it at the end
     expect(screen.getAllByRole("link", { name: /Get a free Denial X-ray/ }).length).toBeGreaterThanOrEqual(3);
-    expect((await screen.findAllByText(/^45 minutes/, undefined, { timeout: 4000 })).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/^45 minutes/).length).toBeGreaterThan(0);
     expect(screen.getByRole("link", { name: /Chat with us on WhatsApp/ }).getAttribute("href")).toMatch(/^https:\/\/wa\.me\/201014689818\?text=Hello/);
+    expect(fetch).not.toHaveBeenCalled();
     expect(document.body.textContent).not.toMatch(/CEO|in-Kingdom hosting|certified by/i);  // nothing we cannot back
   });
 });
@@ -196,7 +191,6 @@ describe("App routes", () => {
 
 describe("navigation", () => {
   it("survives browsers whose scrollTo returns a Promise (an effect may only return a clean-up)", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json(site())));
     const original = window.scrollTo;
     window.scrollTo = (() => Promise.resolve()) as unknown as typeof window.scrollTo;
     try {
@@ -296,178 +290,41 @@ describe("AdminUsersPage", () => {
 });
 
 describe("BookPage", () => {
-  const SLOTS = ["2026-11-02T08:00:00Z", "2026-11-02T09:00:00Z", "2026-11-03T08:00:00Z"];
-  const held = { id: "a".repeat(32), status: "held", start: SLOTS[1], end: "2026-11-02T09:45:00Z", hold_until: null,
-    order_id: "ORDER1", meet_url: null, fee: 50, currency: "USD" };
+  const SCHEDULER = "https://calendar.google.com/calendar/appointments/schedules/AcZssZ0-synthetic";
 
-  /** A booking service: the routes the page calls, each call recorded with its body. */
-  function server(settings: ReturnType<typeof site>, answers: Record<string, () => Response> = {}) {
-    const calls: { path: string; body: unknown }[] = [];
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
-      const path = url.replace(/^https?:\/\/[^/]+/, "");
-      calls.push({ path, body: init?.body ? JSON.parse(String(init.body)) : null });
-      if (answers[path]) return answers[path]();
-      if (path === "/v1/site") return json(settings);
-      if (path === "/v1/booking/slots") return json({ slots: SLOTS, slot_minutes: 45 });
-      if (path === "/v1/booking") return json({ ...held, start: (calls[calls.length - 1].body as { start: string }).start }, 201);
-      if (path.endsWith("/confirm")) return json({ ...held, status: "confirmed", meet_url: "https://meet.google.com/abc-defg-hij" });
-      if (path.endsWith("/release")) return new Response(null, { status: 204 });
-      if (path.endsWith("/approved")) return json({ approved: false });
-      return json({ error: { code: "not_found", message: "no" } }, 404);
-    }));
-    return calls;
-  }
-
-  /** PayPal's buttons as a plain button: a click makes the order on our server, then approves it. */
-  function fakePayPal() {
-    window.paypal = {
-      Buttons: (opts) => ({
-        render: async (el: HTMLElement) => {
-          const b = document.createElement("button");
-          b.textContent = "Pay with PayPal";
-          b.onclick = async () => { await opts.onApprove({ orderID: await opts.createOrder() }); };
-          el.appendChild(b);
-        },
-        close: () => undefined,
-      }),
-    };
-  }
-
-  async function fillDetails() {
-    await userEvent.type(screen.getByLabelText(/Full name/), "Dr Sara");
-    await userEvent.type(screen.getByLabelText(/Work e-mail/), "sara@hospital.example");
-    await userEvent.type(screen.getByLabelText(/Hospital or organization/), "Al Noor Hospital");
-  }
-
-  it("books a paid meeting: Confirm works only after the payment is approved, and the price is said once", async () => {
-    const calls = server(site({ open: true, fee: 50, paypal: "pub-id", email: "ceo@teriaq.example" }));
-    fakePayPal();
+  it("shows the free booking page in a frame, with a plain link beside it, and fetches nothing", () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    vi.stubEnv("VITE_SCHEDULER_URL", SCHEDULER);
+    vi.stubEnv("VITE_CONTACT_EMAIL", "ceo@teriaq.example");
     mount(<BookPage />, "/book", auth(null), "/book");
-    // with a fee the title stops saying "free" (it says so once the booking service has answered)
-    expect(await screen.findByRole("heading", { level: 1, name: "A diagnosis session (45 minutes)" }, { timeout: 4000 })).toBeInTheDocument();
-    expect(await screen.findByText(/Only .*\$50.* to book/, undefined, { timeout: 4000 })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 3, name: "Pay the booking fee" })).toBeInTheDocument(); // a step, no price
-    expect(screen.getByText(/pay the booking fee\. Your booking is confirmed/)).toBeInTheDocument();
-    expect(screen.getAllByText(/Only .*\$/)).toHaveLength(1); // the meeting card only
-    expect(screen.getByRole("link", { name: /I have a demo key/ })).toHaveAttribute("href", "/login?key=1");
-    const confirm = screen.getByRole("button", { name: "Confirm booking" });
-    expect(confirm).toBeDisabled();
-    expect(screen.getByText("Choose a time and fill in your details to pay.")).toBeInTheDocument();
-
-    const times = await screen.findAllByRole("button", { pressed: false, name: /AM|PM/ });
-    await userEvent.click(times[1]);
-    expect(times[1]).toHaveAttribute("aria-pressed", "true");
-    await fillDetails();
-    expect(confirm).toBeDisabled(); // details and time alone are not enough: the fee first
-    await userEvent.click(await screen.findByRole("button", { name: "Pay with PayPal" }));
-    expect(await screen.findByText(/Payment approved/)).toBeInTheDocument();
-    expect(screen.getByText(/\$50.* is charged when you confirm/)).toBeInTheDocument();
-    const hold = calls.find((c) => c.path === "/v1/booking")!.body as Record<string, string>;
-    expect(hold).toMatchObject({ start: SLOTS[1], name: "Dr Sara", email: "sara@hospital.example", organization: "Al Noor Hospital", lang: "en" });
-    expect(hold.visitor_tz).toBeTruthy();
-
-    expect(confirm).toBeEnabled();
-    await userEvent.click(confirm);
-    expect(await screen.findByText("Your meeting is booked")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Open the video link/ })).toHaveAttribute("href", "https://meet.google.com/abc-defg-hij");
-    expect(calls.find((c) => c.path.endsWith("/confirm"))!.body).toEqual({ order_id: "ORDER1" });
-  });
-
-  it("waits on PayPal's window, and closing it keeps the time and the same order for the next try", async () => {
-    const calls = server(site({ open: true, fee: 50, paypal: "pub-id" }));
-    let order = "";
-    window.paypal = {
-      Buttons: (opts) => ({
-        render: async (el: HTMLElement) => {
-          const add = (text: string, act: () => Promise<void> | void) => {
-            const b = document.createElement("button");
-            b.textContent = text;
-            b.onclick = () => { void act(); };
-            el.appendChild(b);
-          };
-          add("Pay with PayPal", async () => { order = await opts.createOrder(); });
-          add("Close PayPal", () => opts.onCancel?.());
-          add("Approve in PayPal", () => opts.onApprove({ orderID: order }));
-        },
-        close: () => undefined,
-      }),
-    };
-    mount(<BookPage />, "/book", auth(null), "/book");
-    await userEvent.click((await screen.findAllByRole("button", { pressed: false, name: /AM|PM/ }, { timeout: 4000 }))[0]);
-    await fillDetails();
-    await userEvent.click(await screen.findByRole("button", { name: "Pay with PayPal" }));
-    expect(await screen.findByText(/Finish the payment in PayPal's window/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Close PayPal" }));
-    expect(screen.queryByText(/Finish the payment in PayPal's window/)).toBeNull();
-    expect(screen.getByRole("button", { name: "Confirm booking" })).toBeDisabled();
-    await userEvent.click(screen.getByRole("button", { name: "Pay with PayPal" }));
-    await userEvent.click(screen.getByRole("button", { name: "Approve in PayPal" }));
-    expect(await screen.findByText(/Payment approved/)).toBeInTheDocument();
-    expect(calls.filter((c) => c.path === "/v1/booking")).toHaveLength(1); // one time held, one order
-    expect(calls.some((c) => c.path.endsWith("/release"))).toBe(false);
-    expect(screen.getByRole("button", { name: "Confirm booking" })).toBeEnabled();
-  });
-
-  it("unlocks Confirm when PayPal's window closes as cancelled but PayPal has the approval", async () => {
-    const calls = server(site({ open: true, fee: 50, paypal: "pub-id" }), {
-      [`/v1/booking/${"a".repeat(32)}/approved`]: () => json({ approved: true }),
-    });
-    window.paypal = {
-      Buttons: (opts) => ({
-        render: async (el: HTMLElement) => {
-          const b = document.createElement("button");
-          b.textContent = "Pay with PayPal";
-          b.onclick = async () => { await opts.createOrder(); opts.onCancel?.(); };  // approved, but reported as a cancel
-          el.appendChild(b);
-        },
-        close: () => undefined,
-      }),
-    };
-    mount(<BookPage />, "/book", auth(null), "/book");
-    await userEvent.click((await screen.findAllByRole("button", { pressed: false, name: /AM|PM/ }, { timeout: 4000 }))[0]);
-    await fillDetails();
-    await userEvent.click(await screen.findByRole("button", { name: "Pay with PayPal" }));
-    expect(await screen.findByText(/Payment approved/)).toBeInTheDocument();
-    expect(calls.find((c) => c.path.endsWith("/approved"))!.body).toEqual({ order_id: "ORDER1" });
-    expect(screen.getByRole("button", { name: "Confirm booking" })).toBeEnabled();
-  });
-
-  it("a free booking needs no payment: Confirm books it at once", async () => {
-    server(site({ open: true, fee: 0 }), { "/v1/booking": () => json({ ...held, status: "confirmed", order_id: null, fee: null, meet_url: "https://meet.google.com/x" }, 201) });
-    mount(<BookPage />, "/book", auth(null), "/book");
-    expect(await screen.findByText("Free of charge", undefined, { timeout: 4000 })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { level: 1, name: "A free diagnosis session (45 minutes)" })).toBeInTheDocument();
-    expect(screen.getByText("45 minutes with Teriaq's team")).toBeInTheDocument(); // the session's length, no one's title
-    expect(document.body.textContent).not.toMatch(/CEO/);
-    expect(screen.queryByRole("heading", { name: "Pay the booking fee" })).toBeNull();
-    await userEvent.click((await screen.findAllByRole("button", { pressed: false, name: /AM|PM/ }))[0]);
-    await fillDetails();
-    const confirm = screen.getByRole("button", { name: "Confirm booking" });
-    expect(confirm).toBeEnabled();
-    await userEvent.click(confirm);
-    expect(await screen.findByText("Your meeting is booked")).toBeInTheDocument();
-  });
-
-  it("a time taken meanwhile asks for another and shows the free times again", async () => {
-    const calls = server(site({ open: true, fee: 0 }), {
-      "/v1/booking": () => json({ error: { code: "slot_taken", message: "That time is no longer free", details: [] } }, 409),
-    });
-    mount(<BookPage />, "/book", auth(null), "/book");
-    await userEvent.click((await screen.findAllByRole("button", { pressed: false, name: /AM|PM/ }, { timeout: 4000 }))[0]);
-    await fillDetails();
-    await userEvent.click(screen.getByRole("button", { name: "Confirm booking" }));
-    expect(await screen.findByText("That time was just taken. Please choose another.")).toBeInTheDocument();
-    await waitFor(() => expect(calls.filter((c) => c.path === "/v1/booking/slots")).toHaveLength(2));
-    expect(screen.getByRole("button", { name: "Confirm booking" })).toBeDisabled();
-  });
-
-  it("says booking opens soon until the calendar is connected", async () => {
-    server(site({ email: "ceo@teriaq.example" }));
-    mount(<BookPage />, "/book", auth(null), "/book");
-    expect(await screen.findByText("Online booking opens soon.", undefined, { timeout: 4000 })).toBeInTheDocument();
-    expect(screen.queryByText(/to book/)).toBeNull();
-    expect(screen.queryByRole("button", { name: "Confirm booking" })).toBeNull();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("A free diagnosis session (30 minutes)");
+    expect(screen.getByTitle("Teriaq's booking calendar")).toHaveAttribute("src", SCHEDULER);
+    const open = screen.getByRole("link", { name: "Open the booking calendar in a new tab" });
+    expect(open).toHaveAttribute("href", SCHEDULER);
+    expect(open).toHaveAttribute("rel", "noopener noreferrer");
     expect(screen.getByRole("link", { name: "ceo@teriaq.example" })).toHaveAttribute("href", "mailto:ceo@teriaq.example");
+    expect(document.body.textContent).not.toMatch(/PayPal|Paymob|fee/i);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("without a booking page offers the contact options, and never frames an address that is not https", () => {
+    vi.stubEnv("VITE_SCHEDULER_URL", "javascript:alert(1)");
+    vi.stubEnv("VITE_CONTACT_EMAIL", "ceo@teriaq.example");
+    vi.stubEnv("VITE_WHATSAPP", "201014689818");
+    mount(<BookPage />, "/book", auth(null), "/book");
+    expect(document.querySelector("iframe")).toBeNull();
+    expect(screen.getAllByText("Write to us or message us on WhatsApp, and we will agree a time with you.").length).toBeGreaterThan(0);
+    expect(screen.getByRole("link", { name: "ceo@teriaq.example" })).toHaveAttribute("href", "mailto:ceo@teriaq.example");
+    expect(screen.getByRole("link", { name: "Or message us on WhatsApp" }).getAttribute("href")).toMatch(/^https:\/\/wa\.me\/201014689818\?/);
+  });
+
+  it("says it in Arabic too", () => {
+    window.localStorage.setItem("rcm.lang", "ar");
+    vi.stubEnv("VITE_SCHEDULER_URL", SCHEDULER);
+    mount(<BookPage />, "/book", auth(null), "/book");
+    expect(screen.getByTitle("تقويم الحجز لدى ترياق")).toHaveAttribute("src", SCHEDULER);
+    expect(screen.getByRole("link", { name: "افتح تقويم الحجز في نافذة جديدة" })).toHaveAttribute("href", SCHEDULER);
   });
 });
 
@@ -484,11 +341,11 @@ describe("LegalPage", () => {
   });
 
   it("shows the privacy policy with the contact address and Google's Limited Use statement", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => json(site({ email: "ceo@teriaq.example" }))));
+    vi.stubEnv("VITE_CONTACT_EMAIL", "ceo@teriaq.example");
     mount(<LegalPage kind="privacy" />, "/privacy", auth(null), "/privacy");
     expect(screen.getByRole("heading", { level: 1, name: "Privacy policy" })).toBeInTheDocument();
     expect(screen.getByText(/Limited Use requirements/)).toBeInTheDocument();
-    expect((await screen.findAllByRole("link", { name: "ceo@teriaq.example" }, { timeout: 4000 }))[0]).toHaveAttribute("href", "mailto:ceo@teriaq.example");
+    expect(screen.getAllByRole("link", { name: "ceo@teriaq.example" })[0]).toHaveAttribute("href", "mailto:ceo@teriaq.example");
     expect(screen.getByRole("link", { name: /Terms of use/ })).toHaveAttribute("href", "/terms");
   });
 });

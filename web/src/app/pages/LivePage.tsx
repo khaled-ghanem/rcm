@@ -68,7 +68,7 @@ export function LivePage() {
       <div className="worklist-head">
         <div>
           <h2 id="live-h" className="view-title">{t("live.title")}</h2>
-          <p className="lede">{t("live.lede")}</p>
+          <p className="lede">{t("live.lede", { endpoint: "POST /v1/score" })}</p>{/* the path stays out of the shared dictionary: the site bundle carries no API path */}
         </div>
         <code className="endpoint" dir="ltr">POST /v1/score?lang={lang}</code>
       </div>

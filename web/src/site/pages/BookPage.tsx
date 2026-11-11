@@ -1,27 +1,11 @@
 import { useRef } from "react";
 import { Link } from "react-router-dom";
-import type { SiteSettings } from "../../shared/api/client";
 import { Icon, type IconName } from "../../shared/components/Icon";
-import { useReveal, useSiteSettings } from "../../shared/hooks";
+import { useReveal } from "../../shared/hooks";
 import { useT, useTitle, type MsgKey } from "../../shared/i18n";
 import { demoKeyHref } from "../../shared/links";
-import { BookingWidget, money } from "../components/BookingWidget";
 import { WhatsAppGlyph, useWhatsApp } from "../components/WhatsApp";
-
-function Fee({ site }: { site: SiteSettings }) {
-  const t = useT();
-  if (site.booking_fee_usd == null) return null;
-  const fee = site.booking_fee_usd;
-  return (
-    <li className="book-fee">
-      <span className="book-fact-icon"><Icon name="wallet" size={20} /></span>
-      <span>
-        <strong>{fee > 0 ? t("book.fact.fee", { fee: money(fee) }) : t("book.fact.free")}</strong>
-        {fee > 0 && <small>{t("book.fee.why")}</small>}
-      </span>
-    </li>
-  );
-}
+import { siteConfig } from "../site.config";
 
 const FACTS: { icon: IconName; key: MsgKey }[] = [
   { icon: "video", key: "book.fact.meeting" },
@@ -30,29 +14,25 @@ const FACTS: { icon: IconName; key: MsgKey }[] = [
   { icon: "key", key: "book.fact.key" },
 ];
 
+const STEPS: { icon: IconName; title: MsgKey; body: MsgKey }[] = [
+  { icon: "calendar", title: "book.step1.title", body: "book.step1.bodyFree" },
+  { icon: "video", title: "book.step2.title", body: "book.step2.body" },
+  { icon: "key", title: "book.step3.title", body: "book.step3.body" },
+];
+
 /**
- * The way in: book the free diagnosis session on this page (BookingWidget: the owner's free times from Google Calendar;
- * a fee, when one is set, paid before Confirm works), agree there on the Denial X-ray, then get a private demo key from
- * the admin console. The session's length is the booking service's slot length.
- * The fee, the booking's state and the contact address come from the booking service (rcm.booking), which runs apart
- * from the platform: the site and its booking work while the platform is down.
+ * The way in: book the free diagnosis session, agree there on the Denial X-ray, then get a private demo key from the
+ * admin console. The times are the owner's free booking page (a Google Calendar appointment schedule,
+ * VITE_SCHEDULER_URL), shown in a frame with a plain link beside it; without one the page offers the contact
+ * options. Nothing here calls a server of ours (docs/DECISIONS.md, D1).
  */
 export function BookPage() {
   const t = useT();
   const root = useRef<HTMLDivElement>(null);
   useReveal(root);
   useTitle(t("book.cta"));
-  const site = useSiteSettings();
+  const { schedulerUrl, contactEmail, meetingMinutes: minutes } = siteConfig();
   const whatsapp = useWhatsApp();
-  const paid = (site?.booking_fee_usd ?? 0) > 0;
-  const minutes = site?.booking?.slot_minutes ?? 30;
-  // with a fee, paying is a step of its own (the price itself is said once, on the meeting card); free, three steps
-  const steps: { icon: IconName; title: MsgKey; body: MsgKey }[] = [
-    { icon: "calendar", title: "book.step1.title", body: paid ? "book.step1.body" : "book.step1.bodyFree" },
-    ...(paid ? [{ icon: "wallet" as IconName, title: "book.stepPay.title" as MsgKey, body: "book.stepPay.body" as MsgKey }] : []),
-    { icon: "video", title: "book.step2.title", body: "book.step2.body" },
-    { icon: "key", title: "book.step3.title", body: "book.step3.body" },
-  ];
 
   return (
     <div ref={root} className="home book">
@@ -65,7 +45,7 @@ export function BookPage() {
               <span aria-current="page">{t("book.cta")}</span>
             </nav>
             <span className="eyebrow-chip" style={{ marginTop: "var(--s-5)" }}><span className="live-dot" />{t("book.eyebrow")}</span>
-            <h1 id="book-h">{t(paid ? "book.titlePaid" : "book.title", { minutes })}</h1>
+            <h1 id="book-h">{t("book.title", { minutes })}</h1>
             <p className="hero-tagline">{t("book.tagline")}</p>
             <div className="hero-ctas">
               <a href="#book-form" className="btn btn-gold btn-lg"><Icon name="calendar" size={20} />{t("book.pick")}</a>
@@ -78,7 +58,6 @@ export function BookPage() {
               {FACTS.map((f) => (
                 <li key={f.key}><span className="book-fact-icon"><Icon name={f.icon} size={20} /></span><span>{t(f.key, { minutes })}</span></li>
               ))}
-              {site && <Fee site={site} />}
             </ul>
           </aside>
         </div>
@@ -90,9 +69,9 @@ export function BookPage() {
             <span className="eyebrow"><Icon name="layers" size={18} />{t("book.steps.eyebrow")}</span>
             <h2 id="book-steps-h" className="section-title">{t("book.steps.title")}</h2>
           </header>
-          <ol className={`steps${steps.length === 4 ? " is-4" : ""}`}>
-            {steps.map((s, i) => (
-              <li key={i} className="step reveal">{/* a stable key: the step's wording changes when the fee arrives */}
+          <ol className="steps">
+            {STEPS.map((s, i) => (
+              <li key={s.title} className="step reveal">
                 <span className="step-badge"><Icon name={s.icon} size={26} /><span className="step-num">{i + 1}</span></span>
                 <h3>{t(s.title)}</h3>
                 <p>{t(s.body)}</p>
@@ -107,25 +86,31 @@ export function BookPage() {
           <header className="section-head reveal">
             <span className="eyebrow"><Icon name="calendar" size={18} />{t("book.form.eyebrow")}</span>
             <h2 id="book-form-h" className="section-title">{t("book.form.title")}</h2>
-            <p className="section-lede">{t(paid ? "book.form.lede" : "book.form.ledeFree")}</p>
+            <p className="section-lede">{t(schedulerUrl ? "book.form.ledeFree" : "book.form.direct")}</p>
             <ul className="book-trust">
-              {paid && <li><Icon name="lock" size={16} />{t("book.trust.secure")}</li>}
               <li><Icon name="bolt" size={16} />{t("book.trust.instant")}</li>
               <li><Icon name="video" size={16} />{t("book.trust.video")}</li>
             </ul>
           </header>
           <div className="book-frame reveal">
-            {site === undefined ? <p className="muted book-wait">{t("book.form.loading")}</p>
-              : site?.booking?.open ? <BookingWidget site={site} />
-              : (
-                <div className="book-soon">
-                  <span className="book-fact-icon"><Icon name="calendar" size={22} /></span>
-                  <p>{t("book.form.soon")}</p>
-                </div>
-              )}
-            {site?.contact_email && (
+            {schedulerUrl ? (
+              <>
+                <iframe className="book-scheduler" src={schedulerUrl} title={t("book.frame.title")} loading="lazy"
+                  referrerPolicy="strict-origin-when-cross-origin" />
+                <p className="book-contact">
+                  <Icon name="calendar" size={16} />
+                  <a href={schedulerUrl} target="_blank" rel="noopener noreferrer">{t("book.frame.open")}</a>
+                </p>
+              </>
+            ) : (
+              <div className="book-soon">
+                <span className="book-fact-icon"><Icon name="calendar" size={22} /></span>
+                <p>{t("book.form.direct")}</p>
+              </div>
+            )}
+            {contactEmail && (
               <p className="book-contact">
-                <Icon name="letter" size={16} />{t("book.form.contact")} <a href={`mailto:${site.contact_email}`} dir="ltr">{site.contact_email}</a>
+                <Icon name="letter" size={16} />{t("book.form.contact")} <a href={`mailto:${contactEmail}`} dir="ltr">{contactEmail}</a>
               </p>
             )}
             {whatsapp && (

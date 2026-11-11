@@ -1,50 +1,47 @@
-import { render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, vi } from "vitest";
-import { forgetSiteSettings } from "../shared/hooks";
 import { LanguageProvider } from "../shared/i18n";
-import { SignInPage, signInTarget } from "../site/pages/SignInPage";
-import { openPlatform, platformUp } from "../site/platform";
+import { SignInPage, signInHref } from "../site/pages/SignInPage";
 
-vi.mock("../site/platform", () => ({ platformUp: vi.fn(), openPlatform: vi.fn() }));
-afterEach(() => { vi.mocked(platformUp).mockReset(); vi.mocked(openPlatform).mockReset(); vi.unstubAllGlobals(); forgetSiteSettings(); });
+afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 function mount(path: string) {
-  return render(
-    <MemoryRouter initialEntries={[path]}>
-      <LanguageProvider><Routes><Route path="/signin" element={<SignInPage />} /></Routes></LanguageProvider>
-    </MemoryRouter>,
-  );
+  return render(<MemoryRouter initialEntries={[path]}><LanguageProvider><SignInPage /></LanguageProvider></MemoryRouter>);
 }
 
 describe("SignInPage", () => {
-  it("goes on to the platform's sign-in when its server answers, keeping the page asked for", async () => {
-    vi.mocked(platformUp).mockResolvedValue(true);
-    mount("/signin?next=%2Fclaims");
-    expect(screen.getByText("Opening the platform…")).toBeInTheDocument();
-    await waitFor(() => expect(openPlatform).toHaveBeenCalledWith("/login?next=%2Fclaims"));
-  });
-
-  it("says the platform is for subscribers and how to try Teriaq when its server does not answer", async () => {
-    vi.mocked(platformUp).mockResolvedValue(false);
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ support_email: "support@teriaq.example" }))));
-    mount("/signin");
-    expect(await screen.findByRole("heading", { level: 1, name: "The platform is for subscribers" })).toBeInTheDocument();
-    expect(screen.getByText("To try Teriaq, book a demo first.")).toBeInTheDocument();
+  it("leads to each web service's own host, the one asked for first, and fetches nothing", () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    mount("/signin?next=%2Finsights");
+    const rows = screen.getAllByRole("listitem").filter((li) => li.dataset.testid?.startsWith("signin-"));
+    expect(rows.map((li) => li.dataset.testid)).toEqual(["signin-insights", "signin-recovery"]);
+    expect(within(rows[0]).getByRole("link", { name: "Sign in" })).toHaveAttribute(
+      "href", "https://insights.teriaqhealth.com/login?next=%2Finsights");
+    expect(within(rows[1]).getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "https://recovery.teriaqhealth.com/login");
+    expect(within(rows[1]).getByRole("link", { name: "Admin sign-in" })).toHaveAttribute(
+      "href", "https://recovery.teriaqhealth.com/admin/login");
+    expect(screen.getByText(/are APIs/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Get a free Denial X-ray/ })).toHaveAttribute("href", "/book");
-    expect(screen.getByRole("link", { name: /I have a demo key/ })).toHaveAttribute("href", "/login?key=1");
-    const contact = await screen.findByRole("link", { name: "Contact your administrator" });
-    expect(contact.getAttribute("href")).toBe("mailto:support@teriaq.example?subject=Teriaq%20platform%20access");
-    expect(openPlatform).not.toHaveBeenCalled();
-    vi.mocked(platformUp).mockResolvedValue(true);
-    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    await waitFor(() => expect(openPlatform).toHaveBeenCalledWith("/login"));
+    expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("opens the admin door when asked, and never sends anyone to another site", () => {
-    expect(signInTarget(new URLSearchParams("to=admin"))).toBe("/admin/login");
-    expect(signInTarget(new URLSearchParams("next=//evil.example"))).toBe("/login");
-    expect(signInTarget(new URLSearchParams("next=https://evil.example"))).toBe("/login");
+  it("takes the hosts and the support address from the build", () => {
+    vi.stubEnv("VITE_RECOVERY_URL", "https://recovery.example.test/");
+    vi.stubEnv("VITE_SUPPORT_EMAIL", "help@teriaq.example");
+    mount("/signin");
+    expect(within(screen.getByTestId("signin-recovery")).getByRole("link", { name: "Sign in" }))
+      .toHaveAttribute("href", "https://recovery.example.test/login");
+    expect(screen.getByRole("link", { name: "Contact your administrator" }).getAttribute("href")).toMatch(/^mailto:help@teriaq\.example\?subject=/);
+  });
+
+  it("opens the admin door when asked, and never sends anyone to another site or another service's page", () => {
+    const host = "https://recovery.teriaqhealth.com";
+    expect(signInHref(host, "recovery", new URLSearchParams("to=admin"))).toBe(`${host}/admin/login`);
+    expect(signInHref(host, "recovery", new URLSearchParams("next=/recovery/report"))).toBe(`${host}/login?next=%2Frecovery%2Freport`);
+    expect(signInHref(host, "recovery", new URLSearchParams("next=//evil.example"))).toBe(`${host}/login`);
+    expect(signInHref(host, "recovery", new URLSearchParams("next=https://evil.example"))).toBe(`${host}/login`);
+    expect(signInHref(host, "recovery", new URLSearchParams("next=/insights"))).toBe(`${host}/login`);
   });
 });

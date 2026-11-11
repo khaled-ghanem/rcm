@@ -31,6 +31,20 @@ function shareTags(siteUrl: string): Plugin {
   };
 }
 
+/**
+ * Cloudflare Web Analytics on the marketing site only, and only when VITE_CF_ANALYTICS_TOKEN is set: its beacon
+ * counts page views without cookies. Added to the page at build time, so the site's own code calls nothing.
+ */
+function analytics(mode: string, token: string): Plugin {
+  // a token is letters and digits; anything else is refused rather than written into the page
+  if (token && !/^[A-Za-z0-9]+$/.test(token)) throw new Error("VITE_CF_ANALYTICS_TOKEN must be letters and digits");
+  const beacon = `<script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "${token}"}'></script>`;
+  return {
+    name: "teriaq-analytics",
+    transformIndexHtml: (html) => (mode === "site" && token ? html.replace("</body>", `  ${beacon}\n  </body>`) : html),
+  };
+}
+
 // Builds from one project (docs/ARCHITECTURE.md, "Web app"): `vite build --mode app` -> dist/app (the platform, also the
 // demo), `--mode site` -> dist/site (the marketing site, static), `--mode control`, and the single-service platforms
 // `--mode recovery` and `--mode insights` (src/shared/target.ts). `.env.app` / `.env.site` set VITE_TARGET; the other
@@ -40,7 +54,8 @@ const DEFINED = new Set(["control", "recovery", "insights"]);
 export default defineConfig(({ mode }) => ({
   define: DEFINED.has(mode) ? { "import.meta.env.VITE_TARGET": JSON.stringify(mode) } : {},
   base: mode === "site" ? "/" : process.env.APP_BASE ?? "/",
-  plugins: [react(), shareTags(loadEnv(mode, ".", "VITE_").VITE_SITE_URL ?? "")],
+  plugins: [react(), shareTags(loadEnv(mode, ".", "VITE_").VITE_SITE_URL ?? ""),
+    analytics(mode, (process.env.VITE_CF_ANALYTICS_TOKEN ?? loadEnv(mode, ".", "VITE_").VITE_CF_ANALYTICS_TOKEN ?? "").trim())],
   server: { proxy: { "/v1": target, "/healthz": target } },
   build: { outDir: `dist/${DEFINED.has(mode) || mode === "site" ? mode : "app"}`, emptyOutDir: true },
   test: {
