@@ -111,6 +111,11 @@ questions in [DECISIONS.md](DECISIONS.md). The current refactor steps are in
 - A deployment that rejects every snapshot (a rotated signing key, a wrong RCM_CONTROL_PUBLIC_KEY) still counts as
   pulled in Control, so no alert fires. Report the last pull outcome in the heartbeat and alert on rejections.
 - The demo's API holds the reporter's agent key to pull demo keys; give pulls their own pull-only key.
+- Control's service deploy moves to its next step only when the page or the action list is read; let Control's
+  maintenance worker drive provision, routes and deploy so a closed page never stalls a deploy.
+- The APIs behind the gateway ignore X-Forwarded-Prefix: set FastAPI's root_path from it so OpenAPI paths are
+  right under /prior-auth/, /claims/, /documentation/.
+- The gateway's files come from the clone's current checkout at provision time; take them from the release tag.
 
 ## Web
 
