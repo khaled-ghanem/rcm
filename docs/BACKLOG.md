@@ -108,6 +108,9 @@ questions in [DECISIONS.md](DECISIONS.md). The current refactor steps are in
 - A signed licence for a dedicated copy.
 - Remove unused code: settings `llm_enabled`, `llm_base_url`, `advise_timeout_ms`, `alert_webhook_url`,
   `redis_url`; the API key cache in `src/rcm/platform/identity.py` (lookups are live) (MASTER_PLAN step 1.5).
+- A deployment that rejects every snapshot (a rotated signing key, a wrong RCM_CONTROL_PUBLIC_KEY) still counts as
+  pulled in Control, so no alert fires. Report the last pull outcome in the heartbeat and alert on rejections.
+- The demo's API holds the reporter's agent key to pull demo keys; give pulls their own pull-only key.
 
 ## Web
 
