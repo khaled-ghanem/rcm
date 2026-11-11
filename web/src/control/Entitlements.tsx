@@ -32,7 +32,7 @@ export function subscriptionState(s: Pick<ServiceSubscription, "status" | "start
   return today <= grace.toISOString().slice(0, 10) ? "grace" : "expired";
 }
 
-function Dialog({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
+export function Dialog({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const t = useControlText();
   useEffect(() => {
@@ -44,11 +44,11 @@ function Dialog({ title, children, close }: { title: string; children: ReactNode
     <header><h2>{title}</h2><button className="btn btn-sm" type="button" onClick={close}>{t("close")}</button></header>{children}</dialog>;
 }
 
-function Table({ headers, children }: { headers: string[]; children: ReactNode }) {
+export function Table({ headers, children }: { headers: string[]; children: ReactNode }) {
   return <div className="ctl-table-wrap"><table className="ctl-table"><thead><tr>{headers.map((h, i) => <th key={i} scope="col">{h}</th>)}</tr></thead><tbody>{children}</tbody></table></div>;
 }
 
-function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+export function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
   return <section className="ctl-section"><header><h2>{title}</h2>{action}</header>{children}</section>;
 }
 

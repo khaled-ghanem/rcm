@@ -1,8 +1,9 @@
-"""The entitlement pull: each product deployment fetches its own service's slice, signed with Control's Ed25519 key.
+"""The pulls: each product deployment fetches its own service's slice, the demo its demo keys, signed with Control's key.
 
 The deployment authenticates with its agent key (the one it reports with). The answer is the canonical JSON text of
 the snapshot and its signature; the deployment verifies both before applying anything
-(rcm.platform.operations.entitlements). Hashes of API keys travel, never keys. Control never calls into a product.
+(rcm.platform.operations.entitlements, rcm.platform.operations.demo_keys). Hashes of keys travel, never keys. Control
+never calls into a product.
 """
 
 from __future__ import annotations
@@ -14,9 +15,17 @@ from fastapi import FastAPI, Header, Request
 from sqlalchemy import select
 
 from rcm.config.settings import KEY_PREFIXES, SERVICE_PROFILES, secret_value
+from rcm.control.demo_keys import demo_version
 from rcm.control.entitlements import epoch, version
 from rcm.control.keys import sign
-from rcm.control.models import ControlApiKey, Deployment, EntitlementPull, Organization, ServiceSubscription
+from rcm.control.models import (
+    ControlApiKey,
+    ControlDemoInvite,
+    Deployment,
+    EntitlementPull,
+    Organization,
+    ServiceSubscription,
+)
 from rcm.platform.errors import ApiError
 from rcm.platform.metering.service import digest, utc
 
@@ -53,8 +62,51 @@ def snapshot(db, service: str, deployment_id: str, at: datetime) -> dict:
     }
 
 
+DEMO = "demo"  # the "service" a demo snapshot names: it can never pass for a service's entitlements
+
+
+def demo_snapshot(db, deployment_id: str, at: datetime) -> dict:
+    """The demo keys the demo deployment enforces: hashes, never keys. Its own version (the demo-key audit rows)."""
+    rows = db.scalars(select(ControlDemoInvite).order_by(ControlDemoInvite.created_at)).all()
+    return {
+        "format": 2, "kind": "demo_keys", "service": DEMO, "deployment_id": deployment_id,
+        "version": demo_version(db), "epoch": epoch(db), "issued_at": at.isoformat(),
+        "keys": [{"name": r.name, "organization": r.organization, "email": r.email, "prefix": r.prefix,
+                  "sha256": r.sha256, "expires_at": _moment(r.expires_at), "revoked_at": _moment(r.revoked_at)}
+                 for r in rows],
+    }
+
+
 def canonical(payload: dict) -> bytes:
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+
+
+def _agent(db, settings, header: str) -> Deployment:
+    """The enabled deployment this agent key belongs to; 401 otherwise."""
+    if not header or len(header) > 200:
+        raise ApiError(401, "agent_unauthorized", "Invalid deployment credential")
+    node = db.scalar(select(Deployment).where(
+        Deployment.key_hash == digest(secret_value(settings.hash_secret), "control", "agent", header),
+        Deployment.enabled.is_(True)))
+    if node is None:
+        raise ApiError(401, "agent_unauthorized", "Invalid deployment credential")
+    return node
+
+
+def _signed(settings, payload: dict) -> dict:
+    private = settings.control_signing_key.get_secret_value()
+    if not private:
+        raise ApiError(503, "signing_key_missing", "Control has no signing key")
+    body = canonical(payload)
+    return {"payload": body.decode(), "signature": sign(body, private)}
+
+
+def _record(db, node: Deployment, at: datetime, version: int) -> None:
+    pull = db.get(EntitlementPull, node.id)
+    if pull is None:
+        db.add(EntitlementPull(deployment_id=node.id, pulled_at=at, version=version))
+    else:
+        pull.pulled_at, pull.version = at, version
 
 
 def register_pull_route(app: FastAPI) -> None:
@@ -62,24 +114,26 @@ def register_pull_route(app: FastAPI) -> None:
     def entitlements(request: Request, x_control_agent_key: str = Header(default="")):
         """The calling deployment's own service, signed. Authenticated by the deployment's agent key."""
         settings = request.app.state.settings
-        if not x_control_agent_key or len(x_control_agent_key) > 200:
-            raise ApiError(401, "agent_unauthorized", "Invalid deployment credential")
-        key_hash = digest(secret_value(settings.hash_secret), "control", "agent", x_control_agent_key)
         at = datetime.now(UTC)
         with request.app.state.sessions.begin() as db:
-            node = db.scalar(select(Deployment).where(Deployment.key_hash == key_hash, Deployment.enabled.is_(True)))
-            if node is None:
-                raise ApiError(401, "agent_unauthorized", "Invalid deployment credential")
+            node = _agent(db, settings, x_control_agent_key)
             if node.product not in SERVICE_PROFILES:
                 raise ApiError(409, "no_service_profile", "Only a single-service deployment pulls entitlements")
-            private = settings.control_signing_key.get_secret_value()
-            if not private:
-                raise ApiError(503, "signing_key_missing", "Control has no signing key")
             payload = snapshot(db, node.product, node.id, at)
-            pull = db.get(EntitlementPull, node.id)
-            if pull is None:
-                db.add(EntitlementPull(deployment_id=node.id, pulled_at=at, version=payload["version"]))
-            else:
-                pull.pulled_at, pull.version = at, payload["version"]
-        body = canonical(payload)
-        return {"payload": body.decode(), "signature": sign(body, private)}
+            answer = _signed(settings, payload)
+            _record(db, node, at, payload["version"])
+        return answer
+
+    @app.get("/v1/control/demo-keys")
+    def demo_keys(request: Request, x_control_agent_key: str = Header(default="")):
+        """The demo keys, signed, for the deployment registered as the demo (a suite deployment, environment demo)."""
+        settings = request.app.state.settings
+        at = datetime.now(UTC)
+        with request.app.state.sessions.begin() as db:
+            node = _agent(db, settings, x_control_agent_key)
+            if node.product != "suite" or node.environment != "demo":
+                raise ApiError(409, "no_demo_deployment", "Only the demo deployment pulls demo keys")
+            payload = demo_snapshot(db, node.id, at)
+            answer = _signed(settings, payload)
+            _record(db, node, at, payload["version"])
+        return answer

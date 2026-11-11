@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 
 from rcm.config.settings import secret_value
 from rcm.control import alerts
+from rcm.control.demo_keys import register_demo_key_routes
 from rcm.control.entitlements import register_entitlement_routes
 from rcm.control.models import (
     Alert,
@@ -48,7 +49,8 @@ def node_public(node: Deployment, at: datetime | None = None, pulled_at: datetim
 
 def register_routes(app: FastAPI) -> None:
     register_entitlement_routes(app)  # organizations, subscriptions, API keys (rcm.control.entitlements)
-    register_pull_route(app)  # each deployment's signed snapshot (rcm.control.pull)
+    register_demo_key_routes(app)  # the owner's demo keys (rcm.control.demo_keys)
+    register_pull_route(app)  # each deployment's signed snapshot, the demo's keys (rcm.control.pull)
 
     def sessions(request):
         return request.app.state.sessions

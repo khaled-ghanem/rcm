@@ -9,15 +9,20 @@ tested. There is no staging environment, no Saudi hosting and no real patient da
 
 ## Servers
 
-One server since 2026-11-11 (MASTER_PLAN phase 3): `teriaq-dev-ec2` (`INSTANCE` in the Makefile), AWS EC2 in
-us-east-1, m7i-flex.large, 2 vCPU, 8 GiB, 60 GB disk, 4 GiB swap, no GPU. It runs the demo
-(demo.teriaqhealth.com) and Control (control.teriaqhealth.com). Services for a client are deployed only when
-the client subscribes (docs/DECISIONS.md, 2026-11-11). The owner may stop the server when it is not needed: the
-demo and Control stop with it, the landing page (Cloudflare Pages) stays up.
+Two servers since 2026-11-11, both AWS EC2 in us-east-1, neither with an inbound port:
 
-- No inbound port is open: security group `teriaq-dev-ssh` has no inbound rule. The public hostnames come
-  through the remotely managed Cloudflare Tunnel `teriaq-app` (cloudflared on the host); its routes are
-  managed in Cloudflare, not in the repo.
+- `teriaq-dev-ec2` (`INSTANCE` in the Makefile, ssh alias `teriaq`): m7i-flex.large, 2 vCPU, 8 GiB, 60 GB disk,
+  4 GiB swap. It runs the demo (demo.teriaqhealth.com) and, later, a client's services, deployed only when the
+  client subscribes (docs/DECISIONS.md, 2026-11-11). The owner may stop it when unused.
+- `teriaq-control` (ssh alias `teriaq-control`): t4g.small (ARM), 2 GiB plus 2 GiB swap, 20 GB encrypted disk,
+  always on. It runs Control (control.teriaqhealth.com) from `/srv/teriaq/control` with its own tunnel
+  `teriaq-control`, so stopping the main server never stops Control. Control's signing public key is
+  `AoR2JkGNebTsf3Jv0rjX7T2zux8yFfWAsKwhSEnyByI=`; the private key is in `/srv/teriaq/control/private/control.env`.
+- The landing page is on Cloudflare Pages and does not depend on either server.
+
+- No inbound port is open: security groups `teriaq-dev-ssh` and `teriaq-control` have no inbound rule. The
+  public hostnames come through remotely managed Cloudflare Tunnels (`teriaq-app` on the main server for the
+  demo, `teriaq-control` for Control); their routes are managed in Cloudflare, not in the repo.
 - The laptop reaches the server through AWS Session Manager: `scripts/ssh_config` runs ssh over
   `aws ssm start-session` (the role `teriaq-dev-ec2` has `AmazonSSMManagedInstanceCore`; the laptop needs
   session-manager-plugin). The host key is pinned as `teriaq-dev`. The internet address of the laptop no
@@ -38,8 +43,8 @@ demo and Control stop with it, the landing page (Cloudflare Pages) stays up.
 
 | Project | File | Folder on the host | Services (memory, loopback port) |
 |---|---|---|---|
-| `teriaq-demo` | `docker/deployments/demo/compose.yml` | `/srv/teriaq/demo` | `api` (1600m, 8101), `reset` (900m, nightly), `web` (64m, 8180) |
-| `teriaq-control` | `docker/products/control.yml` | `~/teriaq-control/releases/<commit>` | `api` (512m, 8013), `maintenance`, `web` (8083) |
+| `teriaq-demo` | `docker/deployments/demo/compose.yml` | `/srv/teriaq/demo` | `api` (1600m, 8101), `reset` (900m, nightly), `reporter` (384m), `web` (64m, 8180) |
+| `teriaq-control` | `docker/products/control.yml` + `control-runtime.yml` | `/srv/teriaq/control` on the Control server | `api` (512m, 8013), `maintenance`, `web` (8083) |
 | product template | `docker/products/compose.yml` | per client, from step 3.5 | `api` (8011), `web` (8081), `maintenance` |
 
 Control's runtime overrides (image, limits, proxy, self-report agent) are in
@@ -48,7 +53,8 @@ Control's runtime overrides (image, limits, proxy, self-report agent) are in
 - Demo `api`: profile `suite`, `RCM_DEMO_TENANT=sandbox`, `REQUIRE_MFA=0`, SQLite on a volume, inline batches.
   `reset` runs `ml/reset_demo.py` every night (see BACKLOG: its two sample files fail to post). The demo has no
   local model; its provider is set by `make demo-llm-key` (Gemini by default, synthetic data only).
-- The demo has no reporter yet, so Control does not list it (BACKLOG).
+- The demo's `reporter` sends heartbeats and host, database and backup reports to Control as deployment `Demo`
+  (agent identity in `/srv/teriaq/demo/reporter.env`, made by `rcm.control.provision`).
 - Product template: LLM off, reviewer off, `REQUIRE_MFA=1`, no demo tenant, SQLite, models mounted read-only.
   It needs `RCM_DEPLOYMENT_NAME`, `RCM_ENV_FILE` and `RCM_PRODUCT_PROFILE`. It starts no reminder worker.
 - `make local-docker` (`docker/docker-compose.yml`) is for a laptop only: Postgres :5433, API :8001, web
@@ -178,6 +184,17 @@ Volumes: subscriber `runtime-data`, `appdata`, `batches` (+ read-only models and
   `RCM_ENTITLEMENT_SYNC_SECONDS` (60) with its agent key and verifies it with `RCM_CONTROL_PUBLIC_KEY`. In
   prod it fails closed (503 `entitlements_stale`) when no snapshot has verified for
   `RCM_ENTITLEMENT_GRACE_HOURS` (72). Each key may make `RCM_API_KEY_PER_MINUTE` (60) metered calls a minute.
+- Demo keys are issued in Control (page "Demo keys"). The demo's `api` pulls them every
+  `RCM_ENTITLEMENT_SYNC_SECONDS` once it has three settings, all set in `/srv/teriaq/demo/compose.env` (the
+  file the `api` already reads): `RCM_CONTROL_AGENT_URL` and `RCM_CONTROL_AGENT_KEY`, the two lines of
+  `/srv/teriaq/demo/reporter.env`, and `RCM_CONTROL_PUBLIC_KEY`, Control's public key (the one the service
+  deployments verify with). The demo must be registered as product `suite`, environment `demo`. To switch:
+  append the three lines, run `docker compose up -d api` for the demo, issue a key in Control, and wait for
+  "The demo last pulled its keys" on the page. Until then the demo keeps its own keys and its own page. After
+  it: the demo's page only lists, keys made on the demo before work until they expire and cannot be revoked
+  from Control (they are not Control's), and a revocation in Control stops the key at the next pull (a session
+  already open lasts up to `RCM_SESSION_MINUTES`). Rotating the agent key in Control means changing it in both
+  files. To go back, delete the three lines and restart `api`.
 - Reporters run `rcm.platform.operations.worker --report-only` with their own agent keys. Each mounts its
   product's database volume read-only (SQLite `mode=ro`, `query_only`), with a read-only root filesystem,
   `cap_drop: ALL` and no published ports. Each needs `RCM_MONITORED_RELEASE`, updated by hand per release.

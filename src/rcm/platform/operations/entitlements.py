@@ -46,17 +46,20 @@ class Rejected(Exception):
         self.reason = reason
 
 
-def pull_url(agent_url: str) -> str:
-    """The pull lives next to the ingest route on Control's own host."""
+PULL_PATH = "/v1/control/entitlements"
+
+
+def pull_url(agent_url: str, path: str = PULL_PATH) -> str:
+    """The pull lives next to the ingest route on Control's own host (the demo's keys: rcm.platform.operations.demo_keys)."""
     parts = urlsplit(safe_endpoint(agent_url))
-    return urlunsplit((parts.scheme, parts.netloc, "/v1/control/entitlements", "", ""))
+    return urlunsplit((parts.scheme, parts.netloc, path, "", ""))
 
 
-def fetch(settings, client: httpx.Client | None = None) -> dict:
+def fetch(settings, client: httpx.Client | None = None, path: str = PULL_PATH) -> dict:
     own = client is None
     http = client or httpx.Client(timeout=10, follow_redirects=False)
     try:
-        response = http.get(pull_url(settings.control_agent_url),
+        response = http.get(pull_url(settings.control_agent_url, path),
                             headers={"X-Control-Agent-Key": secret_value(settings.control_agent_key)})
     except httpx.HTTPError:
         raise Rejected("unreachable") from None
@@ -74,8 +77,9 @@ def fetch(settings, client: httpx.Client | None = None) -> dict:
     return body
 
 
-def verify(settings, body: dict, at: datetime) -> dict:
-    """The snapshot, once its signature, service and clock are right; Rejected otherwise."""
+def verify(settings, body: dict, at: datetime, service: str | None = None) -> dict:
+    """The snapshot, once its signature, service and clock are right; Rejected otherwise. `service` is the one the
+    snapshot must name: this deployment's profile, or "demo" for the demo's keys."""
     try:
         public = Ed25519PublicKey.from_public_bytes(base64.b64decode(settings.control_public_key, validate=True))
     except (ValueError, binascii.Error):
@@ -94,7 +98,7 @@ def verify(settings, body: dict, at: datetime) -> dict:
             raise ValueError("format")
     except (ValueError, KeyError, TypeError):
         raise Rejected("malformed") from None
-    if payload.get("service") != settings.product_profile:
+    if payload.get("service") != (service or settings.product_profile):
         raise Rejected("wrong_service")
     if issued.tzinfo is None or abs((at - issued).total_seconds()) > CLOCK_SECONDS:
         raise Rejected("clock")

@@ -108,6 +108,9 @@ questions in [DECISIONS.md](DECISIONS.md). The current refactor steps are in
 - A signed licence for a dedicated copy.
 - Remove unused code: settings `llm_enabled`, `llm_base_url`, `advise_timeout_ms`, `alert_webhook_url`,
   `redis_url`; the API key cache in `src/rcm/platform/identity.py` (lookups are live) (MASTER_PLAN step 1.5).
+- A deployment that rejects every snapshot (a rotated signing key, a wrong RCM_CONTROL_PUBLIC_KEY) still counts as
+  pulled in Control, so no alert fires. Report the last pull outcome in the heartbeat and alert on rejections.
+- The demo's API holds the reporter's agent key to pull demo keys; give pulls their own pull-only key.
 
 ## Web
 
@@ -140,8 +143,6 @@ questions in [DECISIONS.md](DECISIONS.md). The current refactor steps are in
   /v1/batches): ml/reset_demo.py signs a token for a principal "demo-reset" that has no user account. Seen on
   the old demo server and on the main server (2026-11-11). Give the reset a real operator account in the demo
   tenant, or a service principal the API accepts, with a test.
-- The demo on the one server has no reporter, so Control does not list it: register it (`rcm.control.provision`)
-  and add a reporter to `docker/deployments/demo/compose.yml`.
 - Remove what the retired stacks left: the `rcm.booking` package and its routes, `docker/set_env.py`, the
   `local-booking-google` target, `docker/ec2/` and `docker/demo/` (after their volumes go on 2026-11-18).
 

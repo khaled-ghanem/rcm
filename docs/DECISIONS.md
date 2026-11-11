@@ -169,6 +169,11 @@ earlier one, only the later one is listed. The target architecture and hosting d
   monthly plan, the meter records the overage and Control alerts the owner; the service keeps answering. It
   stops (429 `api_monthly_quota`) only above 105% of the plan. Why: a hospital's live integration must not
   break mid-shift at exactly 100%, and the overage is billed, not lost.
+- 2026-11-11: Control is the one console for servers, deployments, the demo and data. It moves to a small
+  always-on server, so stopping the main server never stops Control. It may start and stop the main server
+  and run a fixed allow-list of scripts on it through AWS Session Manager. The owner chose: no extra two-step
+  check per action, a full audit of every action; two-step confirmation is added if he asks. Risk accepted:
+  whoever holds the owner's Control sign-in can act on the main server.
 
 ## Hosting and operations
 

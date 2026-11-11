@@ -28,7 +28,7 @@ from sqlalchemy import select
 
 from rcm.admin import managers, mfa, network
 from rcm.api import grants
-from rcm.api.demo_invites import invite_hash, invite_state
+from rcm.api.demo_invites import invite_hashes, invite_state
 from rcm.api.mfa_routes import challenge, finish_sign_in, issue_session
 from rcm.config.settings import secret_value
 from rcm.db.models import AuditLog, DemoInvite, Site, SsoConnection, Tenant, UserAccount
@@ -229,7 +229,8 @@ def register_auth_routes(app: FastAPI) -> None:
         address_limiter.refuse_if_full(_ip(request))
         now = datetime.now(UTC)
         with request.app.state.sessions() as db:
-            row = db.scalar(select(DemoInvite).where(DemoInvite.key_hash == invite_hash(body.key, secret_value(settings.hash_secret))))
+            row = db.scalar(select(DemoInvite).where(
+                DemoInvite.key_hash.in_(invite_hashes(body.key, secret_value(settings.hash_secret)))))
             state = invite_state(row, now) if row is not None else "unknown"
             if row is None or state != "active":
                 address_limiter.add(_ip(request))

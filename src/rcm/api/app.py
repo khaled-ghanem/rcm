@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import re
+import threading
 import time
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Literal
 from urllib.parse import quote
@@ -58,6 +61,7 @@ from rcm.platform.hashing import hash_identifier
 from rcm.platform.identity import User, create_token, current_user, require_role
 from rcm.platform.metering.routes import register_routes as register_metering_routes
 from rcm.platform.metering.service import Meter
+from rcm.platform.operations import demo_keys
 from rcm.platform.operations.entitlements import stale as entitlements_stale
 from rcm.platform.operations.metrics import record_request
 from rcm.platform.privacy.routes import register_routes as register_privacy_routes
@@ -129,6 +133,21 @@ def _mfa_info(db: Session, user, tenant: Tenant | None, switched_on: bool) -> di
     return {"enabled": mfa.enabled(row), "required": mfa.required(row, tenant.config_json if tenant else None, switched_on)}
 
 
+@asynccontextmanager
+async def _demo_key_pull(app: FastAPI) -> AsyncIterator[None]:
+    """The demo takes its keys from Control (rcm.platform.operations.demo_keys): a thread of this process pulls them,
+    because the demo has no maintenance worker. Any other deployment, and the demo without the Control settings,
+    starts nothing."""
+    stop = threading.Event()
+    if demo_keys.pulls(app.state.settings):
+        threading.Thread(target=demo_keys.run, args=(app.state.settings, app.state.sessions, stop), daemon=True,
+                         name="demo-key-pull").start()
+    try:
+        yield
+    finally:
+        stop.set()
+
+
 def create_app(
     settings: Settings | None = None, service: ScoringService | None = None, advice: AdviceService | None = None
 ) -> FastAPI:
@@ -141,7 +160,7 @@ def create_app(
     configure_logging(settings.log_level, settings.log_json)
     docs = settings.env != "prod"
     app = FastAPI(title="RCM denial prevention", version="0.1.0", docs_url="/docs" if docs else None,
-                  redoc_url=None, openapi_url="/openapi.json" if docs else None)
+                  redoc_url=None, openapi_url="/openapi.json" if docs else None, lifespan=_demo_key_pull)
     engine = make_engine(secret_value(settings.database_url))
     create_schema(engine, profile=schema_profile(settings))
     app.state.settings = settings

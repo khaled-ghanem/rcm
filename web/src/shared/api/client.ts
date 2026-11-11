@@ -678,7 +678,7 @@ export interface DemoInvite {
   uses: number;
 }
 export const listDemoInvites = (token: string) =>
-  json<{ invites: DemoInvite[]; demo_tenant: string | null }>("/v1/admin/demo-invites", undefined, token);
+  json<{ invites: DemoInvite[]; demo_tenant: string | null; managed_by_control?: boolean }>("/v1/admin/demo-invites", undefined, token);
 export const createDemoInvite = (token: string, body: { name: string; organization?: string; email?: string; days?: number }) =>
   json<DemoInvite & { key: string }>("/v1/admin/demo-invites", postJson(body), token);
 export async function revokeDemoInvite(token: string, id: number): Promise<void> {
