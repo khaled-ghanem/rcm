@@ -153,35 +153,21 @@ pseudo-member:  ## experiment: pseudo member ids
 reason-weights:  ## experiment: reason weights
 	$(PY) ml/experiment_reason_weights.py
 
-##@ Dev server (server-*)
+##@ The server (server-*) and the demo on it (demo-*)
 
-# The public IP changes on every start (no Elastic IP), so every command asks AWS for it. The host key is pinned under
-# one alias per server, not the IP. SSH is allowed only from the address in the security group `teriaq-dev-ssh`: if
-# your internet address changes, update that rule.
-RCM_RELEASE ?= $(shell git rev-parse HEAD)
+# One server (MASTER_PLAN, "Hosting"): the demo at /srv/teriaq/demo (demo.teriaqhealth.com) and Control. The landing
+# page is on Cloudflare Pages. No public port is open: the sites come through Cloudflare Tunnel, and these commands
+# reach the server through AWS Session Manager (scripts/ssh_config; needs session-manager-plugin on this laptop).
+# Services for a client are deployed only when the client subscribes (docs/DECISIONS.md, 2026-11-11).
+RCM_RELEASE ?= $(shell git rev-parse --short HEAD)
 REGION ?= us-east-1
-SSH_KEY ?= $(HOME)/.ssh/teriaq-dev-key.pem
-SSH_USER ?= ubuntu
-AWS_EC2 = aws ec2 --region $(REGION)
-# the dev server (defaults); demo-* runs the same command with the demo server's values (DEMO below)
 INSTANCE ?= i-016f35b58bffb5e84
-HOST_ALIAS ?= teriaq-dev
+AWS_EC2 = aws ec2 --region $(REGION)
+SSH = ssh -F scripts/ssh_config
+SERVER = teriaq
+DEMO_DIR = /srv/teriaq/demo
+DEMO_COMPOSE = cd $(DEMO_DIR)/app/docker/deployments/demo &&
 TUNNEL_PORT ?= 9090
-COMPOSE_DIR ?= teriaq/app/docker/ec2
-ENV_PATH ?= teriaq/.env
-TS_NAME ?= teriaq
-NAME ?= server
-DEMO_INSTANCE ?= i-0a02a76ff52bf67fb
-DEMO_TUNNEL_PORT ?= 9091
-DEMO = INSTANCE=$(DEMO_INSTANCE) HOST_ALIAS=teriaq-demo TUNNEL_PORT=$(DEMO_TUNNEL_PORT) \
-       COMPOSE_DIR=teriaq-demo/app/docker/demo ENV_PATH=teriaq-demo/.env TS_NAME=teriaq-demo NAME=demo
-# the public links; override these when building for another environment
-SITE_LINK ?= https://teriaqhealth.com
-APP_LINK ?= https://app.teriaqhealth.com/app
-SERVER_IP = $$($(AWS_EC2) describe-instances --instance-ids $(INSTANCE) --query 'Reservations[0].Instances[0].PublicIpAddress' --output text)
-SSH = ssh -i $(SSH_KEY) -o HostKeyAlias=$(HOST_ALIAS) -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10
-NEED_IP = ip=$(SERVER_IP); [ "$$ip" != "None" ] || { echo "the $(NAME) server is stopped: make $(NAME)-start"; exit 1; }
-APP_DIR = teriaq/app
 # the ml scripts the API image carries (docker/Dockerfile.api copies the same list)
 IMAGE_ML = ml/__init__.py ml/build_icd10am.py ml/build_world.py ml/make_demo_export.py ml/reset_demo.py ml/train_tenant.py \
            ml/configs/costs.yaml
@@ -189,145 +175,63 @@ IMAGE_ML = ml/__init__.py ml/build_icd10am.py ml/build_world.py ml/make_demo_exp
 ASK_LLM = read -p "Provider: gemini (free tier) or anthropic [gemini]: " p; p=$${p:-gemini}; \
           read -s -p "API key (not shown): " k; echo >&2; printf '%s\n%s\n' "$$p" "$$k"
 
-server-status:  ## state, address and type
+server-status:  ## state, type and start time
 	@$(AWS_EC2) describe-instances --instance-ids $(INSTANCE) \
-	  --query 'Reservations[0].Instances[0].{state:State.Name,ip:PublicIpAddress,type:InstanceType,launched:LaunchTime}' --output table
+	  --query 'Reservations[0].Instances[0].{state:State.Name,type:InstanceType,launched:LaunchTime}' --output table
 
-server-start:  ## start it and wait until SSH answers (the services start by themselves)
+server-start:  ## start it and wait until it answers (the services start by themselves)
 	@$(AWS_EC2) start-instances --instance-ids $(INSTANCE) --query 'StartingInstances[0].CurrentState.Name' --output text
 	@echo "waiting for the instance to run..."; $(AWS_EC2) wait instance-running --instance-ids $(INSTANCE)
-	@ip=$(SERVER_IP); echo "running at $$ip; waiting for SSH..."; \
-	for i in $$(seq 1 60); do $(SSH) -o BatchMode=yes $(SSH_USER)@$$ip true 2>/dev/null && break; sleep 5; done; \
-	$(SSH) -o BatchMode=yes $(SSH_USER)@$$ip true || { echo "SSH does not answer (is your address still allowed in teriaq-dev-ssh?)"; exit 1; }; \
-	echo "SSH is up. The services start by themselves (about a minute)."
+	@echo "waiting for Session Manager..."; \
+	for i in $$(seq 1 60); do $(SSH) -o BatchMode=yes $(SERVER) true 2>/dev/null && break; sleep 5; done; \
+	$(SSH) -o BatchMode=yes $(SERVER) true || { echo "the server does not answer through Session Manager"; exit 1; }; \
+	echo "up. The services start by themselves (about a minute)."
 
-server-stop:  ## stop it (the disk and everything on it stay; the public link stops)
+server-stop:  ## stop it (the disk stays; the demo and Control stop; the landing page stays up)
 	@$(AWS_EC2) stop-instances --instance-ids $(INSTANCE) --query 'StoppingInstances[0].CurrentState.Name' --output text
 	@echo "waiting for the instance to stop..."; $(AWS_EC2) wait instance-stopped --instance-ids $(INSTANCE); echo stopped
 
 # make server-ssh                      an interactive shell
-# make server-ssh CMD="docker ps"     one command (CMD reaches demo-ssh unchanged: it is never re-quoted)
+# make server-ssh CMD="docker ps"     one command (never re-quoted)
 server-ssh:  ## a shell on the server; CMD="docker ps" runs one command
-	@$(NEED_IP); $(SSH) $(SSH_USER)@$$ip $(if $(CMD),"$(subst ",\",$(CMD))")
+	@$(SSH) $(SERVER) $(if $(CMD),"$(subst ",\",$(CMD))")
 
-server-tunnel:  ## the server's web on this laptop through SSH (no public link needed)
-	@$(NEED_IP); echo "open http://localhost:$(TUNNEL_PORT)   Ctrl+C closes the tunnel"; \
-	$(SSH) -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -L $(TUNNEL_PORT):127.0.0.1:8080 $(SSH_USER)@$$ip
+server-ps:  ## the running containers and the free memory
+	@$(SSH) $(SERVER) 'docker ps --format "{{.Names}}: {{.Status}}"; free -m | sed -n 2p'
+
+server-tunnel:  ## the demo on this laptop through Session Manager (localhost:9090)
+	@echo "open http://localhost:$(TUNNEL_PORT)   Ctrl+C closes the tunnel"; \
+	$(SSH) -N -o ExitOnForwardFailure=yes -L $(TUNNEL_PORT):127.0.0.1:8180 $(SERVER)
 
 server: server-start server-tunnel  ## server-start, then server-tunnel
 
-server-logs:  ## follow the services' logs (SVC=api to see one); Ctrl+C stops following
-	@$(NEED_IP); $(SSH) -t $(SSH_USER)@$$ip 'cd $(COMPOSE_DIR) && docker compose logs --tail=100 -f $(SVC)'
+demo-deploy:  ## build the demo platform, copy it with the code to the server, back up, rebuild there
+	cd web && APP_BASE=/ VITE_SITE_URL=https://teriaqhealth.com npx vite build --mode app --outDir dist/demo-root
+	rsync -az --delete -e "$(SSH)" --exclude __pycache__ --exclude '*.pyc' pyproject.toml alembic.ini src rules alembic \
+	  scripts $(SERVER):$(DEMO_DIR)/app/
+	rsync -azR -e "$(SSH)" $(IMAGE_ML) .dockerignore docker/Dockerfile.api docker/entrypoint.sh docker/backup_db.sh \
+	  docker/set_llm_key.py docker/deployments/demo/ $(SERVER):$(DEMO_DIR)/app/
+	rsync -az --delete -e "$(SSH)" web/dist/demo-root/ $(SERVER):$(DEMO_DIR)/web-dist/
+	$(SSH) $(SERVER) '$(DEMO_COMPOSE) ../../backup_db.sh && RCM_RELEASE=$(RCM_RELEASE) ./deploy.sh'
 
-server-restart:  ## restart the services (SVC=api for one)
-	@$(NEED_IP); $(SSH) $(SSH_USER)@$$ip 'cd $(COMPOSE_DIR) && docker compose restart $(SVC) && docker compose ps --format "{{.Service}}: {{.Status}}"'
+demo-backup:  ## copy the demo's database now (~/teriaq-backups on the server, newest 14 kept)
+	@$(SSH) $(SERVER) '$(DEMO_COMPOSE) ../../backup_db.sh'
 
-server-public:  ## the public HTTPS link (Tailscale Funnel); the first time it prints a sign-in link
-	@$(NEED_IP); $(SSH) -t $(SSH_USER)@$$ip 'command -v tailscale >/dev/null || curl -fsSL https://tailscale.com/install.sh | sh; \
-	  sudo tailscale up --hostname=$(TS_NAME) && sudo tailscale funnel --bg 8080 >/dev/null && sudo tailscale funnel status'
+demo-logs:  ## follow the demo's logs (SVC=api to see one); Ctrl+C stops following
+	@$(SSH) -t $(SERVER) '$(DEMO_COMPOSE) docker compose logs --tail=100 -f $(SVC)'
 
-server-link:  ## print the public link
-	@$(NEED_IP); $(SSH) $(SSH_USER)@$$ip 'sudo tailscale funnel status 2>/dev/null | grep -o "https://[^ ]*" | head -1 | grep . || echo "no public link yet: make $(NAME)-public"'
+demo-restart:  ## restart the demo's services (SVC=api for one)
+	@$(SSH) $(SERVER) '$(DEMO_COMPOSE) docker compose restart $(SVC) && docker compose ps --format "{{.Service}}: {{.Status}}"'
 
-server-llm-key:  ## the external model on the server; asks here, the key hidden, sent over SSH
-	@$(NEED_IP); { $(ASK_LLM); } | $(SSH) $(SSH_USER)@$$ip \
-	  'python3 $(dir $(COMPOSE_DIR))set_llm_key.py ~/$(ENV_PATH) && cd $(COMPOSE_DIR) && docker compose up -d --force-recreate api >/dev/null && echo "the API restarted with it"'
+demo-reset:  ## put the demo back to its first state now (fresh world; also runs nightly)
+	@$(SSH) $(SERVER) '$(DEMO_COMPOSE) docker compose restart reset && echo "reset started: about two minutes"'
 
-# Copy the code and the built platform to the dev server and rebuild what changed (the image cache keeps it quick).
-# Models, data and the server's .env stay where they are. Same files as docker/ec2/deploy.sh. The dev server is the
-# subscribers' platform only (at /app/); the landing page and its booking live on the demo server (demo-deploy).
-# Retain old hashed assets and publish entry HTML last for browsers open across a release.
-server-deploy:  ## send the code and the platform build, copy the database, rebuild there
-	cd web && APP_BASE=/ npm run build:control && APP_BASE=/app/ VITE_SITE_URL=$(SITE_LINK) npm run build:app
-	rm -rf web/dist/ec2 && mkdir -p web/dist/ec2 && cp -r web/dist/app web/dist/ec2/app
-	@$(NEED_IP); rsh="$(SSH)"; \
-	$(SSH) $(SSH_USER)@$$ip 'mkdir -p $(APP_DIR)/ml $(APP_DIR)/docker/ec2/web-dist $(APP_DIR)/web/dist' && \
-	rsync -az --delete -e "$$rsh" --exclude __pycache__ --exclude '*.pyc' pyproject.toml alembic.ini src rules alembic scripts $(SSH_USER)@$$ip:$(APP_DIR)/ && \
-	rsync -az --delete -e "$$rsh" web/dist/control $(SSH_USER)@$$ip:$(APP_DIR)/web/dist/ && \
-	rsync -azR -e "$$rsh" $(IMAGE_ML) $(SSH_USER)@$$ip:$(APP_DIR)/ && \
-	rsync -az --delete -e "$$rsh" --exclude web-dist docker/ $(SSH_USER)@$$ip:$(APP_DIR)/docker/ && \
-	$(SSH) $(SSH_USER)@$$ip 'export RCM_RELEASE=$(RCM_RELEASE); cd $(APP_DIR)/docker/ec2 && ../backup_db.sh && docker compose up -d --build --remove-orphans && timeout 180 sh -c "until curl -fsS http://127.0.0.1:8001/readyz >/dev/null 2>&1; do sleep 2; done"' && \
-	rsync -az -e "$$rsh" --exclude index.html web/dist/ec2/ $(SSH_USER)@$$ip:$(APP_DIR)/docker/ec2/web-dist/ && \
-	rsync -az -e "$$rsh" --include "*/" --include index.html --exclude "*" web/dist/ec2/ $(SSH_USER)@$$ip:$(APP_DIR)/docker/ec2/web-dist/ && \
-	$(SSH) $(SSH_USER)@$$ip 'cd $(APP_DIR)/docker/ec2 && docker compose restart web && docker compose ps --format "{{.Service}}: {{.Status}}"'
+demo-llm-key:  ## the demo's external model (Gemini free tier or Claude): asks here, the key hidden
+	@{ $(ASK_LLM); } | $(SSH) $(SERVER) \
+	  'python3 $(DEMO_DIR)/app/docker/set_llm_key.py $(DEMO_DIR)/compose.env && $(DEMO_COMPOSE) docker compose up -d --force-recreate api >/dev/null && echo "the demo API restarted with it"'
 
-deploy: server-deploy  ## the same as server-deploy
-
-# a consistent copy of the server's database in ~/teriaq-backups on the server (docker/backup_db.sh; every deploy
-# makes one first; the newest 14 are kept)
-server-backup:  ## copy the dev server's database now
-	@$(NEED_IP); $(SSH) $(SSH_USER)@$$ip 'cd $(APP_DIR)/docker/ec2 && ../backup_db.sh'
-
-##@ Demo server (demo-*)
-
-# the demo server: the same commands (CMD and SVC reach the inner make by themselves; never re-quoted here)
-demo-status demo-start demo-stop demo-ssh demo-tunnel demo-logs demo-restart demo-public demo-link demo-llm-key:  ## status start stop ssh tunnel logs restart public link llm-key, as server-*
-	@$(MAKE) -s $(subst demo-,server-,$@) $(DEMO)
-
-# The demo server is the public face, always on: the landing page at / (+ its booking service) and the demo platform
-# at /app/. The site's "Sign in" goes to the subscribers' platform (APP_LINK, the dev server); "I have a demo key"
-# opens this server's own /app/login.
-demo-deploy:  ## build the landing page and the demo platform, copy them with the code, rebuild there
-	cd web && APP_BASE=/ npm run build:control && VITE_SITE_URL=$(SITE_LINK) VITE_APP_URL=$(APP_LINK) VITE_DEMO_URL=/app npm run build:site && APP_BASE=/app/ npx vite build --mode app
-	rm -rf web/dist/demo && mkdir -p web/dist/demo && cp -r web/dist/site/. web/dist/demo/ && cp -r web/dist/app web/dist/demo/app
-	@ip=$$($(AWS_EC2) describe-instances --instance-ids $(DEMO_INSTANCE) --query 'Reservations[0].Instances[0].PublicIpAddress' --output text); \
-	[ "$$ip" != "None" ] || { echo "the demo server is stopped: make demo-start"; exit 1; }; \
-	ssh="ssh -i $(SSH_KEY) -o HostKeyAlias=teriaq-demo -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10"; \
-	$$ssh $(SSH_USER)@$$ip 'mkdir -p teriaq-demo/app/ml teriaq-demo/app/docker/demo/web-dist teriaq-demo/app/web/dist' && \
-	rsync -az --delete -e "$$ssh" --exclude __pycache__ --exclude '*.pyc' pyproject.toml alembic.ini src rules alembic scripts $(SSH_USER)@$$ip:teriaq-demo/app/ && \
-	rsync -az --delete -e "$$ssh" web/dist/control $(SSH_USER)@$$ip:teriaq-demo/app/web/dist/ && \
-	rsync -azR -e "$$ssh" $(IMAGE_ML) $(SSH_USER)@$$ip:teriaq-demo/app/ && \
-	rsync -az --delete -e "$$ssh" --exclude web-dist docker/ $(SSH_USER)@$$ip:teriaq-demo/app/docker/ && \
-	$$ssh $(SSH_USER)@$$ip 'export RCM_RELEASE=$(RCM_RELEASE); cd teriaq-demo/app/docker/demo && BOOKING=1 ../backup_db.sh && ./deploy.sh >/dev/null && timeout 180 sh -c "until curl -fsS http://127.0.0.1:8001/readyz >/dev/null 2>&1; do sleep 2; done"' && \
-	rsync -az -e "$$ssh" --exclude index.html web/dist/demo/ $(SSH_USER)@$$ip:teriaq-demo/app/docker/demo/web-dist/ && \
-	rsync -az -e "$$ssh" --include "*/" --include index.html --exclude "*" web/dist/demo/ $(SSH_USER)@$$ip:teriaq-demo/app/docker/demo/web-dist/ && \
-	$$ssh $(SSH_USER)@$$ip 'cd teriaq-demo/app/docker/demo && docker compose restart web >/dev/null && docker compose ps --format "{{.Service}}: {{.Status}}"'
-
-demo-backup:  ## copy the demo server's databases now (the platform's and the booking's)
-	@$(MAKE) -s _demo-backup $(DEMO)
-
-_demo-backup:
-	@$(NEED_IP); $(SSH) $(SSH_USER)@$$ip 'cd $(COMPOSE_DIR) && BOOKING=1 ../backup_db.sh'
-
-# the booking settings (Google Calendar, PayPal, hours, fee) from this laptop's .env to the demo server, where the
-# landing page's booking runs; values travel over SSH stdin, never on a command line, and set_env.py refuses anything else
-BOOKING_KEYS = ^RCM_(GOOGLE_[A-Z_]+|PAYPAL_[A-Z_]+|PAYMOB_[A-Z_]+|BOOKING_[A-Z_]+|CONTACT_EMAIL|SUPPORT_EMAIL|SITE_URL|SITE_LINKEDIN_URL|SITE_WHATSAPP|OWNER_EMAIL)=
-demo-booking-keys:  ## send the booking settings from this laptop's .env to the demo server, restart booking
-	@grep -qE '$(BOOKING_KEYS)' .env || { echo "no RCM_GOOGLE_* / RCM_PAYPAL_* / RCM_BOOKING_* lines in .env (docs/OPERATIONS.md)"; exit 1; }
-	@$(MAKE) -s _booking-keys $(DEMO)
-
-_booking-keys:
-	@$(NEED_IP); grep -E '$(BOOKING_KEYS)' .env | $(SSH) $(SSH_USER)@$$ip \
-	  'python3 $(dir $(COMPOSE_DIR))set_env.py ~/$(ENV_PATH) && cd $(COMPOSE_DIR) && docker compose up -d --force-recreate booking >/dev/null && echo "booking restarted with them"'
-
-demo-reset:  ## put the demo back to its first state now (fresh world + sample files; also nightly)
-	@$(MAKE) -s server-ssh $(DEMO) CMD="cd teriaq-demo/app/docker/demo && docker compose restart reset && echo 'reset started: about two minutes'"
-
-##@ Both servers (cloud-*)
-
-cloud-start:  ## start both servers, then print their links
-	@$(MAKE) -s server-start && $(MAKE) -s demo-start && $(MAKE) -s cloud-links
-
-cloud-stop:  ## stop both servers (nothing is lost; the links stop until the next start)
-	@$(MAKE) -s server-stop; $(MAKE) -s demo-stop
-
-cloud-status:  ## the state and address of both servers
-	@echo "dev server:"; $(MAKE) -s server-status; echo "demo server:"; $(MAKE) -s demo-status
-
-cloud-backup:  ## copy both servers' databases now
-	@$(MAKE) -s server-backup && $(MAKE) -s demo-backup
-
-cloud-deploy:  ## deploy the current code to both, each after a copy of its database
-	@$(MAKE) -s server-deploy && $(MAKE) -s demo-deploy
-
-cloud-links:  ## the public links of both servers
-	@printf "landing page + booking + demo (/app/): "; $(MAKE) -s demo-link; printf "subscribers' platform (/app/):         "; $(MAKE) -s server-link
-
-.PHONY: help setup hooks test test-fast test-api lint imports typecheck backup local local-api local-app local-site \
-        local-stop api worker web local-docker local-docker-stop local-demo-data local-booking-google \
+.PHONY: help setup hooks test test-fast test-api lint imports typecheck backup local local-api local-app \
+        local-site local-stop api worker web local-docker local-docker-stop local-demo-data local-booking-google \
         local-llm-key clean-data train evaluate tune world mine-rules demo coverage-doc tradeoff text-experiment \
-        text-supervised pseudo-member reason-weights server-status server-start server-stop server-ssh \
-        server-tunnel server server-logs server-restart server-public server-link server-llm-key server-deploy \
-        deploy server-backup demo-status demo-start demo-stop demo-ssh demo-tunnel demo-logs demo-restart \
-        demo-public demo-link demo-llm-key demo-deploy demo-backup _demo-backup demo-booking-keys _booking-keys \
-        demo-reset cloud-start cloud-stop cloud-status cloud-backup cloud-deploy cloud-links
+        text-supervised pseudo-member reason-weights server-status server-start server-stop server-ssh server-ps \
+        server-tunnel server demo-deploy demo-backup demo-logs demo-restart demo-reset demo-llm-key

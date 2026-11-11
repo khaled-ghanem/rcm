@@ -9,88 +9,82 @@ tested. There is no staging environment, no Saudi hosting and no real patient da
 
 ## Servers
 
-- Subscriber server (`INSTANCE` in the Makefile): m7i-flex.large, 2 vCPU, 8 GiB, no GPU. Runs the subscribers'
-  platform (`suite`) at app.teriaqhealth.com/app, the local language model, and Control at
-  control.teriaqhealth.com.
-- Demo server (`DEMO_INSTANCE`): t4g.small, 2 GiB plus 2 GiB swap. Runs the landing site and its booking
-  service at teriaqhealth.com, and the demo platform (`suite`, synthetic data) at teriaqhealth.com/app.
+One server since 2026-11-11 (MASTER_PLAN phase 3): `teriaq-dev-ec2` (`INSTANCE` in the Makefile), AWS EC2 in
+us-east-1, m7i-flex.large, 2 vCPU, 8 GiB, 60 GB disk, 4 GiB swap, no GPU. It runs the demo
+(demo.teriaqhealth.com) and Control (control.teriaqhealth.com). Services for a client are deployed only when
+the client subscribes (docs/DECISIONS.md, 2026-11-11). The owner may stop the server when it is not needed: the
+demo and Control stop with it, the landing page (Cloudflare Pages) stays up.
 
-- Both are AWS EC2 in us-east-1 (`REGION`). Neither has an Elastic IP: every make target asks AWS for the
-  current address.
+- No inbound port is open: security group `teriaq-dev-ssh` has no inbound rule. The public hostnames come
+  through the remotely managed Cloudflare Tunnel `teriaq-app` (cloudflared on the host); its routes are
+  managed in Cloudflare, not in the repo.
+- The laptop reaches the server through AWS Session Manager: `scripts/ssh_config` runs ssh over
+  `aws ssm start-session` (the role `teriaq-dev-ec2` has `AmazonSSMManagedInstanceCore`; the laptop needs
+  session-manager-plugin). The host key is pinned as `teriaq-dev`. The internet address of the laptop no
+  longer matters.
+- There is no Elastic IP; nothing depends on the public address.
 - Every Compose file binds host ports to 127.0.0.1. nginx is the only way in, so the API sets
   `FORWARDED_ALLOW_IPS: "*"`.
-- The public hostnames come through a remotely managed Cloudflare Tunnel; its configuration is not in the
-  repo. The Makefile's `server-public`, `server-link`, `demo-public` and `cloud-links` targets use Tailscale
-  Funnel.
-- SSH uses the `ubuntu` user and a key pair. Security group `teriaq-dev-ssh` allows only the owner's current
-  address, and the host key is pinned per alias.
-- `make server-tunnel` opens the subscriber web on localhost:9090; `make demo-tunnel` opens the demo on :9091.
-- nginx access logs are off on every server, so doctor-link tokens never reach proxy logs.
+- `make server-tunnel` opens the demo on localhost:9090 through Session Manager.
+- nginx access logs are off, so doctor-link tokens never reach proxy logs.
 - The Control proxy (`docker/products/control-cloudflare.conf`) takes the visitor address from
-  `CF-Connecting-IP`. The suite nginx files trust `X-Forwarded-For` from private ranges only.
+  `CF-Connecting-IP`. The demo nginx trusts `X-Forwarded-For` from Docker's gateway only.
+- Retired on 2026-11-11: the subscribers' `suite` stack (app.teriaqhealth.com; database in S3 under
+  `backups/retired-subscriber-app-20261111/`, volumes kept on the host until 2026-11-18) and the demo server
+  (terminated; its databases in S3 under `backups/retired-demo-server-20261111/`, a snapshot kept until
+  2026-11-18).
 
 ## Stacks
 
-| Project | File | Services (memory, loopback port) |
-|---|---|---|
-| `teriaq` | `docker/ec2/docker-compose.yml` | `llm` (5g, 8091), `api` (4500m, 8001), `notifier`, `web` |
-| `teriaq-demo` | `docker/demo/docker-compose.yml` | `api` (1600m), `reset` (nightly), `booking`, `web` |
-| `teriaq-control` | `docker/products/control.yml` | `api` (512m, 8013), `maintenance`, `web` (8083) |
-| reporters | `docker/products/reporter.yml` | `teriaq-subscriber-reporter`, `teriaq-demo-reporter` |
-| product template | `docker/products/compose.yml` | `api` (8011), `web` (8081), `maintenance` |
+| Project | File | Folder on the host | Services (memory, loopback port) |
+|---|---|---|---|
+| `teriaq-demo` | `docker/deployments/demo/compose.yml` | `/srv/teriaq/demo` | `api` (1600m, 8101), `reset` (900m, nightly), `web` (64m, 8180) |
+| `teriaq-control` | `docker/products/control.yml` | `~/teriaq-control/releases/<commit>` | `api` (512m, 8013), `maintenance`, `web` (8083) |
+| product template | `docker/products/compose.yml` | per client, from step 3.5 | `api` (8011), `web` (8081), `maintenance` |
 
 Control's runtime overrides (image, limits, proxy, self-report agent) are in
 `docker/products/control-runtime.yml`.
 
-- Subscriber `api`: `RCM_ENV=prod`, profile `suite`, SQLite on a volume, inline batches, async dictation
-  (`RCM_DICTATION_ASYNC=1`). Two-step sign-in is required because the environment is prod. No demo tenant.
-- `notifier` runs `python -m rcm.subscriptions.notify` once a day. Mail goes out through SES only when
-  `RCM_MAIL_FROM` is set; otherwise notices are logged.
-- Demo `api`: `RCM_DEMO_TENANT=sandbox`, `REQUIRE_MFA=0`. `reset` runs `ml/reset_demo.py` every night. Demo
-  nginx sends `/v1/site`, `/v1/site/visit` and `/v1/booking*` to `booking`, everything else under `/v1/` to
-  `api`.
-- The demo has no local model. Its provider is set by `make demo-llm-key` (default line in its .env: Gemini).
+- Demo `api`: profile `suite`, `RCM_DEMO_TENANT=sandbox`, `REQUIRE_MFA=0`, SQLite on a volume, inline batches.
+  `reset` runs `ml/reset_demo.py` every night (see BACKLOG: its two sample files fail to post). The demo has no
+  local model; its provider is set by `make demo-llm-key` (Gemini by default, synthetic data only).
+- The demo has no reporter yet, so Control does not list it (BACKLOG).
 - Product template: LLM off, reviewer off, `REQUIRE_MFA=1`, no demo tenant, SQLite, models mounted read-only.
   It needs `RCM_DEPLOYMENT_NAME`, `RCM_ENV_FILE` and `RCM_PRODUCT_PROFILE`. It starts no reminder worker.
 - `make local-docker` (`docker/docker-compose.yml`) is for a laptop only: Postgres :5433, API :8001, web
   :8082, worker, optional `llm` profile. Its ports are not bound to loopback.
+- `docker/ec2/` and `docker/demo/` describe the retired stacks and are kept until their volumes are deleted.
 
 ## Images
 
 - One image, `docker/Dockerfile.api`: python:3.12-slim with tesseract (Arabic and English), non-root user
   `rcm`, uvicorn with `--no-access-log`. Build arg `RCM_RELEASE` becomes an env var and the image's
-  `org.opencontainers.image.revision` label.
+  `org.opencontainers.image.revision` label. `.dockerignore` is an allow-list: the build context holds only
+  what the image copies.
 - `docker/Dockerfile.runtime-overlay` copies only `src` onto a verified base image, for Python-only changes.
 - `docker/entrypoint.sh` pulls models from S3 only when a bucket is set and `RCM_PULL_MODELS_ON_START=1`;
   every server Compose file sets it to 0.
 - The web nginx serves hashed assets as immutable, HTML as `no-cache, must-revalidate`, and a missing
-  `/app/assets/*` file as 404 with `no-store`.
+  `/assets/*` file as 404 with `no-store`.
 
 ## Deploying
 
 Deploy from a clean Git worktree at a pushed commit. The Makefile rsyncs the working tree and labels it with
-`git rev-parse HEAD`, so a dirty tree ships unrecorded changes.
+`git rev-parse --short HEAD`, so a dirty tree ships unrecorded changes.
 
-- `make server-deploy`:
-  1. Builds Control (`APP_BASE=/`) and the app (`APP_BASE=/app/`).
-  2. Rsyncs code, rules, alembic, scripts and docker with `--delete`.
-  3. Backs up the databases, runs `docker compose up -d --build`, waits up to 180 s for `/readyz`.
-  4. Copies web assets without `--delete`, then `index.html` last.
-- `make demo-deploy`: the same for the site, the demo app and Control; it also backs up the booking database,
-  and `docker/demo/deploy.sh` re-syncs models and reference data from S3.
-- `make cloud-deploy`: `server-deploy`, then `demo-deploy`.
-- Helpers per server: `make server-status` (also `start`, `stop`, `ssh CMD=`, `logs SVC=`, `restart SVC=`,
-  `llm-key`), the same with the `demo-` prefix, `make demo-reset` and `make demo-booking-keys`.
-- `server-deploy` never refreshes models. Models reach the subscriber server through `docker/ec2/deploy.sh`,
-  run on the instance, which syncs `models/` and `reference_data/` from S3.
-- No make target deploys Control, the reporters or the product template: run `docker compose -f
-  docker/products/...` on the host.
+- `make demo-deploy`: builds the demo platform for the root path (`APP_BASE=/`), rsyncs the code and the
+  build to `/srv/teriaq/demo`, backs up the demo database (`docker/backup_db.sh`), then runs
+  `docker/deployments/demo/deploy.sh` (models and reference data from S3, `docker compose up -d --build`).
+  `/srv/teriaq/demo/compose.env` must exist; the script never creates secrets.
+- Helpers: `make server-status`, `server-start`, `server-stop`, `server-ssh CMD=`, `server-ps`,
+  `server-tunnel`, `demo-backup`, `demo-logs SVC=`, `demo-restart SVC=`, `demo-reset`, `demo-llm-key`.
+- No make target deploys Control or a client's service: run `docker compose -f docker/products/...` on the
+  host, or `scripts/deploy_tag.sh` for a tagged release (below).
 - Rule for web assets: never delete old hashed chunks during a deploy and publish `index.html` last. A cached
   page that asks for a removed chunk gets HTML instead of JavaScript and stays blank after sign-in. The app
   reloads once on a preload error (`web/src/app/chunkRecovery.ts`) and has an error boundary.
 - After a release, test sign-in from an older cached entry page, not only signed-out pages and asset hashes.
-- Rollback: keep volumes. Rollback images are tagged `teriaq-api:rollback-<date>` and
-  `teriaq-demo-api:rollback-<date>`; source archives sit in `~/teriaq-releases/` on the host.
+- Rollback: keep volumes; source archives sit in `~/teriaq-releases/` on the host.
 
 ### Deploying a tag
 
@@ -118,10 +112,8 @@ but is not routed there: Control API paths answer 404 on the customer app.
 
 ## Environment files
 
-- `~/teriaq/.env` (subscriber): written once by `docker/ec2/deploy.sh`, mode 600. JWT and hash secrets, Fernet
-  data key, S3 bucket and region, the first admin, tenant `demo`.
-- `~/teriaq-demo/.env`: written once by `docker/demo/deploy.sh`. Secrets and keys, no bucket (demo files stay
-  on its disk).
+- `/srv/teriaq/demo/compose.env` (the demo): mode 600, moved from the retired demo server on 2026-11-11 without
+  being shown. JWT and hash secrets, Fernet data key, the first admin, the model provider; no bucket.
 - A product or Control env file: `docker/products/init_env.py <path> [--control]` writes fresh keys, user
   `owner` and tenant `teriaq` or `teriaq-control`, refuses to overwrite and prints only the path.
 - Control's signing key: `python -m rcm.control.keys --env <Control env file>` adds `RCM_CONTROL_SIGNING_KEY`
@@ -130,7 +122,7 @@ but is not routed there: Control API paths answer 404 on the customer app.
 
 - `docker/set_env.py` accepts only booking and site keys on stdin (`RCM_GOOGLE_*`, `RCM_PAYPAL_*`,
   `RCM_PAYMOB_*`, `RCM_BOOKING_*`, contact and site settings) and refuses any other key.
-- `docker/set_llm_key.py` reads a provider and key on stdin (`make server-llm-key`, `demo-llm-key`,
+- `docker/set_llm_key.py` reads a provider and key on stdin (`make demo-llm-key`,
   `local-llm-key`), hides the key at the prompt and recreates the API.
 - `RCM_SCHEMA_SCOPE` (`all` default; `profile` from step 3.5): a single-service database holds only the kernel
   and its own tables.
@@ -147,7 +139,7 @@ but is not routed there: Control API paths answer 404 on the customer app.
 
 - Pre-deploy copy: SQLite online backup inside the container, then `integrity_check`. Copies go to
   `~/teriaq-backups` on the same host (dir 700, files 600), newest 14 kept; `BOOKING=1` adds the booking
-  database. On demand: `make server-backup`, `make demo-backup`, `make cloud-backup`.
+  database. On demand: `make demo-backup`.
 - Maintenance backup: a `.tqb` archive (AES-256-GCM, SQLite snapshot, local files, configured S3 objects,
   hashes and row counts) every `RCM_BACKUP_INTERVAL_HOURS` (24), retried after 30 minutes, kept for
   `RCM_BACKUP_KEEP_DAYS` (14), always keeping the newest. The replica directory gets a checksum-verified copy.
@@ -208,22 +200,12 @@ Volumes: subscriber `runtime-data`, `appdata`, `batches` (+ read-only models and
   independent uptime monitor, and Control shares the subscriber host's outage boundary.
 - The subscriber disk is close to full (storage alert active).
 
-## Booking service (the landing site)
+## Booking service (retired)
 
-- `rcm.booking.app:create_booking_app`, its own service with no models and its own SQLite
-  (`<data_dir>/booking/booking.db` unless `RCM_BOOKING_DATABASE_URL`). Routes: `/v1/site`, `/v1/site/visit`,
-  `/v1/booking/*` including the Paymob notify and return.
-- Free times come from Google Calendar (freeBusy; events with a Meet link). Make the refresh token once with
-  `make local-booking-google`. The Google app must be published "In production" or tokens expire in 7 days.
-- Fee: `RCM_BOOKING_FEE_USD` 0 or unset means free. PayPal Orders v2 when `RCM_PAYPAL_*` is set (`sandbox` or
-  `live`); the Paymob card option appears only with `RCM_PAYMOB_*` and `RCM_PAYMOB_AMOUNT` (HMAC SHA-512
-  checked). Confirm works only once paid.
-- Defaults: timezone Africa/Cairo, 30-minute slots, 21 days ahead, 24 h notice, 15-minute hold. Owner mails go
-  through SES only with `RCM_MAIL_FROM` and `RCM_OWNER_EMAIL`.
-- Page views use no cookies and are kept as daily totals per path and source (table `site_visits`). Report:
-  `python -m rcm.booking.visits [--days 30]` inside the demo's booking container.
-- The landing site no longer calls this service (step 3.1). It stays on the demo server until step 3.4
-  removes it.
+- `rcm.booking` (Google Calendar free times, PayPal, Paymob, page views) served the old landing page. Since
+  2026-11-11 the site is static on Cloudflare Pages and books through a free Google Calendar booking page;
+  the booking container is gone with the demo server, and its database is in S3. The package, its routes
+  and `docker/set_env.py` are still in the code until a cleanup step removes them (BACKLOG).
 
 ## Landing site (Cloudflare Pages)
 

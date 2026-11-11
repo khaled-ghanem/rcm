@@ -17,9 +17,9 @@ services.
 
 Control is the operator's own application (deployments, heartbeats, usage, finance ledger); it holds no
 clinical data; it also issues organizations, subscriptions and API keys that each deployment pulls signed. The
-demo is the `suite` profile on synthetic data only. Today: the subscribers' platform and the demo run the
-`suite` profile on two EC2 servers; Control runs on its own at control.teriaqhealth.com. The target (one
-deployment per service, one server) is in `MASTER_PLAN.md`.
+demo is the `suite` profile on synthetic data only. Today: one EC2 server runs the demo
+(demo.teriaqhealth.com) and Control (control.teriaqhealth.com); the landing page is static on Cloudflare
+Pages; a service is deployed only when a client subscribes (docs/OPERATIONS.md, "Servers").
 
 ## The owner
 

@@ -1,0 +1,12 @@
+# SSH to the one server through AWS Session Manager (MASTER_PLAN step 3.6): no SSH port is open on the server, and
+# the laptop's internet address does not matter. Needs the AWS CLI and session-manager-plugin on this laptop, and
+# the server's role allowed to use Session Manager. The Makefile uses it as: ssh -F scripts/ssh_config teriaq
+Host teriaq
+  HostName i-016f35b58bffb5e84
+  User ubuntu
+  IdentityFile ~/.ssh/teriaq-dev-key.pem
+  HostKeyAlias teriaq-dev
+  StrictHostKeyChecking accept-new
+  ConnectTimeout 30
+  ServerAliveInterval 30
+  ProxyCommand aws ssm start-session --region us-east-1 --target %h --document-name AWS-StartSSHSession --parameters portNumber=%p
