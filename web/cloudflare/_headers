@@ -1,0 +1,15 @@
+# Cloudflare Pages response headers for the marketing site (copied into dist/site by npm run build:site).
+# The CSP allows only the site itself, the booking page in a frame (Google Calendar appointment schedules) and
+# Cloudflare Web Analytics (its beacon script and where it reports). npm run check:bundles fails when
+# VITE_SCHEDULER_URL points anywhere frame-src does not allow.
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; connect-src 'self' https://cloudflareinsights.com; frame-src https://calendar.google.com; img-src 'self' data:; font-src 'self' data:; style-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; upgrade-insecure-requests
+  Strict-Transport-Security: max-age=31536000
+  X-Content-Type-Options: nosniff
+  X-Frame-Options: DENY
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  Cross-Origin-Opener-Policy: same-origin
+
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

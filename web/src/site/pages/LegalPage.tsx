@@ -1,9 +1,9 @@
 import { Fragment, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Icon } from "../../shared/components/Icon";
-import { useSiteSettings } from "../../shared/hooks";
 import { useFmt } from "../../shared/i18n/format";
 import { useLang, useT, useTitle } from "../../shared/i18n";
+import { siteConfig } from "../site.config";
 import { PRIVACY, TERMS, UPDATED, type LegalDoc } from "./legalText";
 
 /** Text with "{email}" turned into a mail link (or the words for "the booking page" while no address is set). */
@@ -32,7 +32,7 @@ export function LegalPage({ kind }: { kind: "privacy" | "terms" }) {
   const doc: LegalDoc = kind === "privacy" ? PRIVACY : TERMS;
   const title = t(kind === "privacy" ? "legal.privacy.title" : "legal.terms.title");
   useTitle(title);
-  const email = useSiteSettings()?.contact_email ?? null;
+  const email = siteConfig().contactEmail;
   const say = (text: string): ReactNode => <WithEmail text={text} email={email} />;
   return (
     <div className="home legal-page">

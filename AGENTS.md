@@ -89,10 +89,10 @@ in web. CI (`.github/workflows/ci.yml`) runs pytest on Python 3.12 and the web t
 
 `web/src/`: `app/` (the platform), `site/` (the marketing site), `control/` (the Control UI), `shared/` (API
 client, i18n, brand, styles, products), `test/` (vitest); `main.tsx` picks the build from `VITE_TARGET`. Other
-folders: `ml/` (training, evaluation, world and report scripts), `scripts/` (S3 and Hugging Face sync,
-backup), `docker/` (images, compose files per server and per product), `alembic/` (migrations), `rules/`
-(`rules.yaml` seeds tenants; `candidates.yaml` is never loaded), `tests/` (unit, api, integration, leakage;
-`synth.py`, `helpers.py`, `conftest.py`).
+folders: `ml/` (training, evaluation, world and report scripts), `scripts/` (S3 and Hugging Face sync, backup,
+`deploy_tag.sh`), `docker/` (images, compose files per server and per product), `alembic/` (migrations),
+`rules/` (`rules.yaml` seeds tenants; `candidates.yaml` is never loaded), `tests/` (unit, api, integration,
+leakage; `synth.py`, `helpers.py`, `conftest.py`).
 
 ## Architecture in brief
 

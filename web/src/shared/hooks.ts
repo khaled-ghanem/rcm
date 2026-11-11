@@ -1,23 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import { useLocation } from "react-router-dom";
-import { getSiteSettings, type SiteSettings } from "./api/client";
-
-// the public site's settings come from the server's environment once per page load
-let siteOnce: Promise<SiteSettings | null> | null = null;
-/** Forget the fetched settings (tests, where each case stubs its own server). */
-export const forgetSiteSettings = () => { siteOnce = null; };
-
-/** The site's links and booking settings: undefined while they come, null when the server cannot be reached. */
-export function useSiteSettings(): SiteSettings | null | undefined {
-  const [site, setSite] = useState<SiteSettings | null | undefined>(undefined);
-  useEffect(() => {
-    let live = true;
-    siteOnce ??= getSiteSettings().catch(() => null);
-    siteOnce.then((s) => { if (live) setSite(s); });
-    return () => { live = false; };
-  }, []);
-  return site;
-}
 
 /** An open/closed menu that closes on a click outside it, on Escape (focus back on its button) and on navigation. */
 export function usePopover<T extends HTMLElement = HTMLDivElement>(): {

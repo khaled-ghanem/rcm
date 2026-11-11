@@ -1,0 +1,12 @@
+# Old links into the platform at teriaqhealth.com/app/ go to each service's own host (copied into dist/site by
+# npm run build:site). The first matching line wins. Anything else under /app/ goes to the site's sign-in page.
+/app/recovery/*  https://recovery.teriaqhealth.com/recovery/:splat  301
+/app/recovery    https://recovery.teriaqhealth.com/recovery  301
+/app/ask/*       https://recovery.teriaqhealth.com/ask/:splat  301
+/app/insights/*  https://insights.teriaqhealth.com/insights/:splat  301
+/app/insights    https://insights.teriaqhealth.com/insights  301
+/app/admin/*     /signin?to=admin  302
+/app/*           /signin  302
+/app             /signin  302
+# the card payment's old return address (bookings are no longer paid)
+/book/return/*   /book  302

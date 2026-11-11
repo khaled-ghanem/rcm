@@ -1,8 +1,8 @@
 import { Link } from "react-router-dom";
 import { Logo } from "../../shared/brand/Logo";
-import { useSiteSettings } from "../../shared/hooks";
 import { useLang, useT } from "../../shared/i18n";
 import { OFFERS, SERVICES } from "../../shared/products";
+import { siteConfig } from "../site.config";
 import { WhatsAppGlyph, useWhatsApp } from "./WhatsApp";
 
 function LinkedInGlyph() {
@@ -18,7 +18,7 @@ function LinkedInGlyph() {
 export function SiteFooter() {
   const t = useT();
   const { lang, setLang } = useLang();
-  const linkedIn = useSiteSettings()?.linkedin_url;
+  const linkedIn = siteConfig().linkedinUrl;
   const whatsapp = useWhatsApp();
   const year = new Date().getFullYear();
   return (

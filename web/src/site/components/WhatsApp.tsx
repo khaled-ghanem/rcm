@@ -1,5 +1,5 @@
-import { useSiteSettings } from "../../shared/hooks";
 import { useT } from "../../shared/i18n";
+import { siteConfig } from "../site.config";
 
 /** WhatsApp's mark (Simple Icons, CC0), in the current colour. */
 export function WhatsAppGlyph({ size = 22 }: { size?: number }) {
@@ -11,13 +11,13 @@ export function WhatsAppGlyph({ size = 22 }: { size?: number }) {
 }
 
 /**
- * A chat with Teriaq on WhatsApp, its first line already written in the page's language; null while the site's
- * settings load or when no number is set (RCM_SITE_WHATSAPP on the booking service).
+ * A chat with Teriaq on WhatsApp, its first line already written in the page's language; null when no number is set
+ * (VITE_WHATSAPP, site.config.ts).
  */
 export function useWhatsApp(): string | null {
   const t = useT();
-  const site = useSiteSettings();
-  return site?.whatsapp ? `https://wa.me/${site.whatsapp}?text=${encodeURIComponent(t("wa.text"))}` : null;
+  const number = siteConfig().whatsapp;
+  return number ? `https://wa.me/${number}?text=${encodeURIComponent(t("wa.text"))}` : null;
 }
 
 /** The round WhatsApp button that stays in the corner of every page of the site. */

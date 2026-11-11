@@ -1,12 +1,13 @@
 import { useRef } from "react";
 import { Link } from "react-router-dom";
 import { Icon, type IconName } from "../../shared/components/Icon";
-import { useReveal, useSiteSettings } from "../../shared/hooks";
+import { useReveal } from "../../shared/hooks";
 import { ServiceGlyph } from "../../shared/components/ServiceGlyph";
 import { WhatsAppButton } from "../components/WhatsApp";
 import { useT, useTitle, type MsgKey } from "../../shared/i18n";
 import { OFFERS, SERVICES, type Product } from "../../shared/products";
 import { HeroTour } from "../components/HeroTour";
+import { siteConfig } from "../site.config";
 
 /*
  * The front door, specialised (2026-11-03, from the owner's marketing strategy, kept outside the repository):
@@ -81,7 +82,7 @@ export function HomePage() {
   const root = useRef<HTMLDivElement>(null);
   useReveal(root);
   useTitle(t("home.meta.title"));
-  const minutes = useSiteSettings()?.booking?.slot_minutes ?? 30;
+  const minutes = siteConfig().meetingMinutes;
 
   return (
     <div ref={root} className="home">

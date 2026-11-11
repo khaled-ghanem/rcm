@@ -252,7 +252,6 @@
 .book-facts strong { color: #ffd28a; font-weight: 600; }
 .book-fact-icon { flex: none; width: 2.6rem; height: 2.6rem; border-radius: 14px; display: grid; place-items: center; background: rgb(53 224 196 / .14); color: #5fe3cc; }
 .book-frame { max-width: 64rem; margin: 0 auto; padding: clamp(.75rem, 2vw, 1.25rem); border-radius: 26px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-lg); }
-.book-wait { text-align: center; padding: var(--s-7) 0; margin: 0; }
 .book-soon { display: flex; flex-direction: column; align-items: center; gap: var(--s-3); padding: var(--s-7) var(--s-4); text-align: center; font-size: 1.1rem; }
 .book-soon .book-fact-icon { background: var(--accent-soft); color: var(--accent-strong); }
 .book-soon p { margin: 0; }
@@ -308,68 +307,9 @@
 .bento-watermark { position: absolute; z-index: -1; inset-inline-end: -1.5rem; bottom: -2.5rem; color: #5fe3cc; opacity: .1; pointer-events: none; }
 .bento-watermark .icon { stroke-width: 1.2; }
 @media (max-width: 960px) { .steps.is-4 { grid-template-columns: 1fr; } }
-.book-facts li.book-fee { margin-top: var(--s-2); padding-top: var(--s-4); border-top: 1px solid rgb(255 255 255 / .12); }
-.book-facts li.book-fee strong { font-size: 1.25rem; }
 .book-trust { list-style: none; padding: 0; margin: var(--s-5) 0 0; display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-2) var(--s-3); }
 .book-trust li { display: inline-flex; align-items: center; gap: 6px; padding: .4rem .9rem; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); color: var(--ink); font-size: .92rem; font-weight: 500; }
 .book-trust .icon { color: var(--accent-strong); }
-/* the booking form (BookingWidget): 1 time, 2 details, 3 payment, then Confirm (works only once paid) */
-.bk { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: clamp(1rem, 3vw, 2.5rem); padding: clamp(.5rem, 2vw, 1.25rem); text-align: start; }
-@media (max-width: 880px) { .bk { grid-template-columns: minmax(0, 1fr); } }
-.bk-col { min-width: 0; display: flex; flex-direction: column; gap: var(--s-3); }
-.bk-h { display: flex; align-items: center; gap: var(--s-3); margin: 0 0 var(--s-1); font-size: 1.15rem; }
-.bk-h-pay { margin-top: var(--s-3); }
-.bk-n { flex: none; width: 2rem; height: 2rem; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-strong); font-size: .95rem; font-weight: 700; }
-.bk-days-wrap { position: relative; }
-.bk-days { display: flex; gap: var(--s-2); overflow-x: auto; padding: 3px 3px var(--s-2); scroll-snap-type: x proximity; scrollbar-width: none; }
-.bk-days::-webkit-scrollbar { display: none; }
-.bk-days[data-fade="end"] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 4rem), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 4rem), transparent); }
-.bk-days[data-fade="start"] { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 4rem), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 4rem), transparent); }
-.bk-days[data-fade="both"] { -webkit-mask-image: linear-gradient(to right, transparent, #000 4rem, #000 calc(100% - 4rem), transparent); mask-image: linear-gradient(to right, transparent, #000 4rem, #000 calc(100% - 4rem), transparent); }
-[dir="rtl"] .bk-days[data-fade="end"] { -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 4rem), transparent); mask-image: linear-gradient(to left, #000 calc(100% - 4rem), transparent); }
-[dir="rtl"] .bk-days[data-fade="start"] { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 4rem), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 4rem), transparent); }
-.bk-days-nav { position: absolute; z-index: 1; top: calc(50% - var(--s-2) / 2); translate: 0 -50%; width: 2.25rem; height: 2.25rem; display: grid; place-items: center; padding: 0; border-radius: 50%; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); cursor: pointer; }
-.bk-days-nav:hover { border-color: var(--accent); color: var(--accent-strong); }
-.bk-days-nav:focus-visible { outline: none; box-shadow: var(--ring); }
-.bk-days-nav.is-start { inset-inline-start: -.5rem; }
-.bk-days-nav.is-end { inset-inline-end: -.5rem; }
-.bk-back { display: inline-grid; transform: scaleX(-1); }
-.bk-day { flex: none; scroll-snap-align: start; display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 5.4rem; padding: .6rem .75rem; border-radius: 14px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); font: inherit; cursor: pointer; transition: background .15s, border-color .15s, color .15s; }
-.bk-day span { font-size: .82rem; color: var(--muted); }
-.bk-day strong { font-size: 1rem; font-weight: 600; }
-.bk-times { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.75rem, 1fr)); gap: var(--s-2); }
-.bk-time { min-height: 2.9rem; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line-strong)); background: var(--surface); color: var(--accent-strong); font: inherit; font-weight: 600; cursor: pointer; transition: background .15s, border-color .15s, color .15s, box-shadow .15s; }
-.bk-day:hover, .bk-time:hover { border-color: var(--accent); }
-.bk-day[aria-pressed="true"], .bk-time[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-.bk-time[aria-pressed="true"] { box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 28%, transparent); }
-.bk-day[aria-pressed="true"] span { color: rgb(255 255 255 / .85); }
-.bk-day:focus-visible, .bk-time:focus-visible { outline: none; box-shadow: var(--ring); }
-.bk-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3) var(--s-4); }
-@media (max-width: 520px) { .bk-fields { grid-template-columns: minmax(0, 1fr); } }
-.bk-fields label { color: var(--ink); font-weight: 600; }
-.bk-fields label span { color: var(--red); }
-.bk-fields input { min-height: 3rem; border-radius: 12px; }
-.bk-fields textarea { resize: vertical; min-height: 4.5rem; border-radius: 12px; }
-.bk-summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); padding: var(--s-3) var(--s-4); border-radius: 14px; background: var(--surface-2); border: 1px dashed var(--line-strong); }
-.bk-summary > .icon { color: var(--accent-strong); flex: none; }
-.bk-summary-fee { margin-inline-start: auto; padding: .15rem .7rem; border-radius: 999px; background: var(--gold-soft); color: var(--ink); font-weight: 700; }
-.bk-pay { min-height: 6.5rem; }
-.bk-paypal { max-width: 28rem; color-scheme: light; }
-/* PayPal's frame stays transparent on the dark theme */
-.bk-locked, .bk-approved { display: flex; align-items: center; gap: var(--s-2); margin: 0; padding: var(--s-3) var(--s-4); border-radius: 14px; font-size: .95rem; line-height: 1.5; }
-.bk-locked { background: var(--surface-2); color: var(--muted); border: 1px solid var(--line); }
-.bk-approved { background: var(--green-bg); color: var(--green); font-weight: 600; }
-.bk-submit { width: 100%; margin-top: var(--s-2); }
-.bk-fine { margin: 0; text-align: center; color: var(--muted); font-size: .88rem; }
-.bk-wait { display: flex; align-items: center; gap: var(--s-2); color: var(--muted); margin: var(--s-4) 0; }
-.bk-paying { margin: 0; padding: var(--s-3) var(--s-4); border-radius: 14px; background: var(--blue-bg); color: var(--ink); font-size: .95rem; line-height: 1.5; }
-.bk-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-3); margin: var(--s-3) 0; color: var(--muted); }
-.bk-done { display: flex; flex-direction: column; align-items: center; gap: var(--s-3); padding: clamp(1.5rem, 4vw, 3rem) var(--s-4); text-align: center; }
-.bk-done h3, .bk-done h1 { margin: 0; font-size: 1.5rem; color: var(--ink); }
-.bk-done p { margin: 0; max-width: 34rem; }
-.bk-done-icon { width: 4rem; height: 4rem; border-radius: 50%; display: grid; place-items: center; background: var(--green-bg); color: var(--green); }
-.bk-done-when { display: inline-flex; align-items: center; gap: var(--s-2); font-weight: 600; font-size: 1.1rem; }
-.bk-done-when .icon { color: var(--accent-strong); }
 /* ---- the platform's other services (the home page's last section) and the service pages ---- */
 .offer-module.is-dark { background: rgb(255 255 255 / .05); border-color: rgb(255 255 255 / .12); color: #fff; }
 .offer-module.is-dark .offer-module-lede { color: #a9c4c7; }
@@ -400,28 +340,27 @@
 .footer-legal { display: inline-flex; gap: var(--s-4); }
 .footer-legal a { color: inherit; }
 .footer-legal a:hover { text-decoration: underline; }
-.bk-legal a { color: var(--accent-strong); font-weight: 600; }
-/* /signin: on to the platform when it answers, otherwise who it is for and how to try Teriaq */
+/* /signin: each web service's own sign-in, and how to try Teriaq */
 .signin-inner { grid-template-columns: minmax(0, 1fr); justify-items: center; min-height: min(70vh, 40rem); }
 .signin-card { display: flex; flex-direction: column; align-items: center; gap: var(--s-3); max-width: 36rem; text-align: center; }
 .signin-card h1 { margin: var(--s-2) 0 0; font-size: clamp(2rem, 1.3rem + 2.4vw, 3rem); }
-.signin-card .signin-checking { font-size: clamp(1.3rem, 1rem + 1vw, 1.7rem); font-weight: 600; }
-.signin-card .spinner { width: 2rem; height: 2rem; border-width: 3px; border-color: rgb(255 255 255 / .18); border-top-color: #5fe3cc; }
 .signin-icon { width: 4rem; height: 4rem; border-radius: 50%; display: grid; place-items: center; background: rgb(53 224 196 / .14); color: #5fe3cc; }
 .signin-lede { margin: 0; color: #e4f4f1; font-family: var(--font-display); font-size: clamp(1.15rem, 1rem + .6vw, 1.45rem); line-height: 1.6; }
 .signin-ctas { justify-content: center; margin-top: var(--s-3); }
 .signin-member { margin: var(--s-4) 0 0; color: #8fb0b4; font-size: .95rem; }
 .signin-retry { border: 0; background: none; padding: 0; font: inherit; color: #bdeae2; font-weight: 600; text-decoration: underline; cursor: pointer; }
 .signin-retry:hover { color: #fff; }
-/* paying by card (Paymob) beside PayPal, and the return page */
-.bk-or { display: flex; align-items: center; gap: var(--s-3); margin: var(--s-1) 0; color: var(--muted); font-size: .9rem; }
-.bk-or::before, .bk-or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
-.bk-card-btn { width: 100%; max-width: 28rem; justify-content: center; background: var(--night); border-color: var(--night); color: #fff; border-radius: 999px; }
-.bk-card-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--night) 85%, var(--accent)); border-color: transparent; color: #fff; }
-.bk-card-amount { padding: .1rem .6rem; border-radius: 999px; background: rgb(255 255 255 / .14); font-size: .9rem; font-weight: 600; }
-.bk-card-btn .spinner { border-color: rgb(255 255 255 / .3); border-top-color: #fff; }
-.return-card { width: 100%; max-width: 40rem; border-radius: 26px; background: var(--surface); box-shadow: var(--shadow-lg); color: var(--ink); }
-.return-card .bk-error { margin: var(--s-5); }
+/* the web services' own sign-in, one row each on the dark hero */
+.signin-services { list-style: none; margin: var(--s-4) 0 0; padding: 0; display: grid; gap: var(--s-3); width: 100%; text-align: start; }
+.signin-service { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-4); border-radius: 14px; background: rgb(255 255 255 / .06); border: 1px solid rgb(255 255 255 / .12); }
+.signin-service-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.signin-service-name { font-weight: 600; color: #fff; }
+.signin-service-lede { font-size: .9rem; color: #9db7bb; line-height: 1.55; }
+.signin-service-admin { font-size: .85rem; color: #bdeae2; }
+.signin-apis { margin: var(--s-2) 0 0; color: #8fb0b4; font-size: .95rem; }
+@media (max-width: 520px) { .signin-service { flex-wrap: wrap; } }
+/* the booking page's calendar: the free scheduler in a frame */
+.book-scheduler { display: block; width: 100%; min-height: 42rem; border: 0; border-radius: var(--radius); background: #fff; }
 /* ------------------------------------------------------------------
    The specialised home (2026-11-03, from the owner's marketing strategy, kept outside the repository):
    the promise, the problem with its sources, how it works

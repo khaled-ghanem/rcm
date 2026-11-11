@@ -20,7 +20,29 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: pyproject.toml
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng
+      # The OCR packages (tesseract, Arabic and English) come from actions/cache as .deb files: no apt-get update
+      # and no download on a hit, which is where the slow runs lost minutes. The key names the runner image, so a
+      # new image fills the cache again; a cached set that no longer installs falls back to apt.
+      - id: image
+        run: echo "name=${ImageOS:-unknown}-$(lsb_release -rs)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/ocr-debs/*.deb
+          key: ocr-debs-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.name }}-v1
+      - name: Install the OCR packages
+        run: |
+          set -euo pipefail
+          PKGS="tesseract-ocr tesseract-ocr-ara tesseract-ocr-eng"
+          # the man-db trigger rebuilds the manual index after every install; CI reads no manual pages
+          sudo rm -f /var/lib/man-db/auto-update
+          mkdir -p ~/ocr-debs/partial
+          if ! compgen -G "$HOME/ocr-debs/*.deb" > /dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends --download-only -o Dir::Cache::archives="$HOME/ocr-debs" $PKGS
+            sudo chown -R "$USER" ~/ocr-debs
+          fi
+          sudo dpkg -i ~/ocr-debs/*.deb || { sudo apt-get update && sudo apt-get install -y --no-install-recommends $PKGS; }
+          tesseract --list-langs 2>&1 | grep -qx ara
       - run: pip install -e ".[dev,ocr]"
       - run: ruff check src tests
       - run: lint-imports  # the layer contracts in pyproject.toml
