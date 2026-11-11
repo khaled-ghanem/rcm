@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# One allow-listed action on one deployment of this server, run by Control through AWS Systems Manager (the document
+# docker/iam/teriaq-server-action.json passes exactly three checked values). Never a free shell. Installed root-owned,
+# 0755, at /srv/teriaq/bin/teriaq-action by `make server-install` (docs/OPERATIONS.md, "Server actions").
+#
+#   teriaq-action <action> <deployment> [<tag>]
+#
+#   status      the deployment's services, its release, the server's free memory and disk
+#   restart     restart the deployment's services
+#   backup      copy its database now (docker/backup_db.sh) to /srv/teriaq/<deployment>/backups
+#   demo-reset  put the demo back to its first state (the demo only)
+#   deploy      check <tag> (vX.Y.Z) out of the read-only clone /srv/teriaq/src, back up, rebuild and restart the
+#               deployment, and wait for its /readyz
+#
+# A deployment is a folder /srv/teriaq/<name> holding compose.env and the code in app/ with its compose file at
+# app/docker/deployments/<name>/compose.yml (today: demo). One action at a time per deployment (flock). The output is
+# a few plain lines; the long output of a step goes to /var/log/teriaq-action, and nothing here prints an env file or
+# a secret. Exit codes: 0 done, 1 failed, 2 refused (arguments), 3 busy (another action on that deployment).
+set -euo pipefail
+umask 077
+
+ROOT="${TERIAQ_ROOT:-/srv/teriaq}"   # tests point it at a temporary folder; on the server it is never set
+LOGS="${TERIAQ_LOG_DIR:-/var/log/teriaq-action}"
+ACTIONS="status restart backup demo-reset deploy"
+READY_SECONDS="${TERIAQ_READY_SECONDS:-180}"
+# what a web build of a platform deployment is built for: its own host at the root, linking to the landing site
+SITE_URL="https://teriaqhealth.com"
+NODE_IMAGE="node:22-alpine"
+
+refuse() { echo "refused: $*"; exit 2; }
+fail() { echo "failed: $*"; exit 1; }
+
+main() {
+  [[ $# -ge 2 && $# -le 3 ]] || refuse "usage: teriaq-action <action> <deployment> [<tag>]"
+  local action="$1" deployment="$2" tag="${3:-}"
+
+  [[ " $ACTIONS " == *" $action "* ]] || refuse "unknown action"
+  [[ "$deployment" =~ ^[a-z][a-z0-9-]{1,30}$ ]] || refuse "bad deployment name"
+  [[ "$deployment" != "src" && "$deployment" != "bin" ]] || refuse "not a deployment"
+  if [[ "$action" == "deploy" ]]; then
+    [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || refuse "deploy needs a release tag vX.Y.Z"
+  else
+    [[ -z "$tag" ]] || refuse "only deploy takes a tag"
+  fi
+  [[ "$action" != "demo-reset" || "$deployment" == "demo" ]] || refuse "demo-reset is for the demo only"
+
+  local home="$ROOT/$deployment"
+  local compose_dir="$home/app/docker/deployments/$deployment"
+  [[ -f "$home/compose.env" && -f "$compose_dir/compose.yml" ]] || refuse "no deployment called $deployment"
+
+  mkdir -p "$LOGS"
+  local log
+  log="$LOGS/$deployment-$action-$(date -u +%Y%m%dT%H%M%SZ).log"
+  exec 9>"$LOGS/.$deployment.lock"
+  flock -n 9 || { echo "busy: another action is running on $deployment"; exit 3; }
+
+  cd "$compose_dir"
+  case "$action" in
+    status) status "$home" ;;
+    restart) step "restart" "$log" docker compose restart; services ;;
+    backup) backup "$home" "$log" ;;
+    demo-reset) step "reset" "$log" docker compose restart reset; echo "reset started: about two minutes" ;;
+    deploy) deploy "$home" "$deployment" "$tag" "$log" ;;
+  esac
+}
+
+# Run a step with its output in the log; on failure show its last lines (with anything that looks like a secret
+# masked) and stop.
+step() {
+  local name="$1" log="$2"
+  shift 2
+  if "$@" >>"$log" 2>&1; then
+    echo "$name: ok"
+  else
+    echo "$name: failed (full log on the server: $log)"
+    tail -n 15 "$log" | mask
+    exit 1
+  fi
+}
+
+mask() {
+  sed -E 's/([A-Za-z0-9_]*(SECRET|KEY|TOKEN|PASSWORD|PASS)[A-Za-z0-9_]*)[[:space:]]*[=:][[:space:]]*[^[:space:]]+/\1=[masked]/gI'
+}
+
+services() {
+  docker compose ps --format '{{.Service}}: {{.Status}}' 2>/dev/null || echo "services: not running"
+}
+
+status() {
+  local home="$1"
+  services
+  if [[ -f "$home/RELEASE" ]]; then echo "release: $(head -c 200 "$home/RELEASE")"; else echo "release: not deployed by tag"; fi
+  echo "memory free: $(free -m | awk '/^Mem:/ {print $7}') MiB"
+  echo "disk free: $(df -h "$ROOT" | awk 'NR==2 {print $4}')"
+}
+
+backup() {
+  local home="$1" log="$2"
+  mkdir -p "$home/backups"
+  chmod 700 "$home/backups"
+  step "backup" "$log" env BACKUP_DIR="$home/backups" ../../backup_db.sh
+  echo "newest copy: $(ls -1t "$home/backups"/*.db 2>/dev/null | head -n 1 | xargs -r basename || echo none)"
+}
+
+ready() {  # the API's /readyz from inside its container (every deployment's API listens on 8000 there)
+  local waited=0
+  while (( waited < READY_SECONDS )); do
+    if docker compose exec -T api python -c \
+        "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=5)" >/dev/null 2>&1; then
+      echo "ready: yes, after ${waited} s"
+      return 0
+    fi
+    sleep 5
+    waited=$((waited + 5))
+  done
+  fail "the API did not answer /readyz within ${READY_SECONDS} s"
+}
+
+deploy() {
+  local home="$1" deployment="$2" tag="$3" log="$4"
+  local src="$ROOT/src" commit
+  [[ -d "$src/.git" ]] || fail "no read-only clone at $src (docs/OPERATIONS.md, \"Server actions\")"
+  step "fetch" "$log" git -C "$src" fetch --quiet --force origin "refs/tags/$tag:refs/tags/$tag"
+  commit="$(git -C "$src" rev-parse --verify --quiet "refs/tags/$tag^{commit}")" || fail "no tag $tag"
+  commit="${commit:0:12}"
+  # the clone is never edited: a forced checkout and a clean give exactly the tagged tree
+  step "checkout $tag ($commit)" "$log" git -C "$src" -c advice.detachedHead=false checkout --quiet --force --detach "refs/tags/$tag"
+  step "clean" "$log" git -C "$src" clean -ffdxq
+  [[ -f "$src/docker/deployments/$deployment/compose.yml" ]] || fail "$tag has no docker/deployments/$deployment"
+  backup "$home" "$log"
+  # the code, without Git; the web build's packages are kept between deploys
+  step "copy" "$log" rsync -a --delete --exclude .git --exclude web/node_modules "$src/" "$home/app/"
+  # a deployment that serves the platform from web-dist (today the demo: the suite build at its root)
+  if [[ -d "$home/web-dist" ]]; then
+    step "web build" "$log" docker run --rm -v "$home/app/web:/w" -w /w -e APP_BASE=/ -e VITE_SITE_URL="$SITE_URL" \
+      "$NODE_IMAGE" sh -c "npm ci --no-audit --no-fund && npx vite build --mode app --outDir dist/deploy"
+    # never delete old hashed chunks during a deploy, and publish index.html last (docs/OPERATIONS.md, "Deploying")
+    step "web assets" "$log" rsync -a --exclude index.html "$home/app/web/dist/deploy/" "$home/web-dist/"
+    step "web page" "$log" cp "$home/app/web/dist/deploy/index.html" "$home/web-dist/index.html"
+  fi
+  cd "$home/app/docker/deployments/$deployment"
+  if [[ -x ./deploy.sh ]]; then
+    step "build and start" "$log" env RCM_RELEASE="$commit" ./deploy.sh
+  else
+    step "build and start" "$log" env RCM_RELEASE="$commit" docker compose up -d --build
+  fi
+  ready
+  printf '%s %s %s\n' "$tag" "$commit" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$home/RELEASE"
+  services
+  echo "deployed $tag ($commit) to $deployment"
+}
+
+main "$@"
