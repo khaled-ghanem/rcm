@@ -31,6 +31,8 @@
 # /var/log/teriaq-action; nothing here prints an env file, a key or the code. Exit codes: 0 done, 1 failed,
 # 2 refused (arguments), 3 busy (another action on that deployment).
 set -euo pipefail
+# Session Manager runs this as root with no HOME; docker and the helper scripts expect one
+export HOME="${HOME:-/root}"
 umask 077
 
 ROOT="${TERIAQ_ROOT:-/srv/teriaq}"   # tests point it at a temporary folder; on the server it is never set
@@ -222,6 +224,8 @@ drill() {
   started=$(date +%s)
   work="$(mktemp -d "$home/.drill-XXXXXX")"
   cp "$newest" "$work/restore.db"
+  # the throwaway container runs as the image's own user, not root: let it read the copy (it opens it immutable)
+  chmod 0755 "$work" && chmod 0644 "$work/restore.db"
   # the throwaway restore: the deployment's own image, no network, no published port, read-only root, no privileges
   if ! restored="$(docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL \
       --security-opt no-new-privileges -v "$work:/drill" --entrypoint python "$image" \
