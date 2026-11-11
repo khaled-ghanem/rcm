@@ -183,6 +183,11 @@ earlier one, only the later one is listed. The target architecture and hosting d
 - 2026-11-10: Consultation booking on the static landing page is a free Google Calendar booking page,
   embedded or linked (D1). No payment: PayPal and Paymob leave the site, and the booking backend leaves
   the servers at step 3.4. Why: the Denial X-ray is free anyway, and a free scheduler needs no backend.
+- 2026-11-11: No service runs before a customer signs. The subscribers' `suite` platform
+  (app.teriaqhealth.com, test accounts only, D4) is retired: its database is in S3 (encrypted) and its
+  volumes stay on the server until 2026-11-18. When a client subscribes, only the service they chose is
+  deployed, and Control issues its organization, subscription and keys. The one server then runs the demo and
+  Control only, so the memory question of step 3.5 is gone; the owner may stop the server when unused.
 
 ## Open questions
 
