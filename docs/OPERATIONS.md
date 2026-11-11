@@ -204,7 +204,22 @@ Volumes: subscriber `runtime-data`, `appdata`, `batches` (+ read-only models and
   through SES only with `RCM_MAIL_FROM` and `RCM_OWNER_EMAIL`.
 - Page views use no cookies and are kept as daily totals per path and source (table `site_visits`). Report:
   `python -m rcm.booking.visits [--days 30]` inside the demo's booking container.
-- In the target hosting the landing site becomes static with an embedded calendar, and this service goes.
+- The landing site no longer calls this service (step 3.1). It stays on the demo server until step 3.4
+  removes it.
+
+## Landing site (Cloudflare Pages)
+
+- `.github/workflows/pages.yml` builds `web/dist/site` on every push to `main` that touches `web/**` and
+  deploys it with `cloudflare/wrangler-action` (pinned by commit) to the Pages project `CF_PAGES_PROJECT`
+  (default `teriaq-site`). Secrets: `CLOUDFLARE_API_TOKEN` (Pages: Edit, one account) and
+  `CLOUDFLARE_ACCOUNT_ID`; without them the deploy job is skipped with a notice.
+- Repository variables, all public and all optional: `VITE_SITE_URL`, `VITE_SCHEDULER_URL` (the Google
+  Calendar booking page, https), `VITE_CF_ANALYTICS_TOKEN`, `VITE_CONTACT_EMAIL`, `VITE_SUPPORT_EMAIL`,
+  `VITE_WHATSAPP`, `VITE_LINKEDIN_URL`, `VITE_MEETING_MINUTES` (30), `VITE_RECOVERY_URL`, `VITE_INSIGHTS_URL`,
+  `VITE_DEMO_URL`.
+- `web/cloudflare/_headers` sets the CSP (the site, `calendar.google.com` in a frame, Cloudflare's analytics)
+  and the security headers; `_redirects` sends old `/app/` links to the service hosts. A scheduler on another
+  origin needs its origin in `frame-src`; `npm run check:bundles -- site` fails until it is there.
 
 ## Language model runtime
 

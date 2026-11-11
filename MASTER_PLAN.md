@@ -151,14 +151,14 @@ Status: `todo` / `prompt sent` / `in review` / `accepted` / `blocked`.
 ### Phase 3: hosting on one server
 | Step | Work | Executor | Status |
 |---|---|---|---|
-| 3.1 | Static landing with no API calls (D1 scheduler embed, settings at build time, Cloudflare Web Analytics); GitHub Action deploys to Cloudflare Pages | Sol | todo |
+| 3.1 | Static landing with no API calls (D1 scheduler embed, settings at build time, Cloudflare Web Analytics); GitHub Action deploys to Cloudflare Pages | Opus | in review (batch B5) |
 | 3.2 | Cloudflare Pages project and apex/www switch | Owner, on Claude's checklist | todo |
 | 3.3 | Server prep: disk to 60 GB, prune old images and release archives (and any marketing copy), swap, memory limits, `/srv/teriaq/<deployment>/` layout, cloudflared | Sol, with owner | todo |
 | 3.4 | Demo moved to the main server as demo.teriaqhealth.com; booking container dropped; old `/app/` links redirect | Sol, with owner | todo |
 | 3.5 | Deploy recovery, insights, gateway + three APIs, Control re-pointed; test accounts deleted; subscriber `suite` stack retired | Sol, with owner | todo |
 | 3.6 | Cloudflare Tunnel for every hostname; no inbound ports; SSH replaced by Session Manager | Sol, with owner | todo |
 | 3.7 | Demo server: encrypted backup to S3, verified, instance terminated, address released; volume deleted after 7 days | Owner approves, Sol runs | todo |
-| 3.8 | Releases from CI: tests, image tagged by commit, deploy by tag; cache the OCR apt packages in CI (about 3.5 of 8 to 12 minutes) | Sol | todo |
+| 3.8 | Releases from CI: tests, image tagged by commit, deploy by tag; cache the OCR apt packages in CI (about 3.5 of 8 to 12 minutes) | Opus | prompt sent (batch B5, branch `batch/3`) |
 
 ### Phase 4: UI and UX
 | Step | Work | Executor | Status |

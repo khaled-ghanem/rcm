@@ -239,7 +239,7 @@ organization setting (`PUT /v1/admin/settings/recovery`): the package's creator 
 | app (the platform: suite, demo) | `web/src/app/` | `dist/app` | `APP_BASE` (`/app/` on suite) |
 | recovery | `web/src/app/`, Recovery only | `dist/recovery` | `APP_BASE` (`/`; deployed in phase 3) |
 | insights | `web/src/app/`, Insights only | `dist/insights` | `APP_BASE` (`/`; deployed in phase 3) |
-| site (marketing) | `web/src/site/` | `dist/site` | always `/` |
+| site (marketing) | `web/src/site/` | `dist/site` | `/` on Cloudflare Pages (`pages.yml`) |
 | control | `web/src/control/` | `dist/control` | `APP_BASE` (`/` on Control) |
 
 - Single-service builds: `web/src/shared/target.ts` turns the build constant into `SERVICE`; `App.tsx` then
@@ -248,6 +248,9 @@ organization setting (`PUT /v1/admin/settings/recovery`): the package's creator 
   "/" is the service, the header names it (no switcher), and the consoles keep only the pages the profile
   publishes (`src/rcm/api/products.py`). Same-origin `/v1`, no extra setting. `npm run check:bundles` checks
   the two bundles after building them; `web/src/test/build-*.test.tsx` checks their routes.
+- The site is static and calls no API: its public settings are `VITE_` variables read by
+  `web/src/site/site.config.ts`, `/book` frames the free scheduler (`VITE_SCHEDULER_URL`), Cloudflare Web
+  Analytics is added at build time, and `web/cloudflare/_headers` and `_redirects` ship with it.
 - CSS layers: `shared/tokens.css` (custom properties), `shared/base.css` (reset, typography and what every
   build renders), then `app/app.css` (platform; app, recovery, insights and Control) or `site/site.css`
   (marketing); Control adds `control/control.css`. A rule goes to the layer of the builds whose code uses its
