@@ -53,7 +53,7 @@ export interface DemoInvite {
   id: string; name: string; organization: string; email: string; prefix: string; state: "active" | "expired" | "revoked";
   expires_at: string; revoked_at: string | null; revoked_reason: string | null; created_by: string; created_at: string;
 }
-export type ServerActionName = "status" | "restart" | "backup" | "demo-reset" | "deploy" | "provision" | "retire";
+export type ServerActionName = "status" | "restart" | "backup" | "demo-reset" | "deploy" | "provision" | "retire" | "backups" | "restore-drill";
 export interface ServerAction {
   id: string; deployment: string; action: ServerActionName; tag: string; command_id: string | null; status: string;
   running: boolean; output: string; requested_by: string; requested_at: string; finished_at: string | null;
@@ -71,3 +71,6 @@ export interface ServiceStatus {
   tag: string; error: string; hostname: string; prefix: string | null; subscribed: boolean; running: ServerAction | null;
   manual: { action: "add" | "remove"; hostname: string; origin: string; tunnel: string } | null;
 }
+export interface BackupFile { name: string; bytes: number; time: number }
+export interface Drill { at: string; backup: string; ok: boolean; seconds: number; integrity: string; tables: number; missing: string[]; rows: number; live_rows: number }
+export interface DeploymentData { name: string; backups: BackupFile[] | null; listed_at: string | null; last_drill: Drill | null; last_ok_drill: Drill | null }

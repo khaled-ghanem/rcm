@@ -21,6 +21,7 @@ function status(over: Record<string, unknown> = {}) {
     { name: "recovery", demo: false, running: null, report: null }], ...over };
 }
 
+let dataRows: unknown[] = [];
 function control(server = status(), actions: unknown[] = [done], lang = "en", refuse?: { code: string }) {
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST" && url.startsWith("/v1/control/server/")) {
@@ -29,6 +30,7 @@ function control(server = status(), actions: unknown[] = [done], lang = "en", re
     }
     if (url === "/v1/control/server/status") return reply(server);
     if (url === "/v1/control/server/actions") return reply({ actions });
+    if (url === "/v1/control/server/data") return reply({ deployments: dataRows, drill_days: 30 });
     if (url.includes("/overview")) return reply({ finance: money, deployments: [], customers: 0, alerts: [], notifications: { configured: true, pending: 0 } });
     if (url.includes("/customers")) return reply({ customers: [] });
     if (url.includes("/finance")) return reply({ summary: money, invoices: [], contracts: [], costs: [] });
@@ -220,4 +222,41 @@ it("shows the services in Arabic too", async () => {
   expect(screen.getByTestId("service-recovery")).toHaveTextContent("غير منشورة");
   expect(within(screen.getByTestId("service-insights")).getByRole("button", { name: "إيقاف الخدمة" })).toBeInTheDocument();
   expect(screen.getByTestId("service-prior_auth")).toHaveTextContent("قيد النشر: إضافة عنوانها");
+});
+
+// ---- backups and restore drills ----
+
+const drill = { at: "2026-11-11T09:00:00Z", backup: "rcm-20261110T000000Z.db", ok: true, seconds: 7, integrity: "ok", tables: 41,
+  missing: [], rows: 1200, live_rows: 1215 };
+
+it("lists each deployment's backup copies and its last drill, and starts both from the deployment's row", async () => {
+  dataRows = [{ name: "demo", backups: [{ name: "rcm-20261110T000000Z.db", bytes: 81920, time: 1789000000 }],
+    listed_at: "2026-11-11T09:00:00Z", last_drill: { ...drill, ok: false, integrity: "malformed" }, last_ok_drill: drill },
+    { name: "recovery", backups: null, listed_at: null, last_drill: null, last_ok_drill: null }];
+  const fetcher = control();
+  await open();
+  const demo = screen.getByTestId("data-demo");
+  expect(demo).toHaveTextContent("1 copies");
+  expect(demo).toHaveTextContent("rcm-20261110T000000Z.db · 80 KB");
+  expect(demo).toHaveTextContent("Failed");
+  expect(demo).toHaveTextContent("41 tables, 1200 rows in the copy, 1215 live, 7 s");
+  expect(screen.getByTestId("data-recovery")).toHaveTextContent("Not listed yet");
+  expect(screen.getByTestId("data-recovery")).toHaveTextContent("None yet");
+  const row = screen.getByTestId("deployment-demo");
+  fireEvent.click(within(row).getByRole("button", { name: "Restore drill" }));
+  await waitFor(() => expect(posts(fetcher)).toEqual([["/v1/control/server/actions", { deployment: "demo", action: "restore-drill", tag: "" }]]));
+  await waitFor(() => expect(within(row).getByRole("button", { name: "List backups" })).toBeEnabled());
+  fireEvent.click(within(row).getByRole("button", { name: "List backups" }));
+  await waitFor(() => expect(posts(fetcher).map(([, b]) => b.action)).toEqual(["restore-drill", "backups"]));
+  dataRows = [];
+});
+
+it("shows backups and drills in Arabic too", async () => {
+  dataRows = [{ name: "demo", backups: [], listed_at: "2026-11-11T09:00:00Z", last_drill: drill, last_ok_drill: drill }];
+  control(status(), [done], "ar");
+  await open("الخادم الرئيسي");
+  expect(screen.getByTestId("data-demo")).toHaveTextContent("لا توجد نسخة بعد");
+  expect(screen.getByTestId("data-demo")).toHaveTextContent("نجحت");
+  expect(within(screen.getByTestId("deployment-demo")).getByRole("button", { name: "تجربة استرجاع" })).toBeInTheDocument();
+  dataRows = [];
 });

@@ -3,7 +3,7 @@ import { useAuth } from "../app/auth";
 import { ApiError, json } from "../shared/api/client";
 import { useT } from "../shared/i18n";
 import { Dialog, Section, Table } from "./Entitlements";
-import type { ServerAction, ServerActionName, ServerStatus, ServiceStatus } from "./types";
+import type { DeploymentData, ServerAction, ServerActionName, ServerStatus, ServiceStatus } from "./types";
 import { useControlText, type Word } from "./words";
 
 /* The main server from Control (src/rcm/control/server.py): its state with Start and Stop, five allow-listed actions per
@@ -14,7 +14,7 @@ const TAG = /^v[0-9]+\.[0-9]+\.[0-9]+$/;
 const POLL_MS = 3000;
 const ACTION_WORDS: Record<ServerActionName, Word> = {
   status: "checkAction", restart: "restartAction", backup: "backupAction", "demo-reset": "resetAction", deploy: "deployAction",
-  provision: "provisionAction", retire: "retireAction",
+  provision: "provisionAction", retire: "retireAction", backups: "backupsAction", "restore-drill": "drillAction",
 };
 const STATUS_WORDS: Record<string, Word> = {
   sending: "actionSending", pending: "actionPending", in_progress: "running", success: "completed", failed: "failed",
@@ -44,6 +44,7 @@ export default function ServerPage() {
   const { token } = useAuth();
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [actions, setActions] = useState<ServerAction[]>([]);
+  const [data, setData] = useState<DeploymentData[]>([]);
   const [tags, setTags] = useState<Record<string, string>>({});
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [busy, setBusy] = useState(false);
@@ -55,12 +56,14 @@ export default function ServerPage() {
   const load = useCallback(async () => {
     if (!token) return;
     try {
-      const [s, a] = await Promise.all([
+      const [s, a, d] = await Promise.all([
         json<ServerStatus>("/v1/control/server/status", undefined, token),
         json<{ actions?: ServerAction[] }>("/v1/control/server/actions", undefined, token),
+        json<{ deployments?: DeploymentData[] }>("/v1/control/server/data", undefined, token).catch(() => ({ deployments: [] })),
       ]);
       setStatus(s);
       setActions(a.actions ?? []);
+      setData(d.deployments ?? []);
     } catch {
       setError(t("loadError"));
     }
@@ -111,6 +114,7 @@ export default function ServerPage() {
     else if (what?.kind === "retire") void post(`services/${what.service.service}/retire`);
   }
 
+  const size = (bytes: number) => bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
   const address = (s: ServiceStatus) => s.hostname + (s.prefix ?? "");
   const fill = (text: string, values: Record<string, string>) => Object.entries(values).reduce((out, [k, v]) => out.replace(`{${k}}`, v), text);
   const question = (what: Confirm) => what.kind === "stop" ? t("confirmStop")
@@ -151,6 +155,8 @@ export default function ServerPage() {
               <button className="btn btn-sm" disabled={off} onClick={() => void act(d.name, "restart")}>{t("restartAction")}</button>
               <button className="btn btn-sm" disabled={off} onClick={() => void act(d.name, "backup")}>{t("backupAction")}</button>
               {d.demo && <button className="btn btn-sm" disabled={off} onClick={() => void act(d.name, "demo-reset")}>{t("resetAction")}</button>}
+              <button className="btn btn-sm" disabled={off} onClick={() => void act(d.name, "backups")}>{t("backupsAction")}</button>
+              <button className="btn btn-sm" disabled={off} onClick={() => void act(d.name, "restore-drill")}>{t("drillAction")}</button>
               <form className="ctl-filter" onSubmit={(e) => askDeploy(e, d.name)}>
                 <input aria-label={`${t("tagLabel")} ${d.name}`} placeholder="v1.2.3" dir="ltr" autoComplete="off" value={tags[d.name] ?? ""}
                   onChange={(e) => setTags({ ...tags, [d.name]: e.target.value })} disabled={off} />
@@ -160,6 +166,25 @@ export default function ServerPage() {
           </tr>;
         })}
       </Table>
+    </Section>
+    <Section title={t("dataTitle")}>
+      <p className="ctl-hint">{t("dataHint")}</p>
+      <Table headers={[t("name"), t("backupCopies"), t("lastDrill"), t("lastGoodDrill")]}>
+        {data.map((d) => {
+          const drill = d.last_drill;
+          return <tr key={d.name} data-testid={`data-${d.name}`}>
+            <td><strong dir="ltr">{d.name}</strong></td>
+            <td>{d.backups === null ? t("notListed") : d.backups.length === 0 ? t("noCopies")
+              : <details><summary>{fill(t("copiesCount"), { n: String(d.backups.length) })}</summary>
+                <ul className="ctl-list">{d.backups.map((f) => <li key={f.name} dir="ltr">{f.name} · {size(f.bytes)} · {moment(new Date(f.time * 1000).toISOString())}</li>)}</ul></details>}</td>
+            <td>{drill ? <><span className={`ctl-state ${drill.ok ? "ok" : "critical"}`}>{t(drill.ok ? "drillOk" : "drillFailed")}</span>{" "}
+              <small>{moment(drill.at)} · <span dir="ltr">{drill.backup}</span> · {fill(t("drillCounts"), { tables: String(drill.tables), rows: String(drill.rows), live: String(drill.live_rows), seconds: String(drill.seconds) })}</small></>
+              : t("noDrill")}</td>
+            <td>{d.last_ok_drill ? moment(d.last_ok_drill.at) : t("noDrill")}</td>
+          </tr>;
+        })}
+      </Table>
+      {!data.length && <p className="ctl-empty">{t("empty")}</p>}
     </Section>
     <Section title={t("services")}>
       <Table headers={[t("name"), t("address"), t("status"), t("release"), ""]}>

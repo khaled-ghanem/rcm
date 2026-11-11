@@ -12,6 +12,7 @@ from sqlalchemy.exc import IntegrityError
 
 from rcm.config.settings import secret_value
 from rcm.control import alerts
+from rcm.control.data import register_data_routes
 from rcm.control.demo_keys import register_demo_key_routes
 from rcm.control.deploys import register_deploy_routes
 from rcm.control.entitlements import register_entitlement_routes
@@ -55,6 +56,7 @@ def register_routes(app: FastAPI) -> None:
     register_pull_route(app)  # each deployment's signed snapshot, the demo's keys (rcm.control.pull)
     register_server_routes(app)  # the main server through AWS: state, start, stop, five actions (rcm.control.server)
     register_deploy_routes(app)  # deploy and retire a service, its enrollment (rcm.control.deploys)
+    register_data_routes(app)  # backups, restore drills, purge receipts (rcm.control.data)
 
     def sessions(request):
         return request.app.state.sessions

@@ -79,9 +79,10 @@ def public(row: ServerAction) -> dict:
                       "finished_at": row.finished_at})
 
 
-def _finish(app: FastAPI, row_id: str, status: str, output: str, at: datetime) -> None:
+def _finish(app: FastAPI, row_id: str, status: str, output: str, at: datetime, full: str = "") -> None:
     """Close an action once: the guarded update makes a second caller (another page, a race) audit nothing. A
-    service's provision, deploy or retire then moves the service on (rcm.control.deploys)."""
+    service's provision, deploy or retire then moves the service on (rcm.control.deploys); a backups, backup or
+    restore-drill result is kept from the action's whole output (`full`), read strictly (rcm.control.data)."""
     with app.state.sessions.begin() as db:
         done = db.execute(update(ServerAction).where(ServerAction.id == row_id, ServerAction.running.is_not(None))
                           .values(status=status, output=output, finished_at=at, running=None))
@@ -92,8 +93,10 @@ def _finish(app: FastAPI, row_id: str, status: str, output: str, at: datetime) -
               {"action": row.action, "deployment": row.deployment, "tag": row.tag, "command_id": row.command_id,
                "status": status, "output": output})
         finished = {"action": row.action, "deployment": row.deployment, "requested_by": row.requested_by}
-    from rcm.control import deploys  # it sends the next step through this module
+    from rcm.control import data, deploys  # they send the next step through this module
 
+    if finished["action"] in ("backups", "backup", "restore-drill") and full:
+        data.record(app, finished["deployment"], finished["action"], row_id, finished["requested_by"], full)
     deploys.advance(app, finished["deployment"], finished["action"], status, finished["requested_by"])
 
 
@@ -115,7 +118,7 @@ def refresh(app: FastAPI, row: ServerAction) -> None:
     if status in FINAL:
         text = str(answer.get("StandardOutputContent") or "")
         error = str(answer.get("StandardErrorContent") or "")
-        _finish(app, row.id, status, masked(text + ("\n" + error if error else "")), at)
+        _finish(app, row.id, status, masked(text + ("\n" + error if error else "")), at, full=text)
     else:
         with sessions.begin() as db:
             db.execute(update(ServerAction).where(ServerAction.id == row.id, ServerAction.running.is_not(None))

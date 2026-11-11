@@ -295,3 +295,31 @@ class ServiceState(Base):
     error: Mapped[str] = mapped_column(String(80), default="")
     updated_by: Mapped[str] = mapped_column(String(100), default="")
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class BackupListing(Base):
+    """A deployment's backup copies on the main server as its last `backups` action listed them: names, sizes and
+    times only (rcm.control.data)."""
+
+    __tablename__ = "control_backup_listings"
+    deployment: Mapped[str] = mapped_column(String(32), primary_key=True)
+    files: Mapped[list] = mapped_column(JSON, default=list)
+    listed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class RestoreDrill(Base):
+    """One restore drill: the newest copy restored into a throwaway container, its integrity and row counts against
+    the live database's. Counts and table names only, never a row."""
+
+    __tablename__ = "control_restore_drills"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=identifier)
+    deployment: Mapped[str] = mapped_column(String(32), index=True)
+    action_id: Mapped[str] = mapped_column(String(36))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    backup: Mapped[str] = mapped_column(String(100), default="")
+    ok: Mapped[bool] = mapped_column(Boolean, default=False)
+    seconds: Mapped[int] = mapped_column(Integer, default=0)
+    integrity: Mapped[str] = mapped_column(String(40), default="")
+    tables: Mapped[dict] = mapped_column(JSON, default=dict)  # table -> [rows in the copy, rows live]
+    missing: Mapped[list] = mapped_column(JSON, default=list)
+    requested_by: Mapped[str] = mapped_column(String(100), default="")

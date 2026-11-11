@@ -221,6 +221,7 @@ CONTROL = {
     ("POST", "/v1/control/server/actions"), ("GET", "/v1/control/server/actions"),
     ("GET", "/v1/control/server/actions/{action_id}"), ("POST", "/v1/control/server/services/{service}/deploy"),
     ("POST", "/v1/control/server/services/{service}/retire"), ("POST", "/v1/control/enroll"),
+    ("GET", "/v1/control/server/data"),
 }
 PRODUCTS = ("recovery", "insights", "prior_auth", "claims", "documentation")
 OWN = {"recovery": OWN_RECOVERY, "insights": OWN_INSIGHTS, "prior_auth": OWN_PRIOR_AUTH, "claims": OWN_CLAIMS,

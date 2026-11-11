@@ -15,6 +15,12 @@
 #               deployment.env (from the table below), its secrets (made here, never printed), and exchange the code
 #               at Control for the deployment's agent key; for an API service also start the gateway
 #   retire      a service only: back up, stop it (volumes and folder kept), and print where they are
+#   backups     list the deployment's backup copies (name, size, time); backup keeps the newest 14
+#   restore-drill  restore the newest copy into a throwaway container (no network, no port), check its integrity,
+#               count every table's rows, compare them with the live database's, remove the copy; counts only
+#
+# Actions whose result Control records end with one line `RESULT {json}`: counts, names, sizes and times, never a
+# row's content.
 #
 # Deployments: the demo (/srv/teriaq/demo, its own compose file) and the five services (/srv/teriaq/<service>, the
 # template docker/deployments/service, variables from deployment.env). Nothing else is ever named. One action at a
@@ -27,7 +33,7 @@ umask 077
 ROOT="${TERIAQ_ROOT:-/srv/teriaq}"   # tests point it at a temporary folder; on the server it is never set
 LOGS="${TERIAQ_LOG_DIR:-/var/log/teriaq-action}"
 CONTROL_URL="${TERIAQ_CONTROL_URL:-https://control.teriaqhealth.com}"
-ACTIONS="status restart backup demo-reset deploy provision retire"
+ACTIONS="status restart backup demo-reset deploy provision retire backups restore-drill"
 DEPLOYMENTS="demo recovery insights prior_auth claims documentation"
 API_SERVICES="prior_auth claims documentation"
 READY_SECONDS="${TERIAQ_READY_SECONDS:-180}"
@@ -98,7 +104,9 @@ main() {
   case "$action" in
     status) status "$home" ;;
     restart) step "restart" "$log" docker compose restart; services ;;
-    backup) backup "$home" "$log" ;;
+    backup) backup "$home" "$log"; list_backups "$home" ;;
+    backups) list_backups "$home" ;;
+    restore-drill) drill "$home" "$log" ;;
     demo-reset) step "reset" "$log" docker compose restart reset; echo "reset started: about two minutes" ;;
     retire) retire "$home" "$deployment" "$log" ;;
   esac
@@ -164,6 +172,76 @@ backup() {
   chmod 700 "$home/backups"
   step "backup" "$log" env BACKUP_DIR="$home/backups" "$(dirname "$COMPOSE_FILE")/../../backup_db.sh"
   echo "newest copy: $(ls -1t "$home/backups"/*.db 2>/dev/null | head -n 1 | xargs -r basename || echo none)"
+}
+
+# The deployment's backup copies, newest first, then their list for Control.
+list_backups() {
+  local home="$1"
+  python3 -I - "$home/backups" <<'PY'
+import json, os, sys
+
+folder, files = sys.argv[1], []
+if os.path.isdir(folder):
+    for name in os.listdir(folder):
+        if name.endswith(".db"):
+            info = os.stat(os.path.join(folder, name))
+            files.append({"name": name, "bytes": info.st_size, "time": int(info.st_mtime)})
+files.sort(key=lambda f: f["time"], reverse=True)
+print(f"backup copies: {len(files)} (the newest 14 are kept)")
+for f in files:
+    print(f"  {f['name']}  {f['bytes']} bytes")
+print("RESULT " + json.dumps({"kind": "backups", "keep": 14, "files": files}))
+PY
+}
+
+# Every table's row count of a SQLite database, as JSON; "check" also runs its integrity check. Run with the image's
+# Python inside a container; the database is opened read-only.
+COUNT_TABLES='import json, sqlite3, sys
+db = sqlite3.connect(sys.argv[1], uri=True)
+check = db.execute("pragma integrity_check").fetchone()[0] if sys.argv[2:] == ["check"] else None
+names = [r[0] for r in db.execute("select name from sqlite_master where type = '"'"'table'"'"' and name not like '"'"'sqlite_%'"'"' order by name")]
+print(json.dumps({"integrity": check, "tables": {n: db.execute("select count(*) from \"%s\"" % n).fetchone()[0] for n in names}}))'
+
+drill() {
+  local home="$1" log="$2"
+  local newest
+  newest="$(ls -1t "$home/backups"/*.db 2>/dev/null | head -n 1 || true)"
+  [[ -n "$newest" ]] || fail "no backup copy to drill: run Back up now first"
+  running || fail "the API is not running (the live counts come from it)"
+  local image work started restored live
+  image="$(docker inspect -f '{{.Image}}' "$(docker compose ps -q api)")"
+  started=$(date +%s)
+  work="$(mktemp -d "$home/.drill-XXXXXX")"
+  cp "$newest" "$work/restore.db"
+  # the throwaway restore: the deployment's own image, no network, no published port, read-only root, no privileges
+  if ! restored="$(docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL \
+      --security-opt no-new-privileges -v "$work:/drill" --entrypoint python "$image" \
+      -c "$COUNT_TABLES" "file:/drill/restore.db?immutable=1" check 2>>"$log")"; then
+    rm -rf -- "$work"
+    fail "the restored copy could not be opened (full log on the server: $log)"
+  fi
+  rm -rf -- "$work"
+  live="$(docker compose exec -T api python -c "$COUNT_TABLES" "file:/app/data/db/rcm.db?mode=ro" 2>>"$log")" \
+    || fail "the live database could not be counted (full log on the server: $log)"
+  python3 -I - "$(basename "$newest")" "$(( $(date +%s) - started ))" "$restored" "$live" <<'PY'
+import json, sys
+
+name, seconds, restored, live = sys.argv[1], int(sys.argv[2]), json.loads(sys.argv[3]), json.loads(sys.argv[4])
+backup, current = restored["tables"], live["tables"]
+missing = sorted(set(current) - set(backup))
+ok = restored["integrity"] == "ok" and not missing
+differ = sorted(n for n in backup if n in current and backup[n] != current[n])
+print(f"restored {name}: integrity {restored['integrity']}, {len(backup)} tables, "
+      f"{sum(backup.values())} rows (live: {sum(current.values())})")
+if missing:
+    print(f"tables in the live database but not in the copy: {', '.join(missing)}")
+print(f"tables whose count differs from live: {len(differ)} (rows written since the copy was made)")
+print("drill: " + ("ok" if ok else "FAILED"))
+print("RESULT " + json.dumps({"kind": "restore_drill", "backup": name, "ok": ok, "seconds": seconds,
+                              "integrity": restored["integrity"], "missing": missing,
+                              "tables": {n: [backup.get(n), current.get(n)] for n in sorted(set(backup) | set(current))}}))
+sys.exit(0 if ok else 1)
+PY
 }
 
 ready() {  # the API's /readyz from inside its container (every deployment's API listens on 8000 there)

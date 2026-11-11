@@ -12,7 +12,9 @@
         "demo-reset",
         "deploy",
         "provision",
-        "retire"
+        "retire",
+        "backups",
+        "restore-drill"
       ]
     },
     "deployment": {

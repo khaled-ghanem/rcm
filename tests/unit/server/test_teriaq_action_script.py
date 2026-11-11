@@ -24,7 +24,8 @@ def test_the_ssm_document_runs_only_the_script_with_three_checked_values():
     document = json.loads((ROOT / "docker/iam/teriaq-server-action.json").read_text())
     assert document["schemaVersion"] == "2.2"
     params = document["parameters"]
-    assert params["action"]["allowedValues"] == ["status", "restart", "backup", "demo-reset", "deploy", "provision", "retire"]
+    assert params["action"]["allowedValues"] == ["status", "restart", "backup", "demo-reset", "deploy", "provision", "retire",
+                                                 "backups", "restore-drill"]
     assert params["deployment"]["allowedValues"] == ["demo", "recovery", "insights", "prior_auth", "claims", "documentation"]
     tag = re.compile(params["tag"]["allowedPattern"])
     assert tag.fullmatch("") and tag.fullmatch("v1.2.3") and not tag.fullmatch("v1.2.3;id")

@@ -30,6 +30,19 @@ for tool in docker git rsync; do
     "$tool" "$CALLS" >"$WORK/bin/$tool"
   chmod +x "$WORK/bin/$tool"
 done
+# docker also answers the restore drill: the image of the API, the restored copy's counts, the live counts
+cat >"$WORK/bin/docker" <<EOF
+#!/usr/bin/env bash
+echo "docker \$*" >>"$CALLS"
+case "\$*" in
+  "compose ps"*) echo "api: Up 2 hours" ;;
+  inspect*) echo "sha256:synthetic-image" ;;
+  "run --rm --network none"*) echo '{"integrity": "ok", "tables": {"claims": 4, "tenants": 2}}' ;;
+  "compose exec -T api python -c import json"*) echo '{"integrity": null, "tables": {"claims": 5, "tenants": 2}}' ;;
+esac
+exit 0
+EOF
+chmod +x "$WORK/bin/docker"
 export PATH="$WORK/bin:$PATH"
 
 passed=0 failed=0
@@ -139,6 +152,27 @@ mv "$TERIAQ_ROOT/src" "$WORK/src-aside"
 check 1 "deploy without the read-only clone" deploy demo v1.2.3
 [[ "$LAST_OUT" == *"no read-only clone"* ]] && ok || bad "clone: $LAST_OUT"
 mv "$WORK/src-aside" "$TERIAQ_ROOT/src"
+
+# backups and the restore drill: no tag, no code, counts and names only
+check 2 "backups with a tag" backups demo v1.2.3
+check 2 "restore-drill with a code" restore-drill demo "" "$CODE"
+untouched "restore-drill with a code"
+check 2 "restore-drill of a service never provisioned" restore-drill documentation
+check 0 "backups when there are none" backups recovery
+[[ "$LAST_OUT" == *'RESULT {"kind": "backups", "keep": 14, "files": []}'* ]] && ok || bad "no backups: $LAST_OUT"
+check 1 "restore-drill without a backup" restore-drill recovery
+[[ "$LAST_OUT" == *"no backup copy to drill"* ]] && ok || bad "drill without backup: $LAST_OUT"
+mkdir -p "$TERIAQ_ROOT/recovery/backups"
+echo old >"$TERIAQ_ROOT/recovery/backups/rcm-20261101T000000Z.db"; touch -d "2026-11-01" "$TERIAQ_ROOT/recovery/backups/rcm-20261101T000000Z.db"
+echo new >"$TERIAQ_ROOT/recovery/backups/rcm-20261110T000000Z.db"; touch -d "2026-11-10" "$TERIAQ_ROOT/recovery/backups/rcm-20261110T000000Z.db"
+check 0 "backups" backups recovery
+[[ "$LAST_OUT" == *'"files": [{"name": "rcm-20261110T000000Z.db"'*'{"name": "rcm-20261101T000000Z.db"'* ]] && ok \
+  || bad "backups newest first: $LAST_OUT"
+check 0 "restore-drill" restore-drill recovery
+grep -q -- "docker run --rm --network none --read-only" "$CALLS" && ! grep -q -- " -p " "$CALLS" && ok || bad "throwaway not isolated: $(cat "$CALLS")"
+[[ -z "$(ls -d "$TERIAQ_ROOT"/recovery/.drill-* 2>/dev/null)" ]] && ok || bad "the restored copy was left behind"
+[[ "$LAST_OUT" == *"drill: ok"* && "$LAST_OUT" == *'"backup": "rcm-20261110T000000Z.db", "ok": true'* ]] && ok || bad "drill: $LAST_OUT"
+[[ "$LAST_OUT" == *'"claims": [4, 5]'* && "$LAST_OUT" == *"tables whose count differs from live: 1"* ]] && ok || bad "drill counts: $LAST_OUT"
 
 # one action at a time per deployment
 mkdir -p "$TERIAQ_LOG_DIR"

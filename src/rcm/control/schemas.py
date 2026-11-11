@@ -126,7 +126,7 @@ class DemoInviteIn(Strict):
     days: int | None = Field(default=None, ge=1, le=60)
 
 
-ServerActionName = Literal["status", "restart", "backup", "demo-reset", "deploy"]
+ServerActionName = Literal["status", "restart", "backup", "demo-reset", "deploy", "backups", "restore-drill"]
 RELEASE_TAG = r"^v[0-9]+\.[0-9]+\.[0-9]+$"
 
 
