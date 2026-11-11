@@ -340,13 +340,35 @@ describe("LegalPage", () => {
     }
   });
 
-  it("shows the privacy policy with the contact address and Google's Limited Use statement", async () => {
+  it("shows the privacy policy with the contact address, Google's booking page and Cloudflare, and no API-era text", () => {
     vi.stubEnv("VITE_CONTACT_EMAIL", "ceo@teriaq.example");
     mount(<LegalPage kind="privacy" />, "/privacy", auth(null), "/privacy");
     expect(screen.getByRole("heading", { level: 1, name: "Privacy policy" })).toBeInTheDocument();
-    expect(screen.getByText(/Limited Use requirements/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "The demo" })).toBeInTheDocument();
+    expect(screen.getByText(/The demo, at demo\.teriaqhealth\.com, holds synthetic data only/)).toBeInTheDocument();
+    expect(screen.getByText(/uses Cloudflare Web Analytics\. It counts visits without cookies/)).toBeInTheDocument();
+    expect(screen.getByText(/The booking page is Google's/)).toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "ceo@teriaq.example" })[0]).toHaveAttribute("href", "mailto:ceo@teriaq.example");
     expect(screen.getByRole("link", { name: /Terms of use/ })).toHaveAttribute("href", "/terms");
+    expect(screen.queryByText(/Limited Use/)).toBeNull();
+  });
+
+  // payments, fees and the site's own page-view counting left with the booking service (docs/DECISIONS.md, 2026-11-10)
+  const GONE = /PayPal|Paymob|\bfees?\b|refund|رسوم|استرد|Limited Use|مرات عرض|page views/i;
+  it.each([["en", "privacy", "Privacy policy"], ["en", "terms", "Terms of use"], ["ar", "privacy", "سياسة الخصوصية"],
+    ["ar", "terms", "شروط الاستخدام"]] as const)("the %s %s page says nothing of payments, fees or its own counters", (lang, kind, title) => {
+    window.localStorage.setItem("rcm.lang", lang);
+    mount(<LegalPage kind={kind} />, `/${kind}`, auth(null), `/${kind}`);
+    expect(screen.getByRole("heading", { level: 1, name: title })).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(GONE);
+    expect(document.body.textContent).toMatch(/Google/);
+  });
+
+  it("keeps the texts free of payment wording in both languages, section for section", () => {
+    for (const doc of [PRIVACY, TERMS]) {
+      expect(JSON.stringify(doc)).not.toMatch(GONE);
+      expect(doc.sections.ar.map((s) => s.li?.length ?? 0)).toEqual(doc.sections.en.map((s) => s.li?.length ?? 0));
+    }
   });
 });
 

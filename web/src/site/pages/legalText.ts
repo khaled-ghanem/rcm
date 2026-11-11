@@ -2,10 +2,13 @@ import type { Lang } from "../../shared/api/client";
 
 /**
  * The privacy policy and the terms of the public site (the website, booking a meeting, the demo), in both languages.
- * Google's consent screen links to them (docs/OPERATIONS.md, "Booking service (the landing site)"). "{email}" becomes the contact address (VITE_CONTACT_EMAIL, site.config.ts).
+ * "{email}" becomes the contact address (VITE_CONTACT_EMAIL, site.config.ts). The site is static on Cloudflare Pages:
+ * bookings are a free Google Calendar booking page, visits are counted by Cloudflare Web Analytics, and nothing is
+ * paid (docs/DECISIONS.md, 2026-11-10). Google's consent screen of the old booking service still links here until
+ * step 3.4 removes that service (docs/OPERATIONS.md).
  * Keep the two languages section for section (a test checks); change UPDATED with any change of substance.
  */
-export const UPDATED = "2026-10-27";
+export const UPDATED = "2026-11-11";
 
 export interface LegalSection {
   h: string;
@@ -28,50 +31,41 @@ export const PRIVACY: LegalDoc = {
       {
         h: "What we collect when you book",
         li: [
-          "Your name, work e-mail and organization, and, if you give them, your role and what you would like to see.",
-          "The time you chose, your time zone and the language of the page.",
-          "For a paid booking: the payment's status, amount and PayPal reference numbers. Your card or PayPal account details are entered with PayPal and never reach us.",
+          "Your name and work e-mail, and anything else you choose to enter on the booking page, such as your organization, your role or what you would like to see.",
+          "The time you chose.",
         ],
+        p: ["The booking page is Google's. You type there, not on our site: what you enter goes to Google, which keeps it under its own privacy policy and adds the meeting to Teriaq's Google Calendar. The website itself does not receive or store it."],
       },
       {
         h: "Why we use it",
         li: [
-          "To keep your time, create the meeting and send you the invitation.",
+          "To hold the meeting at the time you chose.",
           "To talk with you about Teriaq and, after the meeting, send you a demo key.",
-          "To keep a record of payments.",
         ],
         p: ["We do not sell your data and do not use it for advertising."],
       },
       {
         h: "Who else sees it",
         li: [
-          "Google: the meeting is created in Teriaq's Google Calendar with a Google Meet link, and Google e-mails you the invitation, which carries your name and e-mail.",
-          "PayPal: it processes the payment under its own privacy statement.",
-          "Amazon Web Services: our hosting provider, which stores the booking record for us on servers in the United States.",
-        ],
-      },
-      {
-        h: "Google user data",
-        p: [
-          "The booking service connects only to Teriaq's own Google Calendar, to see when Teriaq's team is busy and to add the meetings it books. You never sign in with Google on our site, and we never access your Google account.",
-          "Teriaq's use of information received from Google APIs adheres to the Google API Services User Data Policy, including the Limited Use requirements.",
+          "Google: the booking page is a Google Calendar page. Google receives what you enter there, adds the meeting to Teriaq's Google Calendar and sends you the confirmation, under Google's own privacy policy. When you open our booking page, your browser loads it directly from Google.",
+          "Cloudflare: it serves this website (Cloudflare Pages) and counts visits (Cloudflare Web Analytics), under its own privacy policy. To deliver a page it handles technical data about your request, such as your IP address.",
         ],
       },
       {
         h: "The demo",
-        p: ["The demo holds synthetic data only. Never enter real patient information in it. A demo key is personal and stops working when it expires or is revoked."],
+        p: ["The demo, at demo.teriaqhealth.com, holds synthetic data only. Never enter real patient information in it. A demo key is personal and stops working when it expires or is revoked."],
       },
       {
         h: "Your browser",
         p: [
-          "The site remembers your language choice in your browser. We use no advertising or tracking cookies. PayPal's buttons may set their own cookies while you pay.",
-          "To know which pages are read and where visitors come from, the site counts page views as daily totals per page and source (a campaign's name or the referring site). Nothing that identifies you is kept: no address, no browser details, no cookie. If your browser asks sites not to track you, the page is not counted.",
+          "The site remembers your language choice in your browser. We set no advertising or tracking cookies. The Google booking page, where it is shown on our site, is Google's and may set its own cookies.",
+          "To know how many people visit and which pages they read, the site uses Cloudflare Web Analytics. It counts visits without cookies and without building personal profiles of visitors.",
           "If you write to us on WhatsApp, the conversation goes through WhatsApp under its own terms, and we keep only what we need to answer you.",
         ],
       },
       {
         h: "How long we keep it",
-        p: ["We keep booking records while we follow up on the meeting, and payment records for as long as the law requires. You can ask us to delete your details at any time; records we must keep by law are kept for that purpose only."],
+        p: ["We keep your booking details while we follow up on the meeting. You can ask us to delete them at any time."],
       },
       { h: "Your choices", p: ["Write to {email} to see, correct or delete your details, or to stop hearing from us."] },
       { h: "Changes", p: ["When we change this policy, we update the date at the top of the page."] },
@@ -81,50 +75,41 @@ export const PRIVACY: LegalDoc = {
       {
         h: "ما نجمعه عند الحجز",
         li: [
-          "اسمك وبريدك الإلكتروني للعمل والجهة التي تتبعها، ومنصبك وما تود أن تراه إن ذكرتهما.",
-          "الموعد الذي اخترته، ومنطقتك الزمنية، ولغة الصفحة.",
-          "في الحجز المدفوع: حالة الدفع ومبلغه وأرقامه المرجعية لدى PayPal. أما بيانات بطاقتك أو حسابك في PayPal فتُدخلها لدى PayPal ولا تصل إلينا أبداً.",
+          "اسمك وبريدك الإلكتروني للعمل، وأي شيء آخر تختار أن تكتبه في صفحة الحجز، مثل الجهة التي تتبعها أو منصبك أو ما تود أن تراه.",
+          "الموعد الذي اخترته.",
         ],
+        p: ["صفحة الحجز تابعة لـ Google. تكتب فيها هناك لا في موقعنا: ما تكتبه يصل إلى Google التي تحتفظ به وفق سياسة الخصوصية الخاصة بها، وتضيف اللقاء إلى تقويم Google الخاص بترياق. أما الموقع نفسه فلا يستلم ما تكتبه ولا يخزنه."],
       },
       {
         h: "لماذا نستخدمها",
         li: [
-          "لحجز موعدك وإنشاء اللقاء وإرسال الدعوة إليك.",
+          "لعقد اللقاء في الموعد الذي اخترته.",
           "للتواصل معك بشأن ترياق، وإرسال مفتاح العرض التجريبي بعد اللقاء.",
-          "للاحتفاظ بسجل المدفوعات.",
         ],
         p: ["لا نبيع بياناتك ولا نستخدمها في الإعلانات."],
       },
       {
         h: "من يطّلع عليها غيرنا",
         li: [
-          "Google: يُنشأ اللقاء في تقويم Google الخاص بترياق برابط Google Meet، ويرسل Google إليك الدعوة وفيها اسمك وبريدك.",
-          "PayPal: يعالج الدفع وفق بيان الخصوصية الخاص به.",
-          "Amazon Web Services: مزوّد الاستضافة، ويحفظ سجل الحجز لصالحنا على خوادم في الولايات المتحدة.",
-        ],
-      },
-      {
-        h: "بيانات مستخدمي Google",
-        p: [
-          "تتصل خدمة الحجز بتقويم Google الخاص بترياق وحده، لتعرف أوقات انشغال فريق ترياق ولتضيف اللقاءات التي تحجزها. لا تسجّل الدخول بحساب Google في موقعنا أبداً، ولا نصل إلى حسابك في Google.",
-          "يلتزم استخدام ترياق للمعلومات الواردة من واجهات Google البرمجية بسياسة بيانات المستخدمين لخدمات Google API (Google API Services User Data Policy)، بما فيها متطلبات الاستخدام المحدود (Limited Use).",
+          "Google: صفحة الحجز هي صفحة من تقويم Google. تستلم Google ما تكتبه فيها، وتضيف اللقاء إلى تقويم Google الخاص بترياق، وترسل إليك التأكيد، وذلك وفق سياسة الخصوصية الخاصة بها. وعندما تفتح صفحة الحجز في موقعنا يحمّلها متصفحك من Google مباشرة.",
+          "Cloudflare: تقدّم هذا الموقع (Cloudflare Pages) وتعدّ الزيارات (Cloudflare Web Analytics) وفق سياسة الخصوصية الخاصة بها. ولتسليم الصفحة تعالج بيانات تقنية عن طلبك، مثل عنوان IP.",
         ],
       },
       {
         h: "العرض التجريبي",
-        p: ["يحتوي العرض التجريبي على بيانات تجريبية فقط، فلا تُدخل فيه أي بيانات مرضى حقيقية. مفتاح العرض شخصي، ويتوقف عند انتهاء مدته أو إلغائه."],
+        p: ["العرض التجريبي على demo.teriaqhealth.com يحتوي على بيانات تجريبية فقط، فلا تُدخل فيه أي بيانات مرضى حقيقية. مفتاح العرض شخصي، ويتوقف عند انتهاء مدته أو إلغائه."],
       },
       {
         h: "متصفحك",
         p: [
-          "يتذكر الموقع اختيارك للغة في متصفحك. لا نستخدم ملفات تعريف ارتباط للإعلانات أو التتبع، وقد تضع أزرار PayPal ملفاتها الخاصة أثناء الدفع.",
-          "لنعرف أي الصفحات تُقرأ ومن أين يأتي الزوار، يعدّ الموقع مرات عرض الصفحات كمجاميع يومية لكل صفحة ومصدر (اسم الحملة أو الموقع الذي جئت منه). لا نحتفظ بشيء يدل عليك: لا عنوان ولا تفاصيل متصفح ولا ملفات تعريف ارتباط. وإذا طلب متصفحك من المواقع عدم تتبعك، فلا تُحسب زيارتك.",
+          "يتذكر الموقع اختيارك للغة في متصفحك. لا نضع ملفات تعريف ارتباط للإعلانات أو التتبع. وصفحة الحجز من Google حيث تظهر في موقعنا، وقد تضع ملفات تعريف ارتباط خاصة بها.",
+          "لنعرف عدد الزوار والصفحات التي يقرؤونها يستخدم الموقع Cloudflare Web Analytics، وهي تعدّ الزيارات دون ملفات تعريف ارتباط ودون بناء ملفات شخصية للزوار.",
           "إذا راسلتنا على واتساب، تمر المحادثة عبر واتساب وفق شروطه، ولا نحتفظ إلا بما نحتاجه للرد عليك.",
         ],
       },
       {
         h: "مدة الاحتفاظ",
-        p: ["نحتفظ بسجلات الحجز طوال متابعتنا للقاء، وبسجلات الدفع للمدة التي يفرضها القانون. يمكنك أن تطلب حذف بياناتك في أي وقت، وما يلزمنا القانون بحفظه لا نستخدمه إلا لهذا الغرض."],
+        p: ["نحتفظ ببيانات حجزك طوال متابعتنا للقاء. ويمكنك أن تطلب حذفها في أي وقت."],
       },
       { h: "اختياراتك", p: ["راسلنا على {email} لتطّلع على بياناتك أو تصححها أو تحذفها، أو لتوقف تواصلنا معك."] },
       { h: "التغييرات", p: ["إذا غيّرنا هذه السياسة حدّثنا التاريخ أعلى الصفحة."] },
@@ -143,15 +128,15 @@ export const TERMS: LegalDoc = {
       {
         h: "Booking a meeting",
         li: [
-          "The booking fee, when there is one, reserves a private online session with Teriaq's team at the time you chose. It is charged through PayPal only when you confirm the booking.",
-          "If you cannot attend, write to us at least 24 hours before the meeting and we will move it or refund the fee.",
-          "If we cannot hold the meeting, we offer you another time or refund the fee in full.",
+          "The session is free. You book it on a Google Calendar booking page, which Google runs under its own terms and privacy policy. It is a private online session with Teriaq's team at the time you chose.",
+          "If you cannot attend, write to us at least 24 hours before the meeting and we will move it.",
+          "If we cannot hold the meeting, we offer you another time.",
         ],
       },
       {
         h: "The demo",
         li: [
-          "After the meeting we may give you a demo key. It is for you only, works until the date we tell you and may be revoked.",
+          "After the meeting we may give you a key to the demo at demo.teriaqhealth.com. It is for you only, works until the date we tell you and may be revoked.",
           "The demo holds synthetic data only: do not upload real patient data. It resets every night, and what you do in it is removed.",
         ],
       },
@@ -164,15 +149,15 @@ export const TERMS: LegalDoc = {
       {
         h: "حجز لقاء",
         li: [
-          "رسوم الحجز، إن وُجدت، تحجز لك جلسة خاصة عبر الإنترنت مع فريق ترياق في الموعد الذي اخترته، ولا تُخصم عبر PayPal إلا عند تأكيدك للحجز.",
-          "إذا تعذّر حضورك فراسلنا قبل اللقاء بـ 24 ساعة على الأقل، وننقل موعدك أو نعيد إليك الرسوم.",
-          "إذا تعذّر علينا عقد اللقاء عرضنا عليك موعداً آخر أو أعدنا الرسوم كاملة.",
+          "الجلسة مجانية. تحجزها عبر صفحة حجز في تقويم Google تديرها Google وفق شروطها وسياسة الخصوصية الخاصة بها. وهي جلسة خاصة عبر الإنترنت مع فريق ترياق في الموعد الذي اخترته.",
+          "إذا تعذّر حضورك فراسلنا قبل اللقاء بـ 24 ساعة على الأقل، وننقل موعدك.",
+          "إذا تعذّر علينا عقد اللقاء عرضنا عليك موعداً آخر.",
         ],
       },
       {
         h: "العرض التجريبي",
         li: [
-          "قد نمنحك بعد اللقاء مفتاح عرض تجريبي. المفتاح لك وحدك، ويعمل حتى التاريخ الذي نخبرك به، ويجوز لنا إلغاؤه.",
+          "قد نمنحك بعد اللقاء مفتاحاً للعرض التجريبي على demo.teriaqhealth.com وهو لك وحدك، ويعمل حتى التاريخ الذي نخبرك به، ويجوز لنا إلغاؤه.",
           "يحتوي العرض على بيانات تجريبية فقط، فلا ترفع فيه بيانات مرضى حقيقية. يُعاد العرض إلى حالته الأولى كل ليلة، ويُحذف ما تفعله فيه.",
         ],
       },
