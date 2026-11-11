@@ -151,14 +151,14 @@ Status: `todo` / `prompt sent` / `in review` / `accepted` / `blocked`.
 ### Phase 3: hosting on one server
 | Step | Work | Executor | Status |
 |---|---|---|---|
-| 3.1 | Static landing with no API calls (D1 scheduler embed, settings at build time, Cloudflare Web Analytics); GitHub Action deploys to Cloudflare Pages | Opus | in review (batch B5) |
-| 3.2 | Cloudflare Pages project and apex/www switch | Owner, on Claude's checklist | todo |
+| 3.1 | Static landing with no API calls (D1 scheduler embed, settings at build time, Cloudflare Web Analytics); GitHub Action deploys to Cloudflare Pages | Opus | accepted: the site calls no API (checked in `check:bundles`); Google Calendar booking page framed; Cloudflare Web Analytics only with a token; `pages.yml` deploys to Cloudflare Pages when the secrets exist; `_headers` CSP and `_redirects` |
+| 3.2 | Cloudflare Pages project and apex/www switch; before the switch, the privacy policy and terms drop PayPal and the old booking service and name Cloudflare Web Analytics and Google's booking page (owner reviews the wording) | Owner, on Claude's checklist | todo |
 | 3.3 | Server prep: disk to 60 GB, prune old images and release archives (and any marketing copy), swap, memory limits, `/srv/teriaq/<deployment>/` layout, cloudflared | Sol, with owner | todo |
 | 3.4 | Demo moved to the main server as demo.teriaqhealth.com; booking container dropped; old `/app/` links redirect | Sol, with owner | todo |
 | 3.5 | Deploy recovery, insights, gateway + three APIs, Control re-pointed; test accounts deleted; subscriber `suite` stack retired | Sol, with owner | todo |
 | 3.6 | Cloudflare Tunnel for every hostname; no inbound ports; SSH replaced by Session Manager | Sol, with owner | todo |
 | 3.7 | Demo server: encrypted backup to S3, verified, instance terminated, address released; volume deleted after 7 days | Owner approves, Sol runs | todo |
-| 3.8 | Releases from CI: tests, image tagged by commit, deploy by tag; cache the OCR apt packages in CI (about 3.5 of 8 to 12 minutes) | Opus | in review (batch B5) |
+| 3.8 | Releases from CI: tests, image tagged by commit, deploy by tag; cache the OCR apt packages in CI (about 3.5 of 8 to 12 minutes) | Opus | accepted: tesseract .deb files cached in CI; `release.yml` builds and labels the image on v* tags (no push); `scripts/deploy_tag.sh` (not run yet); allow-list `.dockerignore` (context 2.9 MB, no data or .env) |
 
 ### Phase 4: UI and UX
 | Step | Work | Executor | Status |

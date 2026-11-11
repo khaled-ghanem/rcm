@@ -1,0 +1,20 @@
+# Allow-list: the build context holds only what docker/Dockerfile.api and Dockerfile.runtime-overlay copy.
+# Everything else stays out, above all data/, models/, .env and the local databases (real patient data and
+# secrets live in this folder on the owner's laptop).
+*
+!pyproject.toml
+!src/
+!rules/
+!alembic.ini
+!alembic/
+!scripts/
+!ml/__init__.py
+!ml/build_icd10am.py
+!ml/build_world.py
+!ml/make_demo_export.py
+!ml/reset_demo.py
+!ml/train_tenant.py
+!ml/configs/costs.yaml
+!docker/entrypoint.sh
+**/__pycache__
+**/*.pyc
