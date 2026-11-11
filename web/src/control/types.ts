@@ -1,4 +1,4 @@
-export type Page = "overview" | "customers" | "entitlements" | "demoKeys" | "usage" | "finance" | "servers" | "backups" | "alerts" | "audit" | "account";
+export type Page = "overview" | "customers" | "entitlements" | "demoKeys" | "server" | "usage" | "finance" | "servers" | "backups" | "alerts" | "audit" | "account";
 export interface Deployment {
   id: string; name: string; environment: string; product: string; region: string; console_url: string | null;
   last_seen: string | null; stale: boolean; enabled: boolean; entitlements_pulled_at?: string | null;
@@ -52,4 +52,15 @@ export interface ControlKey {
 export interface DemoInvite {
   id: string; name: string; organization: string; email: string; prefix: string; state: "active" | "expired" | "revoked";
   expires_at: string; revoked_at: string | null; revoked_reason: string | null; created_by: string; created_at: string;
+}
+export type ServerActionName = "status" | "restart" | "backup" | "demo-reset" | "deploy";
+export interface ServerAction {
+  id: string; deployment: string; action: ServerActionName; tag: string; command_id: string | null; status: string;
+  running: boolean; output: string; requested_by: string; requested_at: string; finished_at: string | null;
+}
+export interface ServerStatus {
+  configured: boolean; error: string | null;
+  instance: { id: string; state: string; type: string | null; launched_at: string | null } | null;
+  deployments: { name: string; demo: boolean; running: ServerAction | null;
+    report: { name: string; last_seen: string | null; release: string | null; api_ready: boolean | null; stale: boolean } | null }[];
 }

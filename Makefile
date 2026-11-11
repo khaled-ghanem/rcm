@@ -205,6 +205,15 @@ server-tunnel:  ## the demo on this laptop through Session Manager (localhost:90
 
 server: server-start server-tunnel  ## server-start, then server-tunnel
 
+# Control's server actions run this one script through AWS Systems Manager (docker/iam/teriaq-server-action.json).
+# It goes to /srv/teriaq/bin root-owned and 0755, written to a new file first and then moved into place.
+server-install:  ## install scripts/server/teriaq-action on the server as /srv/teriaq/bin/teriaq-action (root, 0755)
+	@$(SSH) $(SERVER) 'sudo install -d -o root -g root -m 0755 /srv/teriaq/bin'
+	@$(SSH) $(SERVER) 'sudo tee /srv/teriaq/bin/.teriaq-action.new >/dev/null && \
+	  sudo chown root:root /srv/teriaq/bin/.teriaq-action.new && sudo chmod 0755 /srv/teriaq/bin/.teriaq-action.new && \
+	  sudo mv -f /srv/teriaq/bin/.teriaq-action.new /srv/teriaq/bin/teriaq-action' < scripts/server/teriaq-action
+	@echo "installed /srv/teriaq/bin/teriaq-action ($$(git rev-parse --short HEAD))"
+
 demo-deploy:  ## build the demo platform, copy it with the code to the server, back up, rebuild there
 	cd web && APP_BASE=/ VITE_SITE_URL=https://teriaqhealth.com npx vite build --mode app --outDir dist/demo-root
 	rsync -az --delete -e "$(SSH)" --exclude __pycache__ --exclude '*.pyc' pyproject.toml alembic.ini src rules alembic \
@@ -234,4 +243,4 @@ demo-llm-key:  ## the demo's external model (Gemini free tier or Claude): asks h
         local-site local-stop api worker web local-docker local-docker-stop local-demo-data local-booking-google \
         local-llm-key clean-data train evaluate tune world mine-rules demo coverage-doc tradeoff text-experiment \
         text-supervised pseudo-member reason-weights server-status server-start server-stop server-ssh server-ps \
-        server-tunnel server demo-deploy demo-backup demo-logs demo-restart demo-reset demo-llm-key
+        server-tunnel server server-install demo-deploy demo-backup demo-logs demo-restart demo-reset demo-llm-key

@@ -8,7 +8,7 @@
 #   BOOKING=1  also the site's booking database (the demo server)
 set -euo pipefail
 STAMP=$(date -u +%Y%m%dT%H%M%SZ)
-DEST="$HOME/teriaq-backups"
+DEST="${BACKUP_DIR:-$HOME/teriaq-backups}"  # teriaq-action sets /srv/teriaq/<deployment>/backups
 KEEP=${KEEP:-14}
 mkdir -p "$DEST"
 chmod 700 "$DEST"

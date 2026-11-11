@@ -217,6 +217,9 @@ CONTROL = {
     ("POST", "/v1/control/api-keys/{key_id}/revoke"), ("GET", "/v1/control/entitlements"),
     ("GET", "/v1/control/demo-invites"), ("POST", "/v1/control/demo-invites"),
     ("POST", "/v1/control/demo-invites/{invite_id}/revoke"), ("GET", "/v1/control/demo-keys"),
+    ("GET", "/v1/control/server/status"), ("POST", "/v1/control/server/start"), ("POST", "/v1/control/server/stop"),
+    ("POST", "/v1/control/server/actions"), ("GET", "/v1/control/server/actions"),
+    ("GET", "/v1/control/server/actions/{action_id}"),
 }
 PRODUCTS = ("recovery", "insights", "prior_auth", "claims", "documentation")
 OWN = {"recovery": OWN_RECOVERY, "insights": OWN_INSIGHTS, "prior_auth": OWN_PRIOR_AUTH, "claims": OWN_CLAIMS,

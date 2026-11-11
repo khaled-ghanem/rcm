@@ -29,6 +29,7 @@ from rcm.control.models import (
 )
 from rcm.control.pull import register_pull_route
 from rcm.control.schemas import ContractIn, CostIn, DeploymentIn, InvoiceIn, PaymentIn, ReasonIn
+from rcm.control.server import register_server_routes
 from rcm.control.service import audit, finances, public_invoice, record_payment, register_deployment
 from rcm.jsonutil import json_safe
 from rcm.platform.errors import ApiError
@@ -51,6 +52,7 @@ def register_routes(app: FastAPI) -> None:
     register_entitlement_routes(app)  # organizations, subscriptions, API keys (rcm.control.entitlements)
     register_demo_key_routes(app)  # the owner's demo keys (rcm.control.demo_keys)
     register_pull_route(app)  # each deployment's signed snapshot, the demo's keys (rcm.control.pull)
+    register_server_routes(app)  # the main server through AWS: state, start, stop, five actions (rcm.control.server)
 
     def sessions(request):
         return request.app.state.sessions

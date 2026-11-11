@@ -1,0 +1,32 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "SeeTheServers",
+      "Effect": "Allow",
+      "Action": "ec2:DescribeInstances",
+      "Resource": "*"
+    },
+    {
+      "Sid": "StartAndStopTheMainServerOnly",
+      "Effect": "Allow",
+      "Action": ["ec2:StartInstances", "ec2:StopInstances"],
+      "Resource": "arn:aws:ec2:us-east-1:651236577715:instance/i-016f35b58bffb5e84"
+    },
+    {
+      "Sid": "RunTheOneActionDocumentOnTheMainServerOnly",
+      "Effect": "Allow",
+      "Action": "ssm:SendCommand",
+      "Resource": [
+        "arn:aws:ec2:us-east-1:651236577715:instance/i-016f35b58bffb5e84",
+        "arn:aws:ssm:us-east-1:651236577715:document/teriaq-server-action"
+      ]
+    },
+    {
+      "Sid": "ReadTheResults",
+      "Effect": "Allow",
+      "Action": ["ssm:GetCommandInvocation", "ssm:ListCommandInvocations"],
+      "Resource": "*"
+    }
+  ]
+}
