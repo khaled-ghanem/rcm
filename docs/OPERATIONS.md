@@ -227,17 +227,33 @@ Volumes: subscriber `runtime-data`, `appdata`, `batches` (+ read-only models and
 
 ## Landing site (Cloudflare Pages)
 
-- `.github/workflows/pages.yml` builds `web/dist/site` on every push to `main` that touches `web/**` and
-  deploys it with `cloudflare/wrangler-action` (pinned by commit) to the Pages project `CF_PAGES_PROJECT`
-  (default `teriaq-site`). Secrets: `CLOUDFLARE_API_TOKEN` (Pages: Edit, one account) and
-  `CLOUDFLARE_ACCOUNT_ID`; without them the deploy job is skipped with a notice.
-- Repository variables, all public and all optional: `VITE_SITE_URL`, `VITE_SCHEDULER_URL` (the Google
-  Calendar booking page, https), `VITE_CF_ANALYTICS_TOKEN`, `VITE_CONTACT_EMAIL`, `VITE_SUPPORT_EMAIL`,
-  `VITE_WHATSAPP`, `VITE_LINKEDIN_URL`, `VITE_MEETING_MINUTES` (30), `VITE_RECOVERY_URL`, `VITE_INSIGHTS_URL`,
-  `VITE_DEMO_URL`.
+- Pages project `teriaq-site` (`CF_PAGES_PROJECT` renames it). `.github/workflows/pages.yml` builds
+  `web/dist/site` on every push to `main` that touches `web/**` and deploys it with
+  `cloudflare/wrangler-action` (pinned by commit). Without both secrets the deploy job is skipped with a
+  notice.
+- Repository secrets (Settings, Secrets and variables, Actions; never written in Git or in a log):
+  - `CLOUDFLARE_API_TOKEN`: a token with Cloudflare Pages: Edit on this one account.
+  - `CLOUDFLARE_ACCOUNT_ID`: the account the Pages project belongs to.
+- Repository variables (public values, all optional, same page):
+  - `VITE_SITE_URL`: the site's public origin, so share previews carry absolute addresses.
+  - `VITE_DEMO_URL`: `https://demo.teriaqhealth.com`, where "I have a demo key" leads.
+  - `VITE_SCHEDULER_URL`: the Google Calendar booking page (https), framed on `/book`.
+  - `VITE_CF_ANALYTICS_TOKEN`: the Cloudflare Web Analytics site token; unset means no beacon.
+  - `VITE_CONTACT_EMAIL`: the owner's address, in the legal texts and on `/book`.
+  - `VITE_SUPPORT_EMAIL`: where subscribers who cannot sign in write; the contact address when unset.
+  - `VITE_WHATSAPP`: the WhatsApp number, digits only.
+  - `VITE_MEETING_MINUTES`: the meeting's length in minutes (30).
+  - Also read: `VITE_LINKEDIN_URL`, and `VITE_RECOVERY_URL` and `VITE_INSIGHTS_URL` (default to the
+    teriaqhealth.com hosts of those services).
 - `web/cloudflare/_headers` sets the CSP (the site, `calendar.google.com` in a frame, Cloudflare's analytics)
-  and the security headers; `_redirects` sends old `/app/` links to the service hosts. A scheduler on another
-  origin needs its origin in `frame-src`; `npm run check:bundles -- site` fails until it is there.
+  and the security headers. A scheduler on another origin needs its origin in `frame-src`.
+- `web/cloudflare/_redirects`: `/app` and `/app/*` go to `https://demo.teriaqhealth.com/` (301), because
+  `teriaqhealth.com/app/` was the demo; subscribers use `app.teriaqhealth.com`. `/book/return/*` goes to
+  `/book`. `npm run check:bundles -- site` fails when a redirect under `/app` leads to any other host, or when
+  the CSP does not allow the scheduler.
+- Order of the switch (step 3.2): the demo answers at `demo.teriaqhealth.com` first (step 3.4); the site is
+  built and checked on `teriaq-site.pages.dev`; only then the apex and `www` move to the Pages project,
+  because the apex leaves the demo server at that moment.
 
 ## Language model runtime
 
