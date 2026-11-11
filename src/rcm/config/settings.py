@@ -62,6 +62,14 @@ class Settings(BaseSettings):
     control_server_document: str = Field(default="teriaq-server-action", pattern=r"^[A-Za-z0-9_.-]{3,128}$")
     # the deployments (folders under /srv/teriaq on that server) an action may name, comma-separated
     control_server_deployments: str = "demo"
+    # Control's own public address: a service enrolled from Control reports and pulls there (rcm.control.deploys)
+    control_public_url: str = Field(default="https://control.teriaqhealth.com", pattern=r"^https://[^\s/]+$")
+    # Cloudflare for a service's hostname: a token limited to the main server's tunnel and the zone's DNS (docs/
+    # SECURITY.md), the account, zone and tunnel ids. Without a token Control shows the manual steps instead.
+    control_cloudflare_token: SecretStr = SecretStr("")
+    control_cloudflare_account_id: str = Field(default="", pattern=r"^([0-9a-f]{32})?$")
+    control_cloudflare_zone_id: str = Field(default="", pattern=r"^([0-9a-f]{32})?$")
+    control_cloudflare_tunnel_id: str = Field(default="", pattern=r"^([0-9a-f-]{36})?$")
     backup_dir: Path = Path("data/backups")
     backup_replica_dir: Path | None = None
     backup_keep_days: int = Field(default=14, ge=1, le=365)

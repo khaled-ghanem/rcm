@@ -79,9 +79,10 @@ def public(row: ServerAction) -> dict:
                       "finished_at": row.finished_at})
 
 
-def _finish(sessions, row_id: str, status: str, output: str, at: datetime) -> None:
-    """Close an action once: the guarded update makes a second caller (another page, a race) audit nothing."""
-    with sessions.begin() as db:
+def _finish(app: FastAPI, row_id: str, status: str, output: str, at: datetime) -> None:
+    """Close an action once: the guarded update makes a second caller (another page, a race) audit nothing. A
+    service's provision, deploy or retire then moves the service on (rcm.control.deploys)."""
+    with app.state.sessions.begin() as db:
         done = db.execute(update(ServerAction).where(ServerAction.id == row_id, ServerAction.running.is_not(None))
                           .values(status=status, output=output, finished_at=at, running=None))
         if done.rowcount != 1:
@@ -90,6 +91,10 @@ def _finish(sessions, row_id: str, status: str, output: str, at: datetime) -> No
         audit(db, row.requested_by, "server_action_finished", row.id,
               {"action": row.action, "deployment": row.deployment, "tag": row.tag, "command_id": row.command_id,
                "status": status, "output": output})
+        finished = {"action": row.action, "deployment": row.deployment, "requested_by": row.requested_by}
+    from rcm.control import deploys  # it sends the next step through this module
+
+    deploys.advance(app, finished["deployment"], finished["action"], status, finished["requested_by"])
 
 
 def refresh(app: FastAPI, row: ServerAction) -> None:
@@ -98,7 +103,7 @@ def refresh(app: FastAPI, row: ServerAction) -> None:
         return
     settings, sessions, at = app.state.settings, app.state.sessions, datetime.now(UTC)
     if at - utc(row.requested_at) > STALE:
-        _finish(sessions, row.id, "unknown", "", at)
+        _finish(app, row.id, "unknown", "", at)
         return
     if not row.command_id:
         return
@@ -110,19 +115,67 @@ def refresh(app: FastAPI, row: ServerAction) -> None:
     if status in FINAL:
         text = str(answer.get("StandardOutputContent") or "")
         error = str(answer.get("StandardErrorContent") or "")
-        _finish(sessions, row.id, status, masked(text + ("\n" + error if error else "")), at)
+        _finish(app, row.id, status, masked(text + ("\n" + error if error else "")), at)
     else:
         with sessions.begin() as db:
             db.execute(update(ServerAction).where(ServerAction.id == row.id, ServerAction.running.is_not(None))
                        .values(status=status))
 
 
-def _release_stale(sessions, at: datetime) -> None:
-    with sessions() as db:
+def _release_stale(app: FastAPI, at: datetime) -> None:
+    with app.state.sessions() as db:
         lost = [r.id for r in db.scalars(select(ServerAction).where(ServerAction.running.is_not(None)))
                 if at - utc(r.requested_at) > STALE]
     for row_id in lost:
-        _finish(sessions, row_id, "unknown", "", at)
+        _finish(app, row_id, "unknown", "", at)
+
+
+def send(app: FastAPI, requested_by: str, deployment: str, action: str, tag: str = "", code: str = "") -> dict:
+    """Send one action through SSM Run Command with the one document: the lock row first (a second action on this
+    deployment collides on `running`), then AWS, then the audit. `code` is provision's one-time enrollment code: it
+    goes in the document's parameter and nowhere else (not the row, not the audit)."""
+    settings, at = app.state.settings, datetime.now(UTC)
+    target = instance_id(settings)
+    _release_stale(app, at)
+    try:
+        with app.state.sessions.begin() as db:
+            row = ServerAction(deployment=deployment, action=action, tag=tag, running=deployment,
+                               requested_by=requested_by, requested_at=at)
+            db.add(row)
+            db.flush()
+            row_id = row.id
+    except IntegrityError:
+        raise ApiError(409, "action_running", "An action is already running on this deployment") from None
+    parameters = {"action": [action], "deployment": [deployment], "tag": [tag]}
+    if code:
+        parameters["code"] = [code]
+    try:
+        reply = client(app, "ssm").send_command(InstanceIds=[target], DocumentName=settings.control_server_document,
+                                                Parameters=parameters, Comment=f"Teriaq Control: {action} {deployment}")
+        command_id = str(reply["Command"]["CommandId"])
+    except Exception as exc:
+        failure = aws_code(exc)
+        with app.state.sessions.begin() as db:
+            db.execute(update(ServerAction).where(ServerAction.id == row_id).values(
+                status="error", running=None, finished_at=datetime.now(UTC)))
+            audit(db, requested_by, "server_action_failed", row_id, {"action": action, "deployment": deployment,
+                                                                    "tag": tag, "error": failure})
+        raise ApiError(502, "aws_error", "AWS did not take the action", [{"code": failure}]) from None
+    with app.state.sessions.begin() as db:
+        row = db.get(ServerAction, row_id)
+        row.command_id, row.status = command_id, "pending"
+        audit(db, requested_by, "server_action_requested", row_id, {"action": action, "deployment": deployment,
+                                                                   "tag": tag, "command_id": command_id})
+        return public(row)
+
+
+def actionable(db, settings) -> list[str]:
+    """What the five actions may name: the deployments set in Control's settings (the demo), and every service that
+    is running or failed on the server."""
+    from rcm.control.models import ServiceState
+
+    services = [s.service for s in db.scalars(select(ServiceState).where(ServiceState.state.in_(("running", "failed"))))]
+    return list(dict.fromkeys(deployments(settings) + sorted(services)))
 
 
 def _report(node: Deployment | None, at: datetime) -> dict | None:
@@ -151,13 +204,20 @@ def register_server_routes(app: FastAPI) -> None:
                                       "type": found.get("InstanceType"), "launched_at": found.get("LaunchTime")})
             except Exception as exc:
                 error = aws_code(exc)
+        from rcm.control import deploys
+
         with sessions(request)() as db:
             nodes = {n.name.lower(): n for n in db.scalars(select(Deployment))}
+            by_id = {n.id: n for n in nodes.values()}
             running = {r.deployment: public(r) for r in db.scalars(select(ServerAction)
                                                                    .where(ServerAction.running.is_not(None)))}
+            services = deploys.states(db, settings)
+            names = actionable(db, settings)
+        reports = {s["service"]: by_id.get(s.get("deployment_id") or "") for s in services}
         return {"configured": bool(settings.control_server_instance_id), "instance": instance, "error": error,
-                "deployments": [{"name": d, "demo": d == "demo", "report": _report(nodes.get(d), at),
-                                 "running": running.get(d)} for d in deployments(settings)]}
+                "deployments": [{"name": d, "demo": d == "demo", "report": _report(reports.get(d) or nodes.get(d), at),
+                                 "running": running.get(d)} for d in names],
+                "services": [{**s, "running": running.get(s["service"])} for s in services]}
 
     def power(request: Request, user: User, verb: str) -> dict:
         settings = request.app.state.settings
@@ -190,40 +250,10 @@ def register_server_routes(app: FastAPI) -> None:
     @app.post("/v1/control/server/actions", status_code=202)
     def send_action(body: ServerActionIn, request: Request, user: User = Depends(require_owner)):
         """Send one action; the answer carries its id and AWS's command id. Its progress: GET .../actions/{id}."""
-        settings, at = request.app.state.settings, datetime.now(UTC)
-        if body.deployment not in deployments(settings):
-            raise ApiError(422, "unknown_deployment", "No such deployment on the server")
-        target = instance_id(settings)
-        _release_stale(sessions(request), at)
-        try:  # the lock: a second action on this deployment collides on `running` while the first is open
-            with sessions(request).begin() as db:
-                row = ServerAction(deployment=body.deployment, action=body.action, tag=body.tag,
-                                   running=body.deployment, requested_by=user.user_id, requested_at=at)
-                db.add(row)
-                db.flush()
-                row_id = row.id
-        except IntegrityError:
-            raise ApiError(409, "action_running", "An action is already running on this deployment") from None
-        try:
-            reply = client(request.app, "ssm").send_command(
-                InstanceIds=[target], DocumentName=settings.control_server_document,
-                Parameters={"action": [body.action], "deployment": [body.deployment], "tag": [body.tag]},
-                Comment=f"Teriaq Control: {body.action} {body.deployment}")
-            command_id = str(reply["Command"]["CommandId"])
-        except Exception as exc:
-            code = aws_code(exc)
-            with sessions(request).begin() as db:
-                db.execute(update(ServerAction).where(ServerAction.id == row_id).values(
-                    status="error", running=None, finished_at=datetime.now(UTC)))
-                audit(db, user.user_id, "server_action_failed", row_id, {"action": body.action,
-                      "deployment": body.deployment, "tag": body.tag, "error": code})
-            raise ApiError(502, "aws_error", "AWS did not take the action", [{"code": code}]) from None
-        with sessions(request).begin() as db:
-            row = db.get(ServerAction, row_id)
-            row.command_id, row.status = command_id, "pending"
-            audit(db, user.user_id, "server_action_requested", row_id, {"action": body.action,
-                  "deployment": body.deployment, "tag": body.tag, "command_id": command_id})
-            return public(row)
+        with sessions(request)() as db:
+            if body.deployment not in actionable(db, request.app.state.settings):
+                raise ApiError(422, "unknown_deployment", "No such deployment on the server")
+        return send(request.app, user.user_id, body.deployment, body.action, body.tag)
 
     @app.get("/v1/control/server/actions")
     def recent_actions(request: Request, user: User = Depends(require_owner)):
