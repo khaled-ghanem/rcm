@@ -67,6 +67,8 @@ class Settings(BaseSettings):
     backup_keep_days: int = Field(default=14, ge=1, le=365)
     backup_interval_hours: int = Field(default=24, ge=1, le=168)
     operations_interval_seconds: int = Field(default=60, ge=10, le=3600)
+    # a service's maintenance worker leaves the telemetry to its read-only reporter (docker/deployments/service)
+    operations_report: bool = True
     operations_api_url: str = "http://127.0.0.1:8000/readyz"
     privacy_enforce: bool | None = None
     privacy_export_max_bytes: int = Field(default=50 * 1024 * 1024, ge=1024, le=1024 * 1024 * 1024)
