@@ -92,6 +92,24 @@ Deploy from a clean Git worktree at a pushed commit. The Makefile rsyncs the wor
 - Rollback: keep volumes. Rollback images are tagged `teriaq-api:rollback-<date>` and
   `teriaq-demo-api:rollback-<date>`; source archives sit in `~/teriaq-releases/` on the host.
 
+### Deploying a tag
+
+The target way to ship (step 3.8), once the server has the `/srv/teriaq/<deployment>/` layout (step 3.3):
+
+1. Tag a commit of `main` that passed CI: `git tag -a v2026.11.1 -m "..." && git push origin v2026.11.1`.
+   `.github/workflows/release.yml` builds the image of that tag (`EXTRAS=aws,ocr`, as the server builds it),
+   labels it with the tag and the commit and checks that it imports the app. Nothing is pushed or attached.
+2. On the server, in the repository checkout: `scripts/deploy_tag.sh v2026.11.1 <deployment> [compose file]`.
+   It refuses a dirty checkout and anything that is not a `v*` tag, checks the tag out, builds
+   `teriaq-product-api:<commit>`, takes a backup when the deployment is running (`python -m
+   rcm.platform.operations.backups create`, or `rcm.control.backups` for Control), restarts the compose
+   project and waits up to 180 s for the API's health check.
+3. `/srv/teriaq/<deployment>/compose.env` holds that deployment's compose variables (`RCM_DEPLOYMENT_NAME`,
+   `RCM_PRODUCT_PROFILE`, `RCM_ENV_FILE`, ports, `COMPOSE_PROFILES`); the private env file it names stays out
+   of Git and out of the script's output. `RCM_DEPLOY_ROOT` moves the root.
+4. Rollback: run the script with the previous tag; its image is still tagged by its commit. The script does
+   not build the web assets: a deployment with a web profile still needs its `web/dist` copied as above.
+
 ### Deployed release
 
 Both suite stacks run runtime commit `ad93276` (profile `suite`, `/readyz` 200). Control runs Python runtime
@@ -249,9 +267,11 @@ Volumes: subscriber `runtime-data`, `appdata`, `batches` (+ read-only models and
 ## CI
 
 `.github/workflows/ci.yml` runs on pull requests and pushes to `main`, skips `**.md` and `docs/**`, and
-cancels older runs of the same ref. Backend: Python 3.12, tesseract, `pip install -e ".[dev,ocr]"`, `ruff
-check src tests`, `pytest tests -q`. Web: Node 22, `npm ci`, `npm test`, `npm run build`, `npm run
-build:control`. CI does not run mypy, does not check Compose files and does not deploy.
+cancels older runs of the same ref. Backend: Python 3.12, tesseract (its .deb files kept by actions/cache per
+runner image, so a run skips apt-get update and the download), `pip install -e ".[dev,ocr]"`, `ruff check src
+tests`, `lint-imports`, `pytest tests -q -n auto`. Web: Node 22, `npm ci`, `npm test`, `npm run build`,
+`build:control`, `build:recovery`, `build:insights`, `npm run check:bundles`. CI does not run mypy and does
+not check Compose files; `pages.yml` deploys the landing site and `release.yml` builds the image of a tag.
 
 ## Hosting in the Kingdom
 

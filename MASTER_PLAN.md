@@ -158,7 +158,7 @@ Status: `todo` / `prompt sent` / `in review` / `accepted` / `blocked`.
 | 3.5 | Deploy recovery, insights, gateway + three APIs, Control re-pointed; test accounts deleted; subscriber `suite` stack retired | Sol, with owner | todo |
 | 3.6 | Cloudflare Tunnel for every hostname; no inbound ports; SSH replaced by Session Manager | Sol, with owner | todo |
 | 3.7 | Demo server: encrypted backup to S3, verified, instance terminated, address released; volume deleted after 7 days | Owner approves, Sol runs | todo |
-| 3.8 | Releases from CI: tests, image tagged by commit, deploy by tag; cache the OCR apt packages in CI (about 3.5 of 8 to 12 minutes) | Opus | prompt sent (batch B5, branch `batch/3`) |
+| 3.8 | Releases from CI: tests, image tagged by commit, deploy by tag; cache the OCR apt packages in CI (about 3.5 of 8 to 12 minutes) | Opus | in review (batch B5) |
 
 ### Phase 4: UI and UX
 | Step | Work | Executor | Status |
