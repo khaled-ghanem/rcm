@@ -151,6 +151,23 @@ One-time setup, by the owner:
    (teriaq-server-action) and `RCM_CONTROL_SERVER_DEPLOYMENTS` (demo). No AWS key: boto3 takes the role.
    Restart Control's `api`.
 
+Data actions, on the same page and through the same document:
+
+- List backups (`backups`) and Restore drill (`restore-drill`): see "Backups".
+- Purge an organization (`purge-org <deployment> <tenant>`): for a prospect once the free Denial X-ray is
+  delivered, or an organization's data request. Control asks for the organization's name typed again and a
+  reason, and refuses while it still has a trial or active subscription to that service (the next entitlement
+  pull would bring it back; a cancelled one only brings back its name). On the server the image's own command
+  (`python -m rcm.platform.privacy.purge`) counts first, then deletes every row of the tenant in every table
+  the deployment's database holds, in one transaction, then its files (batch files, history uploads, its own
+  models, papers, audio, privacy exports, and their S3 copies). It refuses the demo and platform tenants, an
+  unknown tenant and an organization under a retention hold. Control keeps the receipt: counts per table,
+  files removed and failed, the backups that still hold it and when they age out, who, when and why; never a
+  row.
+- These actions end with one `RESULT {json}` line that Control reads strictly (names, counts, times; anything
+  else is refused whole). The output kept with an action and in the audit leaves that line out.
+- After this change the SSM document needs its new version (docker/iam/README.md) and `make server-install`.
+
 ### Deploying and retiring a service (from Control)
 
 When the first client subscribes to a service, the owner deploys it on the Main server page (Services, Deploy
@@ -218,13 +235,20 @@ but is not routed there: Control API paths answer 404 on the customer app.
 
 | Kind | Tested |
 |---|---|
-| Pre-deploy copy (`docker/backup_db.sh`) | Runs on every deploy; same host only, not an off-host backup |
+| Pre-deploy copy (`docker/backup_db.sh`) | Runs on every deploy and on Back up now; same host only, not an off-host backup |
+| Restore drill (`teriaq-action restore-drill`) | From Control, on the newest copy: integrity and row counts against live |
 | Encrypted backup (`rcm.control.worker`) | Control only: one run, one isolated restore |
 | Off-host replica (`RCM_BACKUP_REPLICA_DIR`) | Not configured anywhere |
 
-- Pre-deploy copy: SQLite online backup inside the container, then `integrity_check`. Copies go to
-  `~/teriaq-backups` on the same host (dir 700, files 600), newest 14 kept; `BOOKING=1` adds the booking
-  database. On demand: `make demo-backup`.
+- Pre-deploy copy: SQLite online backup inside the container, then `integrity_check`. From Control (Back up
+  now, and before every deploy) copies go to `/srv/teriaq/<deployment>/backups`; `make demo-backup` still
+  writes `~/teriaq-backups`. Both: dir 700, files 600, newest 14 kept. Control lists each deployment's copies
+  (List backups): names, sizes and times only.
+- Restore drill (Control, Main server page): the newest copy restored into a throwaway container of the
+  deployment's own image with no network, no published port, a read-only root and no privileges; an integrity
+  check and every table's row count, compared with the live database's (opened read-only); the copy removed.
+  Control keeps the time, the copy's name, ok or not, the duration and the counts, and raises
+  `restore_drill_overdue` for a deployment with no successful drill in 30 days. Run one at least monthly.
 - Maintenance backup: a `.tqb` archive (AES-256-GCM, SQLite snapshot, local files, configured S3 objects,
   hashes and row counts) every `RCM_BACKUP_INTERVAL_HOURS` (24), retried after 30 minutes, kept for
   `RCM_BACKUP_KEEP_DAYS` (14), always keeping the newest. The replica directory gets a checksum-verified copy.
@@ -237,7 +261,11 @@ but is not routed there: Control API paths answer 404 on the customer app.
   encrypted backup. Their reporters run `--report-only`, which skips schema, backups and cleanup.
 - Archives copy every object under the configured S3 prefix. `RCM_S3_PREFIX` is empty, so models are included:
   check scope and disk before enabling backups on a suite stack.
-- No full application recovery is rehearsed and no RTO or RPO is defined.
+- Purging an organization does not edit any backup: the receipt lists the encrypted backups that still hold it
+  (each ages out `RCM_BACKUP_KEEP_DAYS` after it was made) and the server's copies (each goes after 14 newer
+  ones). Restoring such a backup brings the organization back; purge it again after a restore.
+- The drill proves a copy opens and is complete; no full application recovery is rehearsed and no RTO or RPO
+  is defined.
 - Restoring Control: (1) restore the archive into a new directory and point Control at it; (2) before clearing
   the quarantine, run `python -m rcm.control.entitlements --new-epoch --reason "<why>"` in the Control
   container, so deployments accept the restored, lower versions (each audits `epoch_changed` and keeps every

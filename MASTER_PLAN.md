@@ -174,7 +174,7 @@ server of its own; actions need the owner's sign-in only, no extra two-step chec
 | C.3 | Control on its own always-on server (smallest type the AWS plan allows), its database moved, its own tunnel route; its role may start, stop and describe the main server and run allow-listed scripts on it | Claude, owner approves | done 2026-11-11: `teriaq-control` (t4g.small, encrypted disk, no inbound port, Session Manager) runs Control from /srv/teriaq/control at release 2c21d63, its own tunnel; database moved intact; signing key made; the old copy on the main server stopped (volumes kept until 2026-11-18). Its own IAM role for server actions comes with C.4 (the owner runs the IAM commands) |
 | C.4 | Server actions from Control: start, stop, status, deploy a tagged release to a deployment, restart a service, back up now; fixed scripts under /srv/teriaq/bin, never a free shell; every action audited with who, what, result | Opus | done 2026-11-11: teriaq-action installed on the main server, SSM document teriaq-server-action active, Control's role teriaq-control-ec2 (start and stop the main server, that document only), read-only deploy key and clone at /srv/teriaq/src; Control aec9a85 with the Main server page. Checked: status through SSM, an injected value refused by AWS, a permission outside the role refused |
 | C.5 | Deploy a client's service from Control: folder, secrets, agent key, compose up, tunnel route and DNS through the Cloudflare API, registration; and retire | Opus | accepted: service and gateway templates, provision and retire on the server, a one-time enrollment code (HMAC, single use, 15 minutes) so no secret travels through AWS, Cloudflare routes from Control (manual steps without a token), Deploy and Retire on the Main server page; 27 new Control tests. Not yet installed |
-| C.6 | Data from Control: backups and their restore drill, an organization's purge with a receipt (absorbs 5.6) | Opus | prompt sent (branch `batch/control3`) |
+| C.6 | Data from Control: backups and their restore drill, an organization's purge with a receipt (absorbs 5.6) | Opus | in review (branch `batch/control3`) |
 
 ### Phase 4: UI and UX
 | Step | Work | Executor | Status |
@@ -194,7 +194,7 @@ server of its own; actions need the owner's sign-in only, no extra two-step chec
 | 5.3 | Secrets in AWS SSM Parameter Store; rotate once | Sol | todo |
 | 5.4 | Security review against OWASP ASVS level 2; pip-audit and npm audit in CI; page CSP; proxy log redaction; Cloudflare rate rules; verify the clinical-text guard of step 2.7 | Opus review, Sol fixes | todo |
 | 5.5 | One-command move of a deployment to another server, rehearsed; Kingdom host ready before the first real data | Sol, owner | todo |
-| 5.6 | Audited purge of an organization's or an upload's data (prospects of the free Denial X-ray once the report is delivered; PDPL requests), with a receipt recorded in Control that names counts and time, never data | Opus | todo |
+| 5.6 | Audited purge of an organization's or an upload's data (prospects of the free Denial X-ray once the report is delivered; PDPL requests), with a receipt recorded in Control that names counts and time, never data | Opus | absorbed by C.6 |
 
 Order: phases 0 to 2 done. Phase 3: B5 (3.1, 3.8) done; then the legal texts and redirects (3.2a), 3.3 server
 prep, 3.4 the demo on its own host, and only then 3.2 the apex switch (today teriaqhealth.com/app/ is the demo, so

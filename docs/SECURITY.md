@@ -215,6 +215,15 @@ or its secrets can change any tunnel's routes in the account (Control's own incl
 teriaqhealth.com, so it can send any hostname anywhere. Control itself only adds and removes the five
 services' hostnames and keeps every other route.
 
+Purging an organization (step C.6): the deployment deletes every row of the tenant in every table its database
+holds and the tenant's files, and Control keeps a receipt of counts, never a row. Backups are not edited: the
+encrypted backups made before the purge hold the organization until they age out (`RCM_BACKUP_KEEP_DAYS`, 14
+days) and the server's copies until 14 newer copies replace them; the receipt names each, and a restore of one
+brings the organization back. A purge is irreversible on the live data, needs the owner's sign-in, the
+organization's name typed again and a reason, and is refused for the demo and platform tenants and under a
+retention hold. The restore drill runs the copy in a container with no network and no published port, and
+reports counts only.
+
 ## Open gaps
 
 Tenant isolation is enforced by the application (no Postgres row-level security); web pages have no CSP; the
