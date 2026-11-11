@@ -136,3 +136,8 @@ questions in [DECISIONS.md](DECISIONS.md). The current refactor steps are in
 - Kingdom hosting and a DPA before the first validation month (D19); trademark check at SAIP before launch.
 - With the first customer: the validation month, shadowing two denial specialists on 50 real denials, the
   reviewer gate on 200 labelled lines, and the data in [DATA_REQUESTS.md](DATA_REQUESTS.md).
+- The demo's nightly reset rebuilds the synthetic world but fails to post its two sample files (401 on
+  /v1/batches): ml/reset_demo.py signs a token for a principal "demo-reset" that has no user account. Seen on
+  the old demo server and on the main server (2026-11-11). Give the reset a real operator account in the demo
+  tenant, or a service principal the API accepts, with a test.
+

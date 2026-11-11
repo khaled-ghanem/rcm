@@ -152,9 +152,9 @@ Status: `todo` / `prompt sent` / `in review` / `accepted` / `blocked`.
 | Step | Work | Executor | Status |
 |---|---|---|---|
 | 3.1 | Static landing with no API calls (D1 scheduler embed, settings at build time, Cloudflare Web Analytics); GitHub Action deploys to Cloudflare Pages | Opus | accepted: the site calls no API (checked in `check:bundles`); Google Calendar booking page framed; Cloudflare Web Analytics only with a token; `pages.yml` deploys to Cloudflare Pages when the secrets exist; `_headers` CSP and `_redirects` |
-| 3.2 | Cloudflare Pages project and apex/www switch; before the switch, the privacy policy and terms drop PayPal and the old booking service and name Cloudflare Web Analytics and Google's booking page (owner reviews the wording) | Owner, on Claude's checklist | todo |
-| 3.3 | Server prep: disk to 60 GB, prune old images and release archives (and any marketing copy), swap, memory limits, `/srv/teriaq/<deployment>/` layout, cloudflared | Sol, with owner | todo |
-| 3.4 | Demo moved to the main server as demo.teriaqhealth.com; booking container dropped; old `/app/` links redirect | Sol, with owner | todo |
+| 3.2 | Cloudflare Pages project and apex/www switch; runs after 3.4. Before it, step 3.2a (Opus): the privacy policy and terms drop PayPal and the old booking service and name Cloudflare Web Analytics and Google's booking page (owner reviews the wording), and old /app/ links redirect to the demo host | Owner, on Claude's checklist | 3.2a prompt sent (branch `batch/3b`); the switch waits for 3.4 |
+| 3.3 | Server prep: disk to 60 GB, prune old images and release archives (and any marketing copy), swap, memory limits, `/srv/teriaq/<deployment>/` layout, cloudflared | Claude, owner approves | accepted 2026-11-11: database backup; snapshot snap-0061350d7d48f3519 (delete after 2026-11-18); two unused images and the 5.8 GB build cache removed; disk 30 to 60 GB online, no restart (90% to 34% used). Swap (4 GB) and cloudflared (token tunnel) were already there. Memory is the limit for 3.5: 7.6 GB, the local model 2.6 GB |
+| 3.4 | Demo moved to the main server as demo.teriaqhealth.com; booking container dropped; old `/app/` links redirect | Claude, owner approves | done 2026-11-11: demo at demo.teriaqhealth.com from /srv/teriaq/demo on the main server (docker/deployments/demo; ports 8101/8180; no booking container); its env and database moved from the demo server without being shown; tunnel `teriaq-app` route and DNS added; /app/... redirects to the new paths. The old demo stays up until the apex switch (3.2) |
 | 3.5 | Deploy recovery, insights, gateway + three APIs, Control re-pointed; test accounts deleted; subscriber `suite` stack retired | Sol, with owner | todo |
 | 3.6 | Cloudflare Tunnel for every hostname; no inbound ports; SSH replaced by Session Manager | Sol, with owner | todo |
 | 3.7 | Demo server: encrypted backup to S3, verified, instance terminated, address released; volume deleted after 7 days | Owner approves, Sol runs | todo |
@@ -180,5 +180,6 @@ Status: `todo` / `prompt sent` / `in review` / `accepted` / `blocked`.
 | 5.5 | One-command move of a deployment to another server, rehearsed; Kingdom host ready before the first real data | Sol, owner | todo |
 | 5.6 | Audited purge of an organization's or an upload's data (prospects of the free Denial X-ray once the report is delivered; PDPL requests), with a receipt recorded in Control that names counts and time, never data | Opus | todo |
 
-Order: phase 0, then 1; 4.1 (design only) may run beside phase 1; then 2.1, 3.1-3.2 (quick win), 2.2-2.6, 3.3-3.8,
-4, 5. Full test suite once at the end of each phase.
+Order: phases 0 to 2 done. Phase 3: B5 (3.1, 3.8) done; then the legal texts and redirects (3.2a), 3.3 server
+prep, 3.4 the demo on its own host, and only then 3.2 the apex switch (today teriaqhealth.com/app/ is the demo, so
+the demo must answer at demo.teriaqhealth.com before the apex leaves the demo server); then 3.5 to 3.7. Then 4, 5.

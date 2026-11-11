@@ -1,0 +1,75 @@
+# The demo (synthetic data only) on the one server, at demo.teriaqhealth.com (MASTER_PLAN step 3.4).
+# Everything lives under /srv/teriaq/demo: the code (app/, copied by deploy), compose.env (secrets made on a server,
+# mode 600, never printed), models/ and reference_data/ (from S3, read-only) and web-dist/ (the platform build).
+# Ports stay on 127.0.0.1 and are offset from the subscribers' stack (8001/8080): cloudflared reaches 8180.
+# The landing page and its booking left the demo: the site is static on Cloudflare Pages (step 3.1).
+name: teriaq-demo
+x-env: &env
+  RCM_PRODUCT_PROFILE: suite
+  RCM_RELEASE: ${RCM_RELEASE:-unversioned}
+  RCM_ENV: prod
+  RCM_DATABASE_URL: sqlite:////app/data/db/rcm.db
+  RCM_DEMO_TENANT: sandbox
+  RCM_PLATFORM_TENANT: teriaq
+  RCM_BOOTSTRAP_ADMIN_TENANT: teriaq
+  RCM_PULL_MODELS_ON_START: "0"
+  RCM_TENANT_MODELS_MAX: "0"
+  # synthetic data only: two-step sign-in is offered, not required (the subscribers' services require it)
+  REQUIRE_MFA: "0"
+services:
+  api:
+    image: teriaq-demo-api
+    build:
+      context: ../../..
+      dockerfile: docker/Dockerfile.api
+      args:
+        RCM_RELEASE: ${RCM_RELEASE:-unversioned}
+        EXTRAS: aws,claude,ocr
+    env_file: /srv/teriaq/demo/compose.env
+    environment:
+      <<: *env
+      RCM_BATCH_MODE: inline
+      RCM_DICTATION_ASYNC: "1"
+      FORWARDED_ALLOW_IPS: "*"  # only nginx reaches the API
+    volumes:
+      - /srv/teriaq/demo/models:/app/models:ro
+      - /srv/teriaq/demo/reference_data:/app/data/reference:ro
+      - runtime-data:/app/data
+      - appdata:/app/data/db
+      - batches:/app/data/batches
+    ports:
+      - "127.0.0.1:8101:8000"
+    mem_limit: 1600m
+    restart: unless-stopped
+  # the nightly reset: what visitors did goes, a fresh synthetic world and two sample files come
+  reset:
+    image: teriaq-demo-api
+    pull_policy: never
+    env_file: /srv/teriaq/demo/compose.env
+    environment: *env
+    entrypoint: ["sh", "-c", "while true; do python ml/reset_demo.py --api http://api:8000 || true; sleep 86400; done"]
+    volumes:
+      - /srv/teriaq/demo/models:/app/models:ro
+      - appdata:/app/data/db
+      - batches:/app/data/batches
+      - demodata:/app/data/demo
+    depends_on:
+      - api
+    mem_limit: 900m
+    restart: unless-stopped
+  web:
+    image: nginx:1.27-alpine
+    volumes:
+      - /srv/teriaq/demo/web-dist:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:8180:80"
+    depends_on:
+      - api
+    mem_limit: 64m
+    restart: unless-stopped
+volumes:
+  runtime-data:
+  appdata:
+  batches:
+  demodata:
