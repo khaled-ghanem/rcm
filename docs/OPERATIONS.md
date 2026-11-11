@@ -110,6 +110,41 @@ The target way to ship (step 3.8), once the server has the `/srv/teriaq/<deploym
 4. Rollback: run the script with the previous tag; its image is still tagged by its commit. The script does
    not build the web assets: a deployment with a web profile still needs its `web/dist` copied as above.
 
+### Server actions (from Control)
+
+Control's "Main server" page starts and stops the main server and runs five actions on a deployment: Check
+(`status`), Restart, Back up now (to `/srv/teriaq/<deployment>/backups`), Reset the demo (`demo-reset`, the
+demo only) and Deploy (a `vX.Y.Z` tag). Stop and Deploy ask for a confirmation; the owner's sign-in is the
+only other check (docs/DECISIONS.md, 2026-11-11). Control sends each action through AWS Systems Manager with
+the document `teriaq-server-action`, which runs only `/srv/teriaq/bin/teriaq-action <action> <deployment>
+[<tag>]`; one action runs per deployment at a time; every request and result is in Control's Activity. Long
+output stays on the server in `/var/log/teriaq-action`. Deploy fetches the tag into `/srv/teriaq/src`, backs
+up, copies the code to `/srv/teriaq/<deployment>/app`, builds the web pages when the deployment has `web-dist`
+(old chunks kept, `index.html` last), runs the deployment's `deploy.sh` (or `docker compose up -d --build`)
+and waits up to 180 s for `/readyz`.
+
+One-time setup, by the owner:
+
+1. The read-only clone on the main server, with a GitHub deploy key (read access only). Add the printed public
+   key in GitHub (the repository's Settings, Deploy keys, write access off) before the clone, and check
+   GitHub's host key fingerprint on the first connection. Nothing edits the clone; Deploy checks a tag out
+   with `--force` and cleans it.
+
+   ```bash
+   sudo ssh-keygen -t ed25519 -N "" -C teriaq-server-deploy -f /root/.ssh/teriaq-deploy
+   sudo cat /root/.ssh/teriaq-deploy.pub
+   sudo git clone -c core.sshCommand="ssh -i /root/.ssh/teriaq-deploy -o IdentitiesOnly=yes" \
+       git@github.com:khaled-ghanem/rcm.git /srv/teriaq/src
+   ```
+2. `make server-install`: the script to `/srv/teriaq/bin/teriaq-action` (root, 0755). Run it again after a
+   change to `scripts/server/teriaq-action`.
+3. The SSM document and Control's role `teriaq-control-ec2`, and the switch of the Control server to that
+   role: `docker/iam/README.md`, "Control's server actions".
+4. Control's settings in its private env file: `RCM_CONTROL_SERVER_INSTANCE_ID=i-016f35b58bffb5e84`, and when
+   they differ from the defaults `RCM_CONTROL_SERVER_REGION` (us-east-1), `RCM_CONTROL_SERVER_DOCUMENT`
+   (teriaq-server-action) and `RCM_CONTROL_SERVER_DEPLOYMENTS` (demo). No AWS key: boto3 takes the role.
+   Restart Control's `api`.
+
 ### Deployed release
 
 Both suite stacks run runtime commit `ad93276` (profile `suite`, `/readyz` 200). Control runs Python runtime

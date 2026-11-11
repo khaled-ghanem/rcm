@@ -185,14 +185,14 @@ organization setting (`PUT /v1/admin/settings/recovery`): the package's creator 
   one transaction to `tenants`, `subscriptions`, `api_usage_plans` and `api_keys`, with the signed copy in
   `platform_settings`. An organization the snapshot leaves out loses the service; a key it leaves out is
   revoked. A rejection changes nothing and is logged by reason code only.
-- Demo keys (`src/rcm/control/demo_keys.py`, owner only, audited): `/v1/control/demo-invites` lists, issues
-  (`tq_demo_` plus 24 random bytes, shown once, kept as SHA-256, 7 days by default, at most 60) and revokes (a
-  reason of 8+ characters) the keys that open the synthetic demo. The demo (product `suite`, environment
-  `demo`) pulls `GET /v1/control/demo-keys`, signed like the entitlements, with its own version (the newest
-  demo-key audit id) and Control's epoch, from a thread of its API process
-  (`src/rcm/platform/operations/demo_keys.py`). A newer version is applied in one transaction to
-  `demo_invites`; a key left out is revoked, a local revocation stays, keys made on the demo before are left
-  alone. While it pulls, the demo's own POST and DELETE on `/v1/admin/demo-invites` answer 409.
+- Demo keys (`src/rcm/control/demo_keys.py`): the owner issues (shown once, as SHA-256) and revokes them at
+  `/v1/control/demo-invites`; the demo pulls them signed (`src/rcm/platform/operations/demo_keys.py`) and its
+  own POST and DELETE on `/v1/admin/demo-invites` answer 409 while it does.
+- Server actions (`src/rcm/control/server.py`, owner only): `/v1/control/server/` gives the main server's
+  state and starts or stops it through EC2, and sends five actions (status, restart, backup, demo-reset,
+  deploy of a `vX.Y.Z` tag) through SSM Run Command with the one document `teriaq-server-action`, which runs
+  only `/srv/teriaq/bin/teriaq-action`; all with Control's instance role `teriaq-control-ec2`, never a
+  product's API. One action per deployment at a time; every request and result is in `control_audit`.
 - Fail closed: in prod a single-service deployment whose last valid snapshot is older than
   `RCM_ENTITLEMENT_GRACE_HOURS` (72) answers 503 `entitlements_stale`, except health, readiness, sign-in,
   `/v1/me`, `/v1/site` and the emergency revoke. `suite` (bar the demo's keys), `control` and non-prod do not

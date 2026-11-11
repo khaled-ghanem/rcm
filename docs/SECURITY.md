@@ -195,6 +195,15 @@ is issued, and every entitlement snapshot (organizations, terms, key hashes, nev
 can be replayed for up to 300 s, which can hold back a revocation by that long. A deployment checks its
 freshness at most every 10 s, so failing closed may lag by that much.
 
+Control's server actions (docs/DECISIONS.md, 2026-11-11): whoever holds the owner's Control sign-in can start,
+stop, back up, reset and redeploy the main server, with no second check per action (the owner's choice; a
+two-step confirmation can be added). Control's role `teriaq-control-ec2` (docker/iam/README.md) may describe
+every instance in the account, start and stop the main server, run the one document `teriaq-server-action` on
+it, read the results of any Run Command, and do what `AmazonSSMManagedInstanceCore` allows a managed instance
+(among others, read parameters in Parameter Store). It has no IAM, S3 or terminate right. A deploy runs a
+release tag as root on the main server: whoever can push a `v*` tag to GitHub decides the code that runs
+there.
+
 ## Open gaps
 
 Tenant isolation is enforced by the application (no Postgres row-level security); web pages have no CSP; the
