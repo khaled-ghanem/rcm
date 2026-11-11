@@ -62,6 +62,12 @@ function Dialog({ title, children, close }: { title: string; children: ReactNode
 
 const AUDIT_ACTIONS: Record<string, [string, string]> = {
   notification_retry_requested: ["Failed notifications queued again", "طلب إعادة إرسال التنبيهات المتعذرة"],
+  service_deploy_requested: ["Service deploy started", "بدء نشر خدمة"], deployment_enrolled: ["Service enrolled", "تسجيل خدمة لدى ترياق للإدارة"],
+  enrollment_refused: ["Enrollment refused", "رفض تسجيل"], service_route_added: ["Service address added", "إضافة عنوان خدمة"],
+  service_route_removed: ["Service address removed", "إزالة عنوان خدمة"], service_route_kept: ["Shared address kept", "إبقاء العنوان المشترك"],
+  service_route_manual: ["Address left to the owner", "العنوان متروك للمالك"], service_route_failed: ["Service address failed", "تعذّر عنوان الخدمة"],
+  service_running: ["Service running", "الخدمة تعمل"], service_failed: ["Service step failed", "تعثّر خطوة خدمة"],
+  service_retire_requested: ["Service retire started", "بدء إيقاف خدمة"], service_retired: ["Service retired", "إيقاف خدمة"],
   server_action_requested: ["Server action sent", "إرسال إجراء إلى الخادم"], server_action_finished: ["Server action ended", "انتهاء إجراء على الخادم"],
   server_action_failed: ["Server action not sent", "تعذّر إرسال إجراء إلى الخادم"], server_start_requested: ["Server start", "تشغيل الخادم"],
   server_stop_requested: ["Server stop", "إيقاف الخادم"], server_start_failed: ["Server start refused", "رفض تشغيل الخادم"],

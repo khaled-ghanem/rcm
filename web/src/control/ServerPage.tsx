@@ -3,7 +3,7 @@ import { useAuth } from "../app/auth";
 import { ApiError, json } from "../shared/api/client";
 import { useT } from "../shared/i18n";
 import { Dialog, Section, Table } from "./Entitlements";
-import type { ServerAction, ServerActionName, ServerStatus } from "./types";
+import type { ServerAction, ServerActionName, ServerStatus, ServiceStatus } from "./types";
 import { useControlText, type Word } from "./words";
 
 /* The main server from Control (src/rcm/control/server.py): its state with Start and Stop, five allow-listed actions per
@@ -14,6 +14,7 @@ const TAG = /^v[0-9]+\.[0-9]+\.[0-9]+$/;
 const POLL_MS = 3000;
 const ACTION_WORDS: Record<ServerActionName, Word> = {
   status: "checkAction", restart: "restartAction", backup: "backupAction", "demo-reset": "resetAction", deploy: "deployAction",
+  provision: "provisionAction", retire: "retireAction",
 };
 const STATUS_WORDS: Record<string, Word> = {
   sending: "actionSending", pending: "actionPending", in_progress: "running", success: "completed", failed: "failed",
@@ -25,9 +26,17 @@ const STATE_WORDS: Record<string, Word> = {
 };
 const ERROR_WORDS: Record<string, Word> = {
   action_running: "actionBusy", aws_error: "awsError", server_not_configured: "serverOff", unknown_deployment: "error",
+  no_subscription: "noSubscription", service_busy: "serviceBusy", service_not_running: "serviceNotRunning",
 };
 
-type Confirm = { kind: "stop" } | { kind: "deploy"; deployment: string; tag: string };
+const SERVICE_WORDS: Record<ServiceStatus["state"], Word> = {
+  not_deployed: "svcNotDeployed", deploying: "svcDeploying", running: "svcRunning", retiring: "svcRetiring",
+  retired: "svcRetired", failed: "svcFailed",
+};
+const STEP_WORDS: Record<string, Word> = { provision: "stepProvision", routes: "stepRoutes", deploy: "stepDeploy", retire: "stepRetire" };
+
+type Confirm = { kind: "stop" } | { kind: "deploy"; deployment: string; tag: string }
+  | { kind: "service"; service: ServiceStatus; tag: string } | { kind: "retire"; service: ServiceStatus };
 
 export default function ServerPage() {
   const t = useControlText();
@@ -59,7 +68,8 @@ export default function ServerPage() {
 
   useEffect(() => { void load(); }, [load]);
   // live progress: ask again every few seconds while an action runs or the server is changing state
-  const moving = actions.some((a) => a.running) || ["pending", "stopping", "shutting-down"].includes(status?.instance?.state ?? "");
+  const moving = actions.some((a) => a.running) || ["pending", "stopping", "shutting-down"].includes(status?.instance?.state ?? "")
+    || (status?.services ?? []).some((s) => s.state === "deploying" || s.state === "retiring");
   useEffect(() => {
     if (!moving) return;
     const timer = window.setInterval(() => { void load(); }, POLL_MS);
@@ -84,12 +94,29 @@ export default function ServerPage() {
     setConfirm({ kind: "deploy", deployment, tag });
   }
 
+  function askService(event: FormEvent<HTMLFormElement>, service: ServiceStatus) {
+    event.preventDefault();
+    const tag = (tags[`service:${service.service}`] ?? "").trim();
+    if (!TAG.test(tag)) { setError(t("badTag")); return; }
+    setError(null);
+    setConfirm({ kind: "service", service, tag });
+  }
+
   function confirmed() {
     const what = confirm;
     setConfirm(null);
     if (what?.kind === "stop") void post("stop");
     else if (what?.kind === "deploy") void act(what.deployment, "deploy", what.tag);
+    else if (what?.kind === "service") void post(`services/${what.service.service}/deploy`, { tag: what.tag });
+    else if (what?.kind === "retire") void post(`services/${what.service.service}/retire`);
   }
+
+  const address = (s: ServiceStatus) => s.hostname + (s.prefix ?? "");
+  const fill = (text: string, values: Record<string, string>) => Object.entries(values).reduce((out, [k, v]) => out.replace(`{${k}}`, v), text);
+  const question = (what: Confirm) => what.kind === "stop" ? t("confirmStop")
+    : what.kind === "deploy" ? fill(t("confirmDeploy"), { tag: what.tag, deployment: what.deployment })
+    : what.kind === "service" ? fill(t("confirmService"), { service: t(what.service.service), tag: what.tag, hostname: address(what.service) })
+    : fill(t("confirmRetire"), { service: t(what.service.service) });
 
   if (status && !status.configured) return <><p className="ctl-hint">{t("serverHint")}</p><p className="ctl-notice">{t("serverOff")}</p></>;
   const instance = status?.instance;
@@ -134,6 +161,34 @@ export default function ServerPage() {
         })}
       </Table>
     </Section>
+    <Section title={t("services")}>
+      <Table headers={[t("name"), t("address"), t("status"), t("release"), ""]}>
+        {(status?.services ?? []).map((s) => {
+          const off = busy || !up || Boolean(s.running);
+          const canDeploy = ["not_deployed", "retired", "failed"].includes(s.state);
+          return <tr key={s.service} data-testid={`service-${s.service}`}>
+            <td><strong>{t(s.service)}</strong></td>
+            <td dir="ltr">{address(s)}</td>
+            <td><span className={`ctl-state ${s.state === "running" ? "ok" : s.state === "failed" ? "critical" : "warning"}`} role="status">
+              {t(SERVICE_WORDS[s.state])}{STEP_WORDS[s.step] && (s.state === "deploying" || s.state === "retiring") ? `: ${t(STEP_WORDS[s.step])}` : ""}</span>
+              {s.error && <small dir="ltr"> {s.error}</small>}
+              {s.manual && <p className="ctl-notice" data-testid={`manual-${s.service}`}>
+                {fill(t(s.manual.action === "add" ? "manualAdd" : "manualRemove"), { tunnel: s.manual.tunnel, hostname: s.manual.hostname, origin: s.manual.origin })}</p>}
+            </td>
+            <td dir="ltr">{s.tag}</td>
+            <td><div className="ctl-actions">
+              {canDeploy && (s.subscribed ? <form className="ctl-filter" onSubmit={(e) => askService(e, s)}>
+                <input aria-label={`${t("tagLabel")} ${t(s.service)}`} placeholder="v1.2.3" dir="ltr" autoComplete="off" value={tags[`service:${s.service}`] ?? ""}
+                  onChange={(e) => setTags({ ...tags, [`service:${s.service}`]: e.target.value })} disabled={off} />
+                <button className="btn btn-sm btn-primary" disabled={off}>{t("deployService")}</button>
+              </form> : <small>{t("noSubscription")}</small>)}
+              {(s.state === "running" || s.state === "failed") && <button className="btn btn-sm" disabled={off}
+                onClick={() => setConfirm({ kind: "retire", service: s })}>{t("retireService")}</button>}
+            </div></td>
+          </tr>;
+        })}
+      </Table>
+    </Section>
     <Section title={t("recentActions")}>
       <Table headers={[t("when"), t("actor"), t("name"), t("action"), t("status"), t("output")]}>
         {actions.map((a) => <tr key={a.id}>
@@ -145,9 +200,9 @@ export default function ServerPage() {
       </Table>
       {!actions.length && <p className="ctl-empty">{t("empty")}</p>}
     </Section>
-    {confirm && <Dialog title={t(confirm.kind === "stop" ? "stopServer" : "deployAction")} close={() => setConfirm(null)}>
-      <p className="ctl-notice">{confirm.kind === "stop" ? t("confirmStop")
-        : t("confirmDeploy").replace("{tag}", confirm.tag).replace("{deployment}", confirm.deployment)}</p>
+    {confirm && <Dialog title={t(confirm.kind === "stop" ? "stopServer" : confirm.kind === "deploy" ? "deployAction"
+      : confirm.kind === "service" ? "deployService" : "retireService")} close={() => setConfirm(null)}>
+      <p className="ctl-notice">{question(confirm)}</p>
       <footer className="ctl-actions"><button type="button" className="btn" onClick={() => setConfirm(null)}>{t("cancel")}</button>
         <button type="button" className="btn btn-primary" onClick={confirmed}>{t("confirm")}</button></footer>
     </Dialog>}

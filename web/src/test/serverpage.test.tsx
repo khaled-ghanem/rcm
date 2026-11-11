@@ -150,3 +150,74 @@ it("is in Arabic too", async () => {
   fireEvent.click(screen.getByRole("button", { name: "إيقاف" }));
   expect(screen.getByText(/إيقاف الخادم الرئيسي؟/)).toBeInTheDocument();
 });
+
+// ---- the five services: deploy with a release tag, retire, and the manual Cloudflare steps ----
+
+const svc = (service: string, over: Record<string, unknown> = {}) => ({ service, state: "not_deployed", step: "", tag: "", error: "",
+  hostname: service === "recovery" || service === "insights" ? `${service}.teriaqhealth.com` : "api.teriaqhealth.com",
+  prefix: service === "prior_auth" ? "/prior-auth/" : service === "claims" ? "/claims/" : service === "documentation" ? "/documentation/" : null,
+  subscribed: true, running: null, manual: null, ...over });
+const services = [svc("recovery"), svc("insights", { state: "running", tag: "v1.2.3" }),
+  svc("prior_auth", { state: "deploying", step: "routes" }), svc("claims", { subscribed: false }),
+  svc("documentation", { state: "failed", error: "provision_failed" })];
+
+it("shows each service's state, address and what can be done with it", async () => {
+  control(status({ services }));
+  await open();
+  expect(screen.getByTestId("service-recovery")).toHaveTextContent("Not deployed");
+  expect(screen.getByTestId("service-recovery")).toHaveTextContent("recovery.teriaqhealth.com");
+  expect(within(screen.getByTestId("service-recovery")).getByRole("button", { name: "Deploy service" })).toBeInTheDocument();
+  expect(screen.getByTestId("service-insights")).toHaveTextContent("Running");
+  expect(within(screen.getByTestId("service-insights")).getByRole("button", { name: "Retire" })).toBeInTheDocument();
+  expect(within(screen.getByTestId("service-insights")).queryByRole("button", { name: "Deploy service" })).toBeNull();
+  expect(screen.getByTestId("service-prior_auth")).toHaveTextContent("Deploying: adding its address");
+  expect(screen.getByTestId("service-prior_auth")).toHaveTextContent("api.teriaqhealth.com/prior-auth/");
+  expect(within(screen.getByTestId("service-prior_auth")).queryByRole("button")).toBeNull();
+  expect(screen.getByTestId("service-claims")).toHaveTextContent("No organization has an active subscription");
+  expect(within(screen.getByTestId("service-claims")).queryByRole("button", { name: "Deploy service" })).toBeNull();
+  expect(screen.getByTestId("service-documentation")).toHaveTextContent("provision_failed");
+});
+
+it("deploys a service only with a release tag and after a confirmation that names its address", async () => {
+  const fetcher = control(status({ services }));
+  await open();
+  const row = screen.getByTestId("service-recovery");
+  const tag = within(row).getByLabelText(/Release tag for/);
+  fireEvent.change(tag, { target: { value: "latest" } });
+  fireEvent.click(within(row).getByRole("button", { name: "Deploy service" }));
+  expect(await screen.findByText("Write a release tag like v1.2.3.")).toBeInTheDocument();
+  expect(posts(fetcher)).toEqual([]);
+  fireEvent.change(tag, { target: { value: "v2026.11.3" } });
+  fireEvent.click(within(row).getByRole("button", { name: "Deploy service" }));
+  expect(screen.getByText(/Deploy Recovery with v2026\.11\.3\? .*recovery\.teriaqhealth\.com/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(posts(fetcher)).toEqual([]);
+  fireEvent.click(within(row).getByRole("button", { name: "Deploy service" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  await waitFor(() => expect(posts(fetcher)).toEqual([["/v1/control/server/services/recovery/deploy", { tag: "v2026.11.3" }]]));
+});
+
+it("retires a service only after a confirmation", async () => {
+  const fetcher = control(status({ services }));
+  await open();
+  fireEvent.click(within(screen.getByTestId("service-insights")).getByRole("button", { name: "Retire" }));
+  expect(screen.getByText(/Retire Insights\? It is backed up and stopped/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  await waitFor(() => expect(posts(fetcher)).toEqual([["/v1/control/server/services/insights/retire", null]]));
+});
+
+it("shows the exact manual steps when Control has no Cloudflare token", async () => {
+  const manual = { action: "add", hostname: "insights.teriaqhealth.com", origin: "http://localhost:8212", tunnel: "teriaq-app" };
+  control(status({ services: [svc("insights", { state: "running", manual })] }));
+  await open();
+  expect(screen.getByTestId("manual-insights")).toHaveTextContent(
+    "In Cloudflare Zero Trust, Networks, Tunnels, teriaq-app, add the public hostname insights.teriaqhealth.com with the service http://localhost:8212.");
+});
+
+it("shows the services in Arabic too", async () => {
+  control(status({ services }), [done], "ar");
+  await open("الخادم الرئيسي");
+  expect(screen.getByTestId("service-recovery")).toHaveTextContent("غير منشورة");
+  expect(within(screen.getByTestId("service-insights")).getByRole("button", { name: "إيقاف الخدمة" })).toBeInTheDocument();
+  expect(screen.getByTestId("service-prior_auth")).toHaveTextContent("قيد النشر: إضافة عنوانها");
+});
