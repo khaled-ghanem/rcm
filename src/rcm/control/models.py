@@ -219,6 +219,25 @@ class ControlApiKey(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class ControlDemoInvite(Base):
+    """A demo key the owner gives a prospect after the introductory meeting. Only its SHA-256 is kept; the key is shown
+    once. The demo deployment pulls these signed (rcm.control.pull) and checks a key by the same SHA-256, so the two
+    share no secret. The name, organization and e-mail are the prospect's business contact, never patient data."""
+
+    __tablename__ = "control_demo_invites"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=identifier)
+    name: Mapped[str] = mapped_column(String(100))
+    organization: Mapped[str] = mapped_column(String(150), default="")
+    email: Mapped[str] = mapped_column(String(200), default="")
+    prefix: Mapped[str] = mapped_column(String(16))
+    sha256: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class EntitlementPull(Base):
     """When each deployment last fetched its snapshot (an alert fires when one stops pulling)."""
 

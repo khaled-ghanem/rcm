@@ -117,6 +117,15 @@ class SubscriptionUpdate(SubscriptionTerms):
     reason: str = Field(min_length=8, max_length=300)
 
 
+class DemoInviteIn(Strict):
+    """A demo key for one prospect; `days` is how long it works (7 when omitted, at most 60)."""
+
+    name: str = Field(min_length=1, max_length=100)
+    organization: str = Field(default="", max_length=150)
+    email: str = Field(default="", max_length=200)
+    days: int | None = Field(default=None, ge=1, le=60)
+
+
 class ApiKeyIn(Strict):
     organization_id: UUID
     service: KeyService
