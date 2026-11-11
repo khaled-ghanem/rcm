@@ -2,16 +2,17 @@
 
 Run separately for each product and staging environment. The owner uses the private file to retrieve the initial
 password, enrolls MFA, and creates licensed organizations through the owner console. Existing files are never replaced.
+scripts/server/teriaq-action runs it on the server when Control provisions a service, with the host's own Python:
+it needs nothing outside the standard library (the data key is a Fernet key made from 32 random bytes).
 """
 
 from __future__ import annotations
 
 import argparse
+import base64
 import os
 import secrets
 from pathlib import Path
-
-from cryptography.fernet import Fernet
 
 
 def main() -> None:
@@ -26,7 +27,7 @@ def main() -> None:
     values = {
         "RCM_JWT_SECRET": secrets.token_urlsafe(48),
         "RCM_HASH_SECRET": secrets.token_urlsafe(48),
-        "RCM_DATA_KEY": Fernet.generate_key().decode("ascii"),
+        "RCM_DATA_KEY": base64.urlsafe_b64encode(os.urandom(32)).decode("ascii"),  # what Fernet.generate_key makes
         "RCM_BOOTSTRAP_ADMIN_USERNAME": "owner",
         "RCM_BOOTSTRAP_ADMIN_PASSWORD": secrets.token_urlsafe(32),
         "RCM_BOOTSTRAP_ADMIN_TENANT": "teriaq-control" if args.control else "teriaq",

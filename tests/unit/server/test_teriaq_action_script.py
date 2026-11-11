@@ -24,10 +24,14 @@ def test_the_ssm_document_runs_only_the_script_with_three_checked_values():
     document = json.loads((ROOT / "docker/iam/teriaq-server-action.json").read_text())
     assert document["schemaVersion"] == "2.2"
     params = document["parameters"]
-    assert params["action"]["allowedValues"] == ["status", "restart", "backup", "demo-reset", "deploy"]
-    assert params["deployment"]["allowedPattern"] == "^[a-z][a-z0-9-]{1,30}$"
+    assert params["action"]["allowedValues"] == ["status", "restart", "backup", "demo-reset", "deploy", "provision", "retire"]
+    assert params["deployment"]["allowedValues"] == ["demo", "recovery", "insights", "prior_auth", "claims", "documentation"]
     tag = re.compile(params["tag"]["allowedPattern"])
     assert tag.fullmatch("") and tag.fullmatch("v1.2.3") and not tag.fullmatch("v1.2.3;id")
+    code = re.compile(params["code"]["allowedPattern"])
+    assert code.fullmatch("") and code.fullmatch("A" * 32) and not code.fullmatch("A" * 31 + ";")
+    assert not code.fullmatch("A" * 33) and params["code"]["default"] == ""
     (step,) = document["mainSteps"]
     assert step["action"] == "aws:runShellScript"
-    assert step["inputs"]["runCommand"] == ["/srv/teriaq/bin/teriaq-action '{{ action }}' '{{ deployment }}' '{{ tag }}'"]
+    assert step["inputs"]["runCommand"] == [
+        "/srv/teriaq/bin/teriaq-action '{{ action }}' '{{ deployment }}' '{{ tag }}' '{{ code }}'"]

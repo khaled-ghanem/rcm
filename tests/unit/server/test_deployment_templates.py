@@ -67,6 +67,7 @@ def test_the_gateway_template_renders_and_holds_no_secret():
     assert gateway["network_mode"] == "host" and gateway["read_only"] is True and "env_file" not in gateway
 
 
+
 def test_the_gateway_sends_each_prefix_to_its_service_port_and_answers_its_own_health():
     conf = (GATEWAY / "nginx.conf").read_text()
     assert f"listen 127.0.0.1:{GATEWAY_PORT};" in conf
@@ -78,3 +79,13 @@ def test_the_gateway_sends_each_prefix_to_its_service_port_and_answers_its_own_h
         assert f"X-Forwarded-Prefix {slot.prefix.rstrip('/')};" in block.group(1)
     assert "client_max_body_size 2m;" in conf and "client_max_body_size 26m;" in conf
     assert "location = /healthz" in conf
+
+
+def test_the_server_script_has_the_same_table():
+    script = (ROOT / "scripts/server/teriaq-action").read_text()
+    for service, slot in SLOTS.items():
+        line = re.search(rf"^  \[{service}\]=\"([^\"]+)\"", script, re.M)
+        assert line, service
+        api, memory, hostname, web, mode = line.group(1).split()
+        assert (int(api), memory, hostname) == (slot.api_port, slot.memory, slot.hostname)
+        assert (web, mode) == ((str(slot.web_port), slot.web_mode) if slot.web_port else ("-", "-"))

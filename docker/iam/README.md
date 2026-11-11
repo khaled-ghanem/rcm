@@ -31,7 +31,14 @@ in S3, so it needs no bucket access.
 # 1. the document (an SSM Command document that runs only /srv/teriaq/bin/teriaq-action)
 aws ssm create-document --region us-east-1 --name teriaq-server-action --document-type Command \
     --document-format JSON --content file://docker/iam/teriaq-server-action.json
-#    later changes: update-document --document-version '$LATEST', then update-document-default-version
+#    later changes (step C.5 added the actions provision and retire, the five services as deployments and the
+#    parameter code): upload the new content, then make it the version SendCommand runs. No IAM change is needed:
+#    the role may run this document, whatever its version.
+aws ssm update-document --region us-east-1 --name teriaq-server-action --document-version '$LATEST' \
+    --document-format JSON --content file://docker/iam/teriaq-server-action.json
+aws ssm update-document-default-version --region us-east-1 --name teriaq-server-action \
+    --document-version "$(aws ssm describe-document --region us-east-1 --name teriaq-server-action \
+        --query Document.LatestVersion --output text)"
 
 # 2. the role and its instance profile
 aws iam create-role --role-name teriaq-control-ec2 \

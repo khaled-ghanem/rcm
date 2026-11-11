@@ -1,21 +1,30 @@
 #!/usr/bin/env bash
 # Argument checks of scripts/server/teriaq-action, with bash only: docker, git and rsync are stubs on PATH that only
-# record their calls, so nothing here touches Docker or a server. Run: bash tests/server/teriaq_action_test.sh
+# record their calls, so nothing here touches Docker, a server or Control. Run: bash tests/server/teriaq_action_test.sh
 # (tests/unit/server/test_teriaq_action_script.py runs it under pytest).
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SCRIPT="$HERE/../../scripts/server/teriaq-action"
+REPO="$HERE/../.."
+SCRIPT="$REPO/scripts/server/teriaq-action"
 WORK="$(mktemp -d)"
 trap 'rm -rf -- "$WORK"' EXIT
 export TERIAQ_ROOT="$WORK/srv" TERIAQ_LOG_DIR="$WORK/logs" TERIAQ_READY_SECONDS=5
 CALLS="$WORK/calls"
-mkdir -p "$WORK/bin" "$TERIAQ_ROOT/demo/app/docker/deployments/demo" "$TERIAQ_ROOT/other/app/docker/deployments/other" \
-  "$TERIAQ_ROOT/src" "$TERIAQ_ROOT/bin"
-for name in demo other; do
-  printf 'RCM_JWT_SECRET=never-printed-%s\n' "$name" >"$TERIAQ_ROOT/$name/compose.env"
-  : >"$TERIAQ_ROOT/$name/app/docker/deployments/$name/compose.yml"
-done
+CODE="AbCdEfGhIjKlMnOpQrStUvWxYz012-_3"   # 32 characters, the shape of Control's enrollment code
+mkdir -p "$WORK/bin" "$TERIAQ_ROOT/demo/app/docker/deployments/demo" "$TERIAQ_ROOT/bin"
+printf 'RCM_JWT_SECRET=never-printed-demo\n' >"$TERIAQ_ROOT/demo/compose.env"
+: >"$TERIAQ_ROOT/demo/app/docker/deployments/demo/compose.yml"
+# recovery: provisioned and deployed (its deployment.env, secrets and the service template in app/)
+mkdir -p "$TERIAQ_ROOT/recovery/app/docker/deployments/service"
+printf 'RCM_DEPLOYMENT_NAME=teriaq-recovery\nRCM_SERVICE_DIR=%s\n' "$TERIAQ_ROOT/recovery" >"$TERIAQ_ROOT/recovery/deployment.env"
+printf 'RCM_JWT_SECRET=never-printed-recovery\n' >"$TERIAQ_ROOT/recovery/compose.env"
+: >"$TERIAQ_ROOT/recovery/app/docker/deployments/service/compose.yml"
+printf '#!/usr/bin/env bash\necho "copied"\n' >"$TERIAQ_ROOT/recovery/app/docker/backup_db.sh"
+chmod +x "$TERIAQ_ROOT/recovery/app/docker/backup_db.sh"
+# claims: provisioned, never deployed
+mkdir -p "$TERIAQ_ROOT/claims"
+printf 'RCM_DEPLOYMENT_NAME=teriaq-claims\n' >"$TERIAQ_ROOT/claims/deployment.env"
 for tool in docker git rsync; do
   printf '#!/usr/bin/env bash\necho "%s $*" >>"%s"\n[[ "$*" == "compose ps"* ]] && echo "api: Up 2 hours"\nexit 0\n' \
     "$tool" "$CALLS" >"$WORK/bin/$tool"
@@ -24,6 +33,8 @@ done
 export PATH="$WORK/bin:$PATH"
 
 passed=0 failed=0
+ok() { passed=$((passed + 1)); }
+bad() { failed=$((failed + 1)); echo "FAIL $*"; }
 check() {  # expected exit code, a name, the arguments
   local want="$1" name="$2"
   shift 2
@@ -31,33 +42,32 @@ check() {  # expected exit code, a name, the arguments
   local out code
   out="$(bash "$SCRIPT" "$@" 2>&1)"
   code=$?
-  if [[ "$code" == "$want" ]]; then
-    passed=$((passed + 1))
-  else
-    failed=$((failed + 1))
-    echo "FAIL $name: exit $code, wanted $want: $out"
-  fi
+  if [[ "$code" == "$want" ]]; then ok; else bad "$name: exit $code, wanted $want: $out"; fi
   LAST_OUT="$out"
 }
 untouched() {  # a refusal never reaches docker, git or rsync
-  if [[ -s "$CALLS" ]]; then failed=$((failed + 1)); echo "FAIL $1 called: $(cat "$CALLS")"; else passed=$((passed + 1)); fi
+  if [[ -s "$CALLS" ]]; then bad "$1 called: $(cat "$CALLS")"; else ok; fi
+}
+called() {  # a line the stubs recorded
+  grep -qx -- "$1" "$CALLS" && ok || bad "$2: no '$1' in: $(tr '\n' '|' <"$CALLS")"
 }
 
 check 2 "no arguments"
 untouched "no arguments"
 check 2 "one argument" status
-check 2 "four arguments" deploy demo v1.2.3 extra
+check 2 "five arguments" deploy demo v1.2.3 "" extra
 check 2 "an unknown action" rm demo
 untouched "an unknown action"
 check 2 "a command in the action" "status;id" demo
 untouched "a command in the action"
 check 2 "a shell command as the action" "bash -c id" demo
-for bad in Demo "../etc" "demo/../other" "demo;id" '$(id)' a "$(printf 'x%.0s' {1..32})" "-demo" "demo " "" src bin; do
+for bad in Demo "../etc" "demo/../recovery" "demo;id" '$(id)' a "$(printf 'x%.0s' {1..32})" "-demo" "demo " "" src bin \
+    gateway other prior-auth "prior_auth;id" "recovery recovery"; do
   check 2 "deployment '$bad'" status "$bad"
   untouched "deployment '$bad'"
 done
-check 2 "a deployment that is not a folder" status missing
-untouched "a deployment that is not a folder"
+check 2 "a service that is not provisioned" status insights
+untouched "a service that is not provisioned"
 check 2 "deploy without a tag" deploy demo
 for tag in v1.2 1.2.3 "v1.2.3;id" "v1.2.3 " "v1.2.3-rc1" "v01.2.x" "main" "\$(id)" "v1.2.3
 id"; do
@@ -66,19 +76,69 @@ id"; do
 done
 check 2 "a tag on another action" restart demo v1.2.3
 untouched "a tag on another action"
-check 2 "demo-reset off the demo" demo-reset other
+check 2 "a code on another action" restart demo "" "$CODE"
+untouched "a code on another action"
+check 2 "a code on deploy" deploy demo v1.2.3 "$CODE"
+check 2 "demo-reset off the demo" demo-reset recovery
 untouched "demo-reset off the demo"
 
+# provision: a service and Control's 32-character code, nothing else
+check 2 "provision without a code" provision recovery
+for code in short "${CODE}x" "AbCdEfGhIjKlMnOpQrStUvWxYz012;id" "AbCdEfGhIjKlMnOpQrStUvWxYz01 2-_" '$(id)AbCdEfGhIjKlMnOpQrStUvWxYz01'; do
+  check 2 "provision code '$code'" provision insights "" "$code"
+  untouched "provision code '$code'"
+done
+check 2 "provision with a tag" provision insights v1.2.3 "$CODE"
+check 2 "provision of the demo" provision demo "" "$CODE"
+untouched "provision of the demo"
+check 1 "provision without the read-only clone" provision insights "" "$CODE"
+[[ "$LAST_OUT" == *"no read-only clone"* && ! -e "$TERIAQ_ROOT/insights/compose.env" ]] && ok || bad "clone: $LAST_OUT"
+# with a clone (the repository's own init_env.py), the folder and secrets are made, then the enrollment needs https
+mkdir -p "$TERIAQ_ROOT/src/.git" "$TERIAQ_ROOT/src/docker/products"
+cp "$REPO/docker/products/init_env.py" "$TERIAQ_ROOT/src/docker/products/"
+TERIAQ_CONTROL_URL="http://control.example" check 1 "provision with Control over plain http" provision insights "" "$CODE"
+[[ "$LAST_OUT" == *"must be https"* ]] && ok || bad "https: $LAST_OUT"
+[[ "$LAST_OUT" != *"$CODE"* && "$LAST_OUT" != *"RCM_"*"="* ]] && ok || bad "provision printed a secret: $LAST_OUT"
+env="$TERIAQ_ROOT/insights/deployment.env"
+grep -qx "RCM_DEPLOYMENT_NAME=teriaq-insights" "$env" && grep -qx "RCM_API_PORT=8112" "$env" \
+  && grep -qx "RCM_WEB_MODE=insights" "$env" && grep -qx "COMPOSE_PROFILES=web" "$env" && ok || bad "deployment.env: $(cat "$env")"
+[[ "$(stat -c %a "$TERIAQ_ROOT/insights/compose.env")" == 600 && "$(stat -c %a "$TERIAQ_ROOT/insights/reporter.env")" == 600 ]] \
+  && ok || bad "secret files are not 600"
+grep -q "^RCM_DATA_KEY=" "$TERIAQ_ROOT/insights/compose.env" && ok || bad "compose.env has no data key"
+[[ -d "$TERIAQ_ROOT/insights/web-dist" && ! -e "$TERIAQ_ROOT/insights/agent.env" ]] && ok || bad "web-dist or agent.env"
+before="$(sha256sum "$TERIAQ_ROOT/insights/compose.env")"
+TERIAQ_CONTROL_URL="http://control.example" check 1 "a second provision keeps the secrets" provision insights "" "$CODE"
+[[ "$(sha256sum "$TERIAQ_ROOT/insights/compose.env")" == "$before" && "$LAST_OUT" == *"secrets: kept"* ]] && ok || bad "kept: $LAST_OUT"
+
+# retire: a provisioned service only
+check 2 "retire the demo" retire demo
+untouched "retire the demo"
+check 2 "retire with a tag" retire recovery v1.2.3
+check 2 "retire a service that was never provisioned" retire documentation
+untouched "retire a service that was never provisioned"
+check 1 "retire a service never deployed" retire claims
+check 0 "retire" retire recovery
+called "docker compose down" "retire"
+[[ -f "$TERIAQ_ROOT/recovery/RETIRED" && "$LAST_OUT" == *"the folder stays at $TERIAQ_ROOT/recovery"* ]] && ok || bad "retire: $LAST_OUT"
+[[ "$LAST_OUT" != *"never-printed"* ]] && ok || bad "retire printed a secret"
+
 check 0 "status" status demo
-grep -q "^docker compose ps" "$CALLS" && passed=$((passed + 1)) || { failed=$((failed + 1)); echo "FAIL status: no compose ps"; }
-[[ "$LAST_OUT" == *"api: Up 2 hours"* && "$LAST_OUT" != *"never-printed"* ]] && passed=$((passed + 1)) \
-  || { failed=$((failed + 1)); echo "FAIL status output: $LAST_OUT"; }
+called "docker compose ps --format {{.Service}}: {{.Status}}" "status"
+[[ "$LAST_OUT" == *"api: Up 2 hours"* && "$LAST_OUT" != *"never-printed"* ]] && ok || bad "status output: $LAST_OUT"
+check 0 "status of a service never deployed" status claims
+[[ "$LAST_OUT" == *"not deployed yet"* ]] && ok || bad "status claims: $LAST_OUT"
 check 0 "restart" restart demo
-grep -q "^docker compose restart$" "$CALLS" && passed=$((passed + 1)) || { failed=$((failed + 1)); echo "FAIL restart: $(cat "$CALLS")"; }
+called "docker compose restart" "restart"
+check 0 "restart a service" restart recovery
+called "docker compose restart" "restart a service"
 check 0 "demo-reset" demo-reset demo
-grep -q "^docker compose restart reset$" "$CALLS" && passed=$((passed + 1)) || { failed=$((failed + 1)); echo "FAIL reset: $(cat "$CALLS")"; }
+called "docker compose restart reset" "reset"
+check 1 "deploy a tag whose tree has no demo template" deploy demo v1.2.3
+[[ "$LAST_OUT" == *"has no docker/deployments/demo"* ]] && ok || bad "template: $LAST_OUT"
+mv "$TERIAQ_ROOT/src" "$WORK/src-aside"
 check 1 "deploy without the read-only clone" deploy demo v1.2.3
-[[ "$LAST_OUT" == *"no read-only clone"* ]] && passed=$((passed + 1)) || { failed=$((failed + 1)); echo "FAIL clone: $LAST_OUT"; }
+[[ "$LAST_OUT" == *"no read-only clone"* ]] && ok || bad "clone: $LAST_OUT"
+mv "$WORK/src-aside" "$TERIAQ_ROOT/src"
 
 # one action at a time per deployment
 mkdir -p "$TERIAQ_LOG_DIR"
@@ -86,7 +146,7 @@ exec 8>"$TERIAQ_LOG_DIR/.demo.lock"
 flock -n 8
 check 3 "a second action while one runs" restart demo
 untouched "a second action while one runs"
-check 0 "another deployment meanwhile" restart other
+check 0 "another deployment meanwhile" restart recovery
 exec 8>&-
 check 0 "the same deployment after it" restart demo
 
