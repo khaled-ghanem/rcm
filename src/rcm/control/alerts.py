@@ -50,8 +50,12 @@ def evaluate(db, at: datetime | None = None) -> None:
             restored = backup.get("last_restore_verified")
             if not restored or (at - datetime.fromisoformat(restored)).days > 30:
                 add(node.id, "restore_unverified", "warning", {})
-        if node.product in SERVICE_PROFILES:  # a single-service deployment pulls its entitlements every minute
-            pull = db.get(EntitlementPull, node.id)
+        # A single-service deployment pulls its entitlements every minute. The demo pulls its demo keys the same way
+        # once it has been switched to Control's keys (its first pull): from then on a silent demo is told, because a
+        # key revoked here only stops working there when the pull arrives.
+        pull = db.get(EntitlementPull, node.id)
+        demo = node.product == "suite" and node.environment == "demo" and pull is not None
+        if node.product in SERVICE_PROFILES or demo:
             silent = (at - utc(pull.pulled_at if pull else node.created_at)).total_seconds()
             if silent > 300:
                 add(node.id, "entitlements_not_pulled", "critical" if silent > 3600 else "warning",

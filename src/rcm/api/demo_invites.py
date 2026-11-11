@@ -4,10 +4,16 @@ The public "try the demo" door is gone: a visitor books a meeting (the booking p
 a key from the admin console (`/v1/admin/demo-invites`). The key is `tq_demo_` + random characters, shown once; the
 database keeps its HMAC, who it is for and when it expires. `POST /v1/auth/demo {key}` (auth_routes) turns a valid key
 into a session in `settings.demo_tenant`, never longer than the key has left.
+
+When the demo pulls its keys from Control (rcm.platform.operations.demo_keys) the owner issues and revokes them there:
+the routes below answer 409 `managed_by_control` for POST and DELETE, GET stays. A key made in Control is kept as the
+SHA-256 of the key (Control's rule, no shared secret); a key made here before is kept as an HMAC. A typed key is
+looked up by both, so each kind keeps working until it expires or is revoked.
 """
 
 from __future__ import annotations
 
+import hashlib
 import secrets
 from datetime import UTC, datetime, timedelta
 
@@ -21,6 +27,7 @@ from rcm.jsonutil import json_safe
 from rcm.platform.errors import ApiError
 from rcm.platform.hashing import hash_identifier
 from rcm.platform.identity import User, require_role
+from rcm.platform.operations.demo_keys import pulls, refuse_if_managed
 
 PREFIX = "tq_demo_"
 
@@ -35,6 +42,11 @@ class InviteIn(BaseModel):
 
 def invite_hash(key: str, secret: str) -> str:
     return hash_identifier(key.strip(), f"{secret}:demo-key")
+
+
+def invite_hashes(key: str, secret: str) -> tuple[str, str]:
+    """What a typed key may be stored as: the deployment's HMAC (a key made here) or its SHA-256 (made in Control)."""
+    return invite_hash(key, secret), hashlib.sha256(key.strip().encode()).hexdigest()
 
 
 def _aware(at: datetime) -> datetime:
@@ -60,12 +72,15 @@ def register_demo_invite_routes(app: FastAPI) -> None:
         with request.app.state.sessions() as db:
             rows = db.scalars(select(DemoInvite).where(DemoInvite.tenant_id == user.tenant_id)
                               .order_by(DemoInvite.id.desc())).all()
-            return {"invites": [_row(r) for r in rows], "demo_tenant": request.app.state.settings.demo_tenant or None}
+            settings = request.app.state.settings
+            return {"invites": [_row(r) for r in rows], "demo_tenant": settings.demo_tenant or None,
+                    "managed_by_control": pulls(settings)}
 
     @app.post("/v1/admin/demo-invites", status_code=201)
     def create_invite(body: InviteIn, request: Request, user: User = Depends(require_role("admin"))):
         """The key is in this answer only; send it to the person after the meeting."""
         settings = request.app.state.settings
+        refuse_if_managed(settings)
         if not settings.demo_tenant:
             raise ApiError(409, "no_demo", "Set RCM_DEMO_TENANT to the synthetic tenant the demo opens")
         key = PREFIX + secrets.token_urlsafe(18)
@@ -83,6 +98,7 @@ def register_demo_invite_routes(app: FastAPI) -> None:
 
     @app.delete("/v1/admin/demo-invites/{invite_id}", status_code=204)
     def revoke_invite(invite_id: int, request: Request, user: User = Depends(require_role("admin"))):
+        refuse_if_managed(request.app.state.settings)
         with request.app.state.sessions() as db:
             row = db.get(DemoInvite, invite_id)
             if row is None or row.tenant_id != user.tenant_id:
