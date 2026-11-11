@@ -1,11 +1,19 @@
-# SSH to the one server through AWS Session Manager (MASTER_PLAN step 3.6): no SSH port is open on the server, and
-# the laptop's internet address does not matter. Needs the AWS CLI and session-manager-plugin on this laptop, and
-# the server's role allowed to use Session Manager. The Makefile uses it as: ssh -F scripts/ssh_config teriaq
+# SSH to Teriaq's servers through AWS Session Manager (MASTER_PLAN steps 3.6 and C.3): no SSH port is open on any
+# server, and the laptop's internet address does not matter. Needs the AWS CLI and session-manager-plugin on this
+# laptop, and each server's role allowed to use Session Manager. The Makefile uses it as:
+#   ssh -F scripts/ssh_config teriaq           the main server (the demo, client services)
+#   ssh -F scripts/ssh_config teriaq-control   the always-on Control server
 Host teriaq
   HostName i-016f35b58bffb5e84
+  HostKeyAlias teriaq-dev
+
+Host teriaq-control
+  HostName i-0329b9ccc07cf7ef2
+  HostKeyAlias teriaq-control
+
+Host teriaq teriaq-control
   User ubuntu
   IdentityFile ~/.ssh/teriaq-dev-key.pem
-  HostKeyAlias teriaq-dev
   StrictHostKeyChecking accept-new
   ConnectTimeout 30
   # a new Session Manager session sometimes stalls at the SSH banner; ssh simply tries again

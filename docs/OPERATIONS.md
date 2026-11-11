@@ -9,15 +9,20 @@ tested. There is no staging environment, no Saudi hosting and no real patient da
 
 ## Servers
 
-One server since 2026-11-11 (MASTER_PLAN phase 3): `teriaq-dev-ec2` (`INSTANCE` in the Makefile), AWS EC2 in
-us-east-1, m7i-flex.large, 2 vCPU, 8 GiB, 60 GB disk, 4 GiB swap, no GPU. It runs the demo
-(demo.teriaqhealth.com) and Control (control.teriaqhealth.com). Services for a client are deployed only when
-the client subscribes (docs/DECISIONS.md, 2026-11-11). The owner may stop the server when it is not needed: the
-demo and Control stop with it, the landing page (Cloudflare Pages) stays up.
+Two servers since 2026-11-11, both AWS EC2 in us-east-1, neither with an inbound port:
 
-- No inbound port is open: security group `teriaq-dev-ssh` has no inbound rule. The public hostnames come
-  through the remotely managed Cloudflare Tunnel `teriaq-app` (cloudflared on the host); its routes are
-  managed in Cloudflare, not in the repo.
+- `teriaq-dev-ec2` (`INSTANCE` in the Makefile, ssh alias `teriaq`): m7i-flex.large, 2 vCPU, 8 GiB, 60 GB disk,
+  4 GiB swap. It runs the demo (demo.teriaqhealth.com) and, later, a client's services, deployed only when the
+  client subscribes (docs/DECISIONS.md, 2026-11-11). The owner may stop it when unused.
+- `teriaq-control` (ssh alias `teriaq-control`): t4g.small (ARM), 2 GiB plus 2 GiB swap, 20 GB encrypted disk,
+  always on. It runs Control (control.teriaqhealth.com) from `/srv/teriaq/control` with its own tunnel
+  `teriaq-control`, so stopping the main server never stops Control. Control's signing public key is
+  `AoR2JkGNebTsf3Jv0rjX7T2zux8yFfWAsKwhSEnyByI=`; the private key is in `/srv/teriaq/control/private/control.env`.
+- The landing page is on Cloudflare Pages and does not depend on either server.
+
+- No inbound port is open: security groups `teriaq-dev-ssh` and `teriaq-control` have no inbound rule. The
+  public hostnames come through remotely managed Cloudflare Tunnels (`teriaq-app` on the main server for the
+  demo, `teriaq-control` for Control); their routes are managed in Cloudflare, not in the repo.
 - The laptop reaches the server through AWS Session Manager: `scripts/ssh_config` runs ssh over
   `aws ssm start-session` (the role `teriaq-dev-ec2` has `AmazonSSMManagedInstanceCore`; the laptop needs
   session-manager-plugin). The host key is pinned as `teriaq-dev`. The internet address of the laptop no
@@ -39,7 +44,7 @@ demo and Control stop with it, the landing page (Cloudflare Pages) stays up.
 | Project | File | Folder on the host | Services (memory, loopback port) |
 |---|---|---|---|
 | `teriaq-demo` | `docker/deployments/demo/compose.yml` | `/srv/teriaq/demo` | `api` (1600m, 8101), `reset` (900m, nightly), `reporter` (384m), `web` (64m, 8180) |
-| `teriaq-control` | `docker/products/control.yml` | `~/teriaq-control/releases/<commit>` | `api` (512m, 8013), `maintenance`, `web` (8083) |
+| `teriaq-control` | `docker/products/control.yml` + `control-runtime.yml` | `/srv/teriaq/control` on the Control server | `api` (512m, 8013), `maintenance`, `web` (8083) |
 | product template | `docker/products/compose.yml` | per client, from step 3.5 | `api` (8011), `web` (8081), `maintenance` |
 
 Control's runtime overrides (image, limits, proxy, self-report agent) are in
