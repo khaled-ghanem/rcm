@@ -1,0 +1,120 @@
+# One Teriaq service, shared by every client who subscribes to it (MASTER_PLAN.md, "Target architecture"), on the main
+# server. Control deploys it (step C.5); scripts/server/teriaq-action runs compose with /srv/teriaq/<service>/deployment.env
+# loaded, which sets every ${...} below (profile, ports, memory, hostname; nothing secret). The folder also holds:
+#   compose.env    the service's secrets, made on the server by docker/products/init_env.py (mode 600, never printed)
+#   agent.env      Control's address, this deployment's agent key and Control's public key, from the enrollment
+#   reporter.env   the reporter's own throwaway JWT and hash secrets (it holds none of the service's)
+#   app/           the code of the deployed release tag; models/ and reference_data/ from S3 (deploy.sh)
+#   web-dist/      recovery and insights only: build:recovery or build:insights
+# Ports stay on 127.0.0.1: cloudflared reaches web (recovery, insights) and the gateway reaches api (the three APIs).
+name: ${RCM_DEPLOYMENT_NAME:?run through teriaq-action, which loads deployment.env}
+x-env: &env
+  RCM_RELEASE: ${RCM_RELEASE:-unversioned}
+  RCM_ENV: prod
+  RCM_PRODUCT_PROFILE: ${RCM_PRODUCT_PROFILE:?}
+  # a single-service database holds only the kernel and its own tables (rcm.db.session.PROFILE_TABLES)
+  RCM_SCHEMA_SCOPE: profile
+  RCM_DATABASE_URL: sqlite:////app/data/db/rcm.db
+  RCM_DATA_DIR: /app/data
+  RCM_BACKUP_DIR: /app/backups
+  RCM_OPERATIONS_API_URL: http://api:8000/readyz
+  RCM_BATCH_MODE: inline
+  RCM_PULL_MODELS_ON_START: "0"
+  RCM_LLM_PROVIDER: none
+  RCM_RECOVERY_LLM: none
+  RCM_RECOVERY_REVIEWER: "off"
+  RCM_TRANSLATE_NAMES: "0"
+  REQUIRE_MFA: "1"
+  RCM_DEMO_TENANT: ""
+  RCM_PLATFORM_TENANT: teriaq
+x-image: &image
+  image: teriaq-service-api:${RCM_RELEASE:-unversioned}
+services:
+  api:
+    <<: *image
+    build:
+      context: ../../..
+      dockerfile: docker/Dockerfile.api
+      args:
+        RCM_RELEASE: ${RCM_RELEASE:-unversioned}
+        EXTRAS: aws,ocr
+    command: [uvicorn, "rcm.api.app:create_app", --factory, --host, "0.0.0.0", --port, "8000", --no-access-log]
+    env_file: ${RCM_SERVICE_DIR:?}/compose.env
+    environment:
+      <<: *env
+      FORWARDED_ALLOW_IPS: "*"  # only the service's nginx or the gateway reach it, both on this host
+    volumes: &volumes
+      - data:/app/data
+      - db:/app/data/db
+      - backups:/app/backups
+      - ${RCM_SERVICE_DIR:?}/models:/app/models:ro
+      - ${RCM_SERVICE_DIR:?}/reference_data:/app/data/reference:ro
+    ports:
+      - "127.0.0.1:${RCM_API_PORT:?}:8000"
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=5)"]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 60s
+    mem_limit: ${RCM_API_MEMORY:?}
+    restart: unless-stopped
+  # entitlements pulled from Control every minute (signed), backups, clean-up; the reporter below does the telemetry
+  maintenance:
+    <<: *image
+    pull_policy: never
+    command: [python, -m, rcm.platform.operations.worker]
+    env_file:
+      - ${RCM_SERVICE_DIR:?}/compose.env
+      - ${RCM_SERVICE_DIR:?}/agent.env
+    environment:
+      <<: *env
+      RCM_OPERATIONS_REPORT: "0"
+    volumes: *volumes
+    depends_on: [api]
+    mem_limit: 512m
+    restart: unless-stopped
+  # outbound telemetry to Control; reads the database read-only and holds none of the service's secrets
+  reporter:
+    <<: *image
+    pull_policy: never
+    command: [python, -m, rcm.platform.operations.worker, --report-only]
+    env_file:
+      - ${RCM_SERVICE_DIR:?}/agent.env
+      - ${RCM_SERVICE_DIR:?}/reporter.env
+    environment:
+      RCM_ENV: prod
+      RCM_PRODUCT_PROFILE: ${RCM_PRODUCT_PROFILE:?}
+      RCM_DATABASE_URL: sqlite:////app/data/db/rcm.db
+      RCM_DATA_DIR: /app/data/db
+      RCM_OPERATIONS_API_URL: http://api:8000/readyz
+      RCM_PLATFORM_TENANT: teriaq
+      RCM_RELEASE: ${RCM_RELEASE:-unversioned}
+      RCM_S3_BUCKET: ""
+      RCM_PULL_MODELS_ON_START: "0"
+    volumes:
+      - db:/app/data/db:ro
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on: [api]
+    mem_limit: 384m
+    cpus: 0.25
+    restart: unless-stopped
+  # recovery and insights only (COMPOSE_PROFILES=web in deployment.env): the service's pages and its /v1
+  web:
+    image: nginx:1.27-alpine
+    profiles: [web]
+    volumes:
+      - ${RCM_SERVICE_DIR:?}/web-dist:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:${RCM_WEB_PORT:-0}:80"
+    depends_on: [api]
+    mem_limit: 64m
+    restart: unless-stopped
+volumes:
+  data:
+  db:
+  backups:

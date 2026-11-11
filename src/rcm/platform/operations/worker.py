@@ -105,6 +105,8 @@ def tick(settings, sessions, client=None, control: ControlHooks | None = None) -
         notification = control.deliver(sessions, secret_value(settings.control_webhook_url), client)
         report = collect(settings, sessions, client)
         return {"notifications": notification, "reported": send(settings, report, client)}
+    if not settings.operations_report:  # a separate read-only reporter sends this deployment's telemetry
+        return {"reported": "off"}
     return report_once(settings, sessions, client)
 
 

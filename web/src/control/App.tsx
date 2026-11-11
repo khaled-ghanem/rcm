@@ -62,6 +62,15 @@ function Dialog({ title, children, close }: { title: string; children: ReactNode
 
 const AUDIT_ACTIONS: Record<string, [string, string]> = {
   notification_retry_requested: ["Failed notifications queued again", "طلب إعادة إرسال التنبيهات المتعذرة"],
+  service_deploy_requested: ["Service deploy started", "بدء نشر خدمة"], deployment_enrolled: ["Service enrolled", "تسجيل خدمة لدى ترياق للإدارة"],
+  enrollment_refused: ["Enrollment refused", "رفض تسجيل"], service_route_added: ["Service address added", "إضافة عنوان خدمة"],
+  service_route_removed: ["Service address removed", "إزالة عنوان خدمة"], service_route_kept: ["Shared address kept", "إبقاء العنوان المشترك"],
+  service_route_manual: ["Address left to the owner", "العنوان متروك للمالك"], service_route_failed: ["Service address failed", "تعذّر عنوان الخدمة"],
+  service_running: ["Service running", "الخدمة تعمل"], service_failed: ["Service step failed", "تعثّر خطوة خدمة"],
+  service_retire_requested: ["Service retire started", "بدء إيقاف خدمة"], service_retired: ["Service retired", "إيقاف خدمة"],
+  restore_drill_recorded: ["Restore drill recorded", "تسجيل تجربة استرجاع"], server_result_unreadable: ["Server result not understood", "نتيجة من الخادم لم تُفهم"],
+  organization_purge_requested: ["Organization purge started", "بدء حذف بيانات جهة"], organization_purged: ["Organization purged", "حذف بيانات جهة"],
+  organization_purge_failed: ["Organization purge failed", "تعذّر حذف بيانات جهة"],
   server_action_requested: ["Server action sent", "إرسال إجراء إلى الخادم"], server_action_finished: ["Server action ended", "انتهاء إجراء على الخادم"],
   server_action_failed: ["Server action not sent", "تعذّر إرسال إجراء إلى الخادم"], server_start_requested: ["Server start", "تشغيل الخادم"],
   server_stop_requested: ["Server stop", "إيقاف الخادم"], server_start_failed: ["Server start refused", "رفض تشغيل الخادم"],
@@ -85,6 +94,7 @@ const ALERTS: Record<string, [string, string]> = {
   api_quota: ["API quota is nearly exhausted", "حصة الخدمة قاربت الانتهاء"],
   monthly_overage: ["Usage is past the monthly plan (billed as overage; stops above 105%)", "الاستهلاك تجاوز الخطة الشهرية (يُحسب زيادة، ويتوقف بعد 105%)"],
   privacy_overdue: ["A privacy request needs attention", "طلب خصوصية متأخر يحتاج متابعة"],
+  restore_drill_overdue: ["No successful restore drill in 30 days", "لا تجربة استرجاع ناجحة منذ 30 يوماً"],
   entitlements_not_pulled: ["The deployment is not pulling its subscriptions and keys", "بيئة التشغيل لا تسحب اشتراكاتها ومفاتيحها"],
 };
 

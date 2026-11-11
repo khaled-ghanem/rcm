@@ -126,16 +126,19 @@ class DemoInviteIn(Strict):
     days: int | None = Field(default=None, ge=1, le=60)
 
 
-ServerActionName = Literal["status", "restart", "backup", "demo-reset", "deploy"]
-DEPLOYMENT_NAME = r"^[a-z][a-z0-9-]{1,30}$"
+ServerActionName = Literal["status", "restart", "backup", "demo-reset", "deploy", "backups", "restore-drill"]
 RELEASE_TAG = r"^v[0-9]+\.[0-9]+\.[0-9]+$"
+
+
+DeploymentName = Literal["demo", "recovery", "insights", "prior_auth", "claims", "documentation"]
+ENROLLMENT_CODE = r"^[A-Za-z0-9_-]{32}$"
 
 
 class ServerActionIn(Strict):
     """One of the five actions of scripts/server/teriaq-action, checked here before AWS is called (and again by the
-    SSM document and the script). Nothing else: no command, no free text."""
+    SSM document and the script). Nothing else: no command, no free text. Provision and retire have their own routes."""
 
-    deployment: str = Field(pattern=DEPLOYMENT_NAME)
+    deployment: DeploymentName
     action: ServerActionName
     tag: str = Field(default="", max_length=32)
 
@@ -150,6 +153,27 @@ class ServerActionIn(Strict):
         if self.action == "demo-reset" and self.deployment != "demo":
             raise ValueError("demo-reset is for the demo only")
         return self
+
+
+class PurgeIn(Strict):
+    """Purge one organization from one deployment: its name typed again and why."""
+
+    deployment: DeploymentName
+    tenant_id: str = Field(pattern=TENANT_ID)
+    organization_name: str = Field(min_length=1, max_length=200)
+    reason: str = Field(min_length=8, max_length=300)
+
+
+class ServiceDeployIn(Strict):
+    """Deploy a service: the release tag it starts with."""
+
+    tag: str = Field(pattern=RELEASE_TAG)
+
+
+class EnrollIn(Strict):
+    """A newly provisioned service exchanging Control's one-time code for its agent key."""
+
+    code: str = Field(pattern=ENROLLMENT_CODE)
 
 
 class ApiKeyIn(Strict):

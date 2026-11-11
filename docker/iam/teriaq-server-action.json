@@ -1,22 +1,52 @@
 {
   "schemaVersion": "2.2",
-  "description": "Teriaq: one allow-listed action on one deployment of the main server (scripts/server/teriaq-action). Never a free shell: the three values are checked here and again by the script.",
+  "description": "Teriaq: one allow-listed action on one deployment of the main server (scripts/server/teriaq-action). Never a free shell: the five values are checked here and again by the script.",
   "parameters": {
     "action": {
       "type": "String",
       "description": "What to do",
-      "allowedValues": ["status", "restart", "backup", "demo-reset", "deploy"]
+      "allowedValues": [
+        "status",
+        "restart",
+        "backup",
+        "demo-reset",
+        "deploy",
+        "provision",
+        "retire",
+        "backups",
+        "restore-drill",
+        "purge-org"
+      ]
     },
     "deployment": {
       "type": "String",
-      "description": "A folder under /srv/teriaq (today: demo)",
-      "allowedPattern": "^[a-z][a-z0-9-]{1,30}$"
+      "description": "The demo or one of the five services",
+      "allowedValues": [
+        "demo",
+        "recovery",
+        "insights",
+        "prior_auth",
+        "claims",
+        "documentation"
+      ]
     },
     "tag": {
       "type": "String",
       "description": "A release tag for deploy (vX.Y.Z); empty for the other actions",
       "default": "",
       "allowedPattern": "^(v[0-9]+\\.[0-9]+\\.[0-9]+)?$"
+    },
+    "code": {
+      "type": "String",
+      "description": "Control's one-time enrollment code for provision (single use, 15 minutes); empty otherwise",
+      "default": "",
+      "allowedPattern": "^([A-Za-z0-9_-]{32})?$"
+    },
+    "tenant": {
+      "type": "String",
+      "description": "The organization's tenant id for purge-org; empty otherwise",
+      "default": "",
+      "allowedPattern": "^([a-z0-9][a-z0-9_-]{1,62}[a-z0-9])?$"
     }
   },
   "mainSteps": [
@@ -25,7 +55,9 @@
       "name": "teriaqAction",
       "inputs": {
         "timeoutSeconds": "1800",
-        "runCommand": ["/srv/teriaq/bin/teriaq-action '{{ action }}' '{{ deployment }}' '{{ tag }}'"]
+        "runCommand": [
+          "/srv/teriaq/bin/teriaq-action '{{ action }}' '{{ deployment }}' '{{ tag }}' '{{ code }}' '{{ tenant }}'"
+        ]
       }
     }
   ]

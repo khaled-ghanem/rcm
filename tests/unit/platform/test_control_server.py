@@ -136,9 +136,11 @@ def test_a_bad_name_a_bad_tag_or_a_free_command_is_refused_before_aws_is_called(
         assert db.scalars(select(ServerAction)).all() == []
 
 
-def test_a_well_formed_deployment_that_is_not_on_the_server_is_refused_before_aws(control, aws):
-    answer = send(control, "restart", "billing")
+def test_a_known_deployment_that_is_not_on_the_server_is_refused_before_aws(control, aws):
+    # a service name is a known deployment, but not one to act on until Control has deployed it
+    answer = send(control, "restart", "claims")
     assert answer.status_code == 422 and answer.json()["error"]["code"] == "unknown_deployment"
+    assert send(control, "restart", "billing").status_code == 422  # and no other name at all
     assert aws.calls == []
 
 

@@ -83,6 +83,11 @@ def evaluate(db, at: datetime | None = None) -> None:
             elif limit > 0 and used >= limit * .8:
                 add(customer.deployment_id, "api_quota", "warning", {"service": usage["service"], "used": used,
                                                                     "limit": limit}, subject)
+    # a deployment on the main server with no successful restore drill in 30 days (rcm.control.data)
+    from rcm.control.data import overdue
+
+    for name, days in overdue(db, at).items():
+        add(None, "restore_drill_overdue", "warning", {"deployment": name, "days": days}, name)
     for invoice in db.scalars(select(Invoice).where(Invoice.state == "issued", Invoice.due_on < at.date(),
                                                    Invoice.collected_minor < Invoice.amount_minor)):
         add(None, "invoice_overdue", "warning", {"invoice_id": invoice.id,

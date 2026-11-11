@@ -21,6 +21,8 @@ function status(over: Record<string, unknown> = {}) {
     { name: "recovery", demo: false, running: null, report: null }], ...over };
 }
 
+let dataRows: unknown[] = [];
+let receiptRows: unknown[] = [];
 function control(server = status(), actions: unknown[] = [done], lang = "en", refuse?: { code: string }) {
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST" && url.startsWith("/v1/control/server/")) {
@@ -29,6 +31,9 @@ function control(server = status(), actions: unknown[] = [done], lang = "en", re
     }
     if (url === "/v1/control/server/status") return reply(server);
     if (url === "/v1/control/server/actions") return reply({ actions });
+    if (url === "/v1/control/server/data") return reply({ deployments: dataRows, drill_days: 30 });
+    if (url === "/v1/control/server/purges") return reply({ receipts: receiptRows });
+    if (url === "/v1/control/organizations") return reply({ organizations: [{ id: "o1", tenant_id: "hospital-a", name: "Al Noor Hospital", kind: "hospital", status: "active", created_at: "2026-11-01T10:00:00Z" }] });
     if (url.includes("/overview")) return reply({ finance: money, deployments: [], customers: 0, alerts: [], notifications: { configured: true, pending: 0 } });
     if (url.includes("/customers")) return reply({ customers: [] });
     if (url.includes("/finance")) return reply({ summary: money, invoices: [], contracts: [], costs: [] });
@@ -149,4 +154,160 @@ it("is in Arabic too", async () => {
   expect(within(screen.getByTestId("deployment-demo")).getByRole("button", { name: "إعادة العرض لحالته الأولى" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "إيقاف" }));
   expect(screen.getByText(/إيقاف الخادم الرئيسي؟/)).toBeInTheDocument();
+});
+
+// ---- the five services: deploy with a release tag, retire, and the manual Cloudflare steps ----
+
+const svc = (service: string, over: Record<string, unknown> = {}) => ({ service, state: "not_deployed", step: "", tag: "", error: "",
+  hostname: service === "recovery" || service === "insights" ? `${service}.teriaqhealth.com` : "api.teriaqhealth.com",
+  prefix: service === "prior_auth" ? "/prior-auth/" : service === "claims" ? "/claims/" : service === "documentation" ? "/documentation/" : null,
+  subscribed: true, running: null, manual: null, ...over });
+const services = [svc("recovery"), svc("insights", { state: "running", tag: "v1.2.3" }),
+  svc("prior_auth", { state: "deploying", step: "routes" }), svc("claims", { subscribed: false }),
+  svc("documentation", { state: "failed", error: "provision_failed" })];
+
+it("shows each service's state, address and what can be done with it", async () => {
+  control(status({ services }));
+  await open();
+  expect(screen.getByTestId("service-recovery")).toHaveTextContent("Not deployed");
+  expect(screen.getByTestId("service-recovery")).toHaveTextContent("recovery.teriaqhealth.com");
+  expect(within(screen.getByTestId("service-recovery")).getByRole("button", { name: "Deploy service" })).toBeInTheDocument();
+  expect(screen.getByTestId("service-insights")).toHaveTextContent("Running");
+  expect(within(screen.getByTestId("service-insights")).getByRole("button", { name: "Retire" })).toBeInTheDocument();
+  expect(within(screen.getByTestId("service-insights")).queryByRole("button", { name: "Deploy service" })).toBeNull();
+  expect(screen.getByTestId("service-prior_auth")).toHaveTextContent("Deploying: adding its address");
+  expect(screen.getByTestId("service-prior_auth")).toHaveTextContent("api.teriaqhealth.com/prior-auth/");
+  expect(within(screen.getByTestId("service-prior_auth")).queryByRole("button")).toBeNull();
+  expect(screen.getByTestId("service-claims")).toHaveTextContent("No organization has an active subscription");
+  expect(within(screen.getByTestId("service-claims")).queryByRole("button", { name: "Deploy service" })).toBeNull();
+  expect(screen.getByTestId("service-documentation")).toHaveTextContent("provision_failed");
+});
+
+it("deploys a service only with a release tag and after a confirmation that names its address", async () => {
+  const fetcher = control(status({ services }));
+  await open();
+  const row = screen.getByTestId("service-recovery");
+  const tag = within(row).getByLabelText(/Release tag for/);
+  fireEvent.change(tag, { target: { value: "latest" } });
+  fireEvent.click(within(row).getByRole("button", { name: "Deploy service" }));
+  expect(await screen.findByText("Write a release tag like v1.2.3.")).toBeInTheDocument();
+  expect(posts(fetcher)).toEqual([]);
+  fireEvent.change(tag, { target: { value: "v2026.11.3" } });
+  fireEvent.click(within(row).getByRole("button", { name: "Deploy service" }));
+  expect(screen.getByText(/Deploy Recovery with v2026\.11\.3\? .*recovery\.teriaqhealth\.com/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(posts(fetcher)).toEqual([]);
+  fireEvent.click(within(row).getByRole("button", { name: "Deploy service" }));
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  await waitFor(() => expect(posts(fetcher)).toEqual([["/v1/control/server/services/recovery/deploy", { tag: "v2026.11.3" }]]));
+});
+
+it("retires a service only after a confirmation", async () => {
+  const fetcher = control(status({ services }));
+  await open();
+  fireEvent.click(within(screen.getByTestId("service-insights")).getByRole("button", { name: "Retire" }));
+  expect(screen.getByText(/Retire Insights\? It is backed up and stopped/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  await waitFor(() => expect(posts(fetcher)).toEqual([["/v1/control/server/services/insights/retire", null]]));
+});
+
+it("shows the exact manual steps when Control has no Cloudflare token", async () => {
+  const manual = { action: "add", hostname: "insights.teriaqhealth.com", origin: "http://localhost:8212", tunnel: "teriaq-app" };
+  control(status({ services: [svc("insights", { state: "running", manual })] }));
+  await open();
+  expect(screen.getByTestId("manual-insights")).toHaveTextContent(
+    "In Cloudflare Zero Trust, Networks, Tunnels, teriaq-app, add the public hostname insights.teriaqhealth.com with the service http://localhost:8212.");
+});
+
+it("shows the services in Arabic too", async () => {
+  control(status({ services }), [done], "ar");
+  await open("الخادم الرئيسي");
+  expect(screen.getByTestId("service-recovery")).toHaveTextContent("غير منشورة");
+  expect(within(screen.getByTestId("service-insights")).getByRole("button", { name: "إيقاف الخدمة" })).toBeInTheDocument();
+  expect(screen.getByTestId("service-prior_auth")).toHaveTextContent("قيد النشر: إضافة عنوانها");
+});
+
+// ---- backups and restore drills ----
+
+const drill = { at: "2026-11-11T09:00:00Z", backup: "rcm-20261110T000000Z.db", ok: true, seconds: 7, integrity: "ok", tables: 41,
+  missing: [], rows: 1200, live_rows: 1215 };
+
+it("lists each deployment's backup copies and its last drill, and starts both from the deployment's row", async () => {
+  dataRows = [{ name: "demo", backups: [{ name: "rcm-20261110T000000Z.db", bytes: 81920, time: 1789000000 }],
+    listed_at: "2026-11-11T09:00:00Z", last_drill: { ...drill, ok: false, integrity: "malformed" }, last_ok_drill: drill },
+    { name: "recovery", backups: null, listed_at: null, last_drill: null, last_ok_drill: null }];
+  const fetcher = control();
+  await open();
+  const demo = screen.getByTestId("data-demo");
+  expect(demo).toHaveTextContent("1 copies");
+  expect(demo).toHaveTextContent("rcm-20261110T000000Z.db · 80 KB");
+  expect(demo).toHaveTextContent("Failed");
+  expect(demo).toHaveTextContent("41 tables, 1200 rows in the copy, 1215 live, 7 s");
+  expect(screen.getByTestId("data-recovery")).toHaveTextContent("Not listed yet");
+  expect(screen.getByTestId("data-recovery")).toHaveTextContent("None yet");
+  const row = screen.getByTestId("deployment-demo");
+  fireEvent.click(within(row).getByRole("button", { name: "Restore drill" }));
+  await waitFor(() => expect(posts(fetcher)).toEqual([["/v1/control/server/actions", { deployment: "demo", action: "restore-drill", tag: "" }]]));
+  await waitFor(() => expect(within(row).getByRole("button", { name: "List backups" })).toBeEnabled());
+  fireEvent.click(within(row).getByRole("button", { name: "List backups" }));
+  await waitFor(() => expect(posts(fetcher).map(([, b]) => b.action)).toEqual(["restore-drill", "backups"]));
+  dataRows = [];
+});
+
+it("shows backups and drills in Arabic too", async () => {
+  dataRows = [{ name: "demo", backups: [], listed_at: "2026-11-11T09:00:00Z", last_drill: drill, last_ok_drill: drill }];
+  control(status(), [done], "ar");
+  await open("الخادم الرئيسي");
+  expect(screen.getByTestId("data-demo")).toHaveTextContent("لا توجد نسخة بعد");
+  expect(screen.getByTestId("data-demo")).toHaveTextContent("نجحت");
+  expect(within(screen.getByTestId("deployment-demo")).getByRole("button", { name: "تجربة استرجاع" })).toBeInTheDocument();
+  dataRows = [];
+});
+
+// ---- purging an organization ----
+
+it("purges an organization only with its name typed again, a reason and a confirmation", async () => {
+  const fetcher = control();
+  await open();
+  const form = screen.getByRole("button", { name: "Purge the organization" }).closest("form")!;
+  fireEvent.change(within(form).getByLabelText("Deployment"), { target: { value: "demo" } });
+  fireEvent.change(within(form).getByLabelText("Organization"), { target: { value: "hospital-a" } });
+  fireEvent.change(within(form).getByLabelText("Type the organization's name again"), { target: { value: "Al Noor" } });
+  fireEvent.change(within(form).getByLabelText("Why"), { target: { value: "The X-ray report was delivered" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Purge the organization" }));
+  expect(await screen.findByText("The name does not match the organization's name in Control.")).toBeInTheDocument();
+  fireEvent.change(within(form).getByLabelText("Type the organization's name again"), { target: { value: "al noor hospital" } });
+  fireEvent.change(within(form).getByLabelText("Why"), { target: { value: "short" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Purge the organization" }));
+  expect(await screen.findByText("Write a reason of at least 8 characters.")).toBeInTheDocument();
+  fireEvent.change(within(form).getByLabelText("Why"), { target: { value: "The X-ray report was delivered" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Purge the organization" }));
+  expect(screen.getByText(/Purge Al Noor Hospital from demo\? Its data is deleted there/)).toBeInTheDocument();
+  expect(posts(fetcher)).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  await waitFor(() => expect(posts(fetcher)).toEqual([["/v1/control/server/purges", { deployment: "demo", tenant_id: "hospital-a",
+    organization_name: "al noor hospital", reason: "The X-ray report was delivered" }]]));
+});
+
+it("shows each receipt as counts and what backups still hold, never a row", async () => {
+  receiptRows = [{ id: "r1", deployment: "insights", tenant_id: "hospital-a", organization_id: "o1", organization_name: "Al Noor Hospital",
+    reason: "The X-ray report was delivered", status: "done", tables: { claims: 3, tenants: 1 }, rows: 4,
+    files: { found: 2, removed: 2, failed: 0 }, backups: [{ name: "b1.bin", made: "2026-11-10", ages_out: "2026-11-24" }],
+    host_backups: [{ name: "rcm-1.db", time: 1789000000 }], requested_by: "ad", requested_at: "2026-11-11T10:00:00Z",
+    completed_at: "2026-11-11T10:01:00Z" }];
+  control();
+  await open();
+  const row = screen.getByTestId("receipt-hospital-a");
+  expect(row).toHaveTextContent("Purged");
+  expect(row).toHaveTextContent("4 rows in 2 tables, 2 files (0 not removed)");
+  expect(row).toHaveTextContent("claims: 3");
+  expect(row).toHaveTextContent("1 encrypted backups and 1 server copies; the last ages out 24 Nov 2026");
+  receiptRows = [];
+});
+
+it("offers the purge in Arabic too", async () => {
+  control(status(), [done], "ar");
+  await open("الخادم الرئيسي");
+  expect(screen.getByRole("button", { name: "حذف بيانات الجهة" })).toBeInTheDocument();
+  expect(screen.getByLabelText("اكتب اسم الجهة مرة أخرى")).toBeInTheDocument();
 });

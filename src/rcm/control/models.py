@@ -264,3 +264,85 @@ class ServerAction(Base):
     requested_by: Mapped[str] = mapped_column(String(100))
     requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class Enrollment(Base):
+    """A one-time code with which a newly provisioned service fetches its agent key (rcm.control.deploys): random,
+    kept only as an HMAC, single use, valid 15 minutes. It travels to the server in an SSM parameter; the key comes
+    back to the server over HTTPS and never passes through AWS."""
+
+    __tablename__ = "control_enrollments"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=identifier)
+    deployment_id: Mapped[str] = mapped_column(ForeignKey("control_deployments.id"), index=True)
+    service: Mapped[str] = mapped_column(String(24))
+    code_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ServiceState(Base):
+    """Where each of the five services stands on the main server: not_deployed, deploying, running, retiring,
+    retired or failed, the step it is at (provision, routes, deploy, retire) and the release it was deployed with."""
+
+    __tablename__ = "control_services"
+    service: Mapped[str] = mapped_column(String(24), primary_key=True)
+    state: Mapped[str] = mapped_column(String(16), default="not_deployed")
+    step: Mapped[str] = mapped_column(String(16), default="")
+    tag: Mapped[str] = mapped_column(String(32), default="")
+    deployment_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    error: Mapped[str] = mapped_column(String(80), default="")
+    updated_by: Mapped[str] = mapped_column(String(100), default="")
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class BackupListing(Base):
+    """A deployment's backup copies on the main server as its last `backups` action listed them: names, sizes and
+    times only (rcm.control.data)."""
+
+    __tablename__ = "control_backup_listings"
+    deployment: Mapped[str] = mapped_column(String(32), primary_key=True)
+    files: Mapped[list] = mapped_column(JSON, default=list)
+    listed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class RestoreDrill(Base):
+    """One restore drill: the newest copy restored into a throwaway container, its integrity and row counts against
+    the live database's. Counts and table names only, never a row."""
+
+    __tablename__ = "control_restore_drills"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=identifier)
+    deployment: Mapped[str] = mapped_column(String(32), index=True)
+    action_id: Mapped[str] = mapped_column(String(36))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    backup: Mapped[str] = mapped_column(String(100), default="")
+    ok: Mapped[bool] = mapped_column(Boolean, default=False)
+    seconds: Mapped[int] = mapped_column(Integer, default=0)
+    integrity: Mapped[str] = mapped_column(String(40), default="")
+    tables: Mapped[dict] = mapped_column(JSON, default=dict)  # table -> [rows in the copy, rows live]
+    missing: Mapped[list] = mapped_column(JSON, default=list)
+    requested_by: Mapped[str] = mapped_column(String(100), default="")
+
+
+class PurgeReceipt(Base):
+    """One organization purged from one deployment: who, when, why, and what went, as counts. Never a row's content.
+    The backups listed still hold the organization until they age out; nothing edits them (rcm.control.data)."""
+
+    __tablename__ = "control_purge_receipts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=identifier)
+    deployment: Mapped[str] = mapped_column(String(32), index=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    organization_id: Mapped[str] = mapped_column(String(36))
+    organization_name: Mapped[str] = mapped_column(String(200))
+    reason: Mapped[str] = mapped_column(String(300))
+    action_id: Mapped[str] = mapped_column(String(36), unique=True)
+    status: Mapped[str] = mapped_column(String(16), default="running")  # running | done | failed
+    tables: Mapped[dict] = mapped_column(JSON, default=dict)  # table -> rows deleted
+    rows: Mapped[int] = mapped_column(Integer, default=0)
+    files: Mapped[dict] = mapped_column(JSON, default=dict)  # found, removed, failed
+    backups: Mapped[list] = mapped_column(JSON, default=list)  # encrypted backups: name, made, ages_out
+    host_backups: Mapped[list] = mapped_column(JSON, default=list)  # copies on the server: name, time
+    requested_by: Mapped[str] = mapped_column(String(100))
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

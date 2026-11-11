@@ -53,7 +53,7 @@ export interface DemoInvite {
   id: string; name: string; organization: string; email: string; prefix: string; state: "active" | "expired" | "revoked";
   expires_at: string; revoked_at: string | null; revoked_reason: string | null; created_by: string; created_at: string;
 }
-export type ServerActionName = "status" | "restart" | "backup" | "demo-reset" | "deploy";
+export type ServerActionName = "status" | "restart" | "backup" | "demo-reset" | "deploy" | "provision" | "retire" | "backups" | "restore-drill" | "purge-org";
 export interface ServerAction {
   id: string; deployment: string; action: ServerActionName; tag: string; command_id: string | null; status: string;
   running: boolean; output: string; requested_by: string; requested_at: string; finished_at: string | null;
@@ -63,4 +63,20 @@ export interface ServerStatus {
   instance: { id: string; state: string; type: string | null; launched_at: string | null } | null;
   deployments: { name: string; demo: boolean; running: ServerAction | null;
     report: { name: string; last_seen: string | null; release: string | null; api_ready: boolean | null; stale: boolean } | null }[];
+  services?: ServiceStatus[];
+}
+export type ServiceKey = "recovery" | "insights" | "prior_auth" | "claims" | "documentation";
+export interface ServiceStatus {
+  service: ServiceKey; state: "not_deployed" | "deploying" | "running" | "retiring" | "retired" | "failed"; step: string;
+  tag: string; error: string; hostname: string; prefix: string | null; subscribed: boolean; running: ServerAction | null;
+  manual: { action: "add" | "remove"; hostname: string; origin: string; tunnel: string } | null;
+}
+export interface BackupFile { name: string; bytes: number; time: number }
+export interface Drill { at: string; backup: string; ok: boolean; seconds: number; integrity: string; tables: number; missing: string[]; rows: number; live_rows: number }
+export interface DeploymentData { name: string; backups: BackupFile[] | null; listed_at: string | null; last_drill: Drill | null; last_ok_drill: Drill | null }
+export interface PurgeReceipt {
+  id: string; deployment: string; tenant_id: string; organization_id: string; organization_name: string; reason: string;
+  status: "running" | "done" | "failed"; tables: Record<string, number>; rows: number;
+  files: { found?: number; removed?: number; failed?: number }; backups: { name: string; made: string; ages_out: string }[];
+  host_backups: { name: string; time: number }[]; requested_by: string; requested_at: string; completed_at: string | null;
 }

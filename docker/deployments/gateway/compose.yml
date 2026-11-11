@@ -1,0 +1,15 @@
+# The gateway of the three API services at api.teriaqhealth.com (docs/ARCHITECTURE.md, "Service split"): one nginx on
+# the host's network, listening on 127.0.0.1:8190 for cloudflared, sending /prior-auth/, /claims/ and /documentation/
+# to each service's API on its loopback port with the prefix stripped. No authentication here: each API checks its
+# keys. teriaq-action starts it with the first API service and stops it with the last; it holds no secret.
+name: teriaq-gateway
+services:
+  gateway:
+    image: nginx:1.27-alpine
+    network_mode: host
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    read_only: true
+    tmpfs: ["/var/cache/nginx:size=16m", "/var/run:size=1m", "/tmp:size=16m"]
+    mem_limit: 64m
+    restart: unless-stopped
