@@ -38,6 +38,10 @@ One image; every deployment runs `rcm.api.app:create_app` and `RCM_PRODUCT_PROFI
 - `enforce` intersects a route's services with the deployment's (none left: 403 `service_unavailable`); in
   prod a restricted profile denies a service without an explicit subscription. Setting the retired
   `prediction` fails with a message naming `prior_auth` and `claims`.
+- On the main server each service runs once for all its clients, deployed from Control
+  (`docker/deployments/service`, `RCM_SCHEMA_SCOPE=profile`, `REQUIRE_MFA=1`): recovery and insights at their
+  own hosts, the three APIs behind the gateway (`docker/deployments/gateway`) at
+  api.teriaqhealth.com/<prefix>/. Ports, memory and hostnames: `src/rcm/control/slots.py`.
 
 ## Layers
 
@@ -193,6 +197,11 @@ organization setting (`PUT /v1/admin/settings/recovery`): the package's creator 
   deploy of a `vX.Y.Z` tag) through SSM Run Command with the one document `teriaq-server-action`, which runs
   only `/srv/teriaq/bin/teriaq-action`; all with Control's instance role `teriaq-control-ec2`, never a
   product's API. One action per deployment at a time; every request and result is in `control_audit`.
+- Services (`src/rcm/control/deploys.py`): Deploy service (refused without an active subscription) provisions
+  the folder and secrets on the server, which exchanges a one-time code at `POST /v1/control/enroll` for its
+  agent key over HTTPS, then adds the hostname's tunnel route and CNAME through Cloudflare (`cloudflare.py`)
+  and deploys the tag; Retire stops it, keeps its data and removes its route. State per service in
+  `control_services`.
 - Fail closed: in prod a single-service deployment whose last valid snapshot is older than
   `RCM_ENTITLEMENT_GRACE_HOURS` (72) answers 503 `entitlements_stale`, except health, readiness, sign-in,
   `/v1/me`, `/v1/site` and the emergency revoke. `suite` (bar the demo's keys), `control` and non-prod do not
@@ -296,8 +305,8 @@ organization setting (`PUT /v1/admin/settings/recovery`): the package's creator 
 
 ## Service split (design, 2026-11)
 
-Still to build: per-key usage in the Control heartbeat, the Control pages (step 2.3b), a database per profile
-and the gateway.
+Still to build: per-key usage in the Control heartbeat, the Control pages (step 2.3b), a database per profile.
+The gateway is `docker/deployments/gateway` (step C.5).
 
 ### Tables
 - Kernel, in every product database: `tenants`, `platform_settings`, `audit_log`, `user_accounts`,

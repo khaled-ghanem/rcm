@@ -204,6 +204,17 @@ it, read the results of any Run Command, and do what `AmazonSSMManagedInstanceCo
 release tag as root on the main server: whoever can push a `v*` tag to GitHub decides the code that runs
 there.
 
+Deploying a service (step C.5): its secrets are made on the main server and never leave it. Control sends only
+a one-time enrollment code through SSM (random, kept by Control as an HMAC, single use, 15 minutes, never
+logged or audited); it shows in SSM's command history until it is used or expires, and is worth nothing after.
+The server exchanges it over HTTPS for the deployment's agent key, which never passes through AWS. The
+enrollment route needs no sign-in, is rate limited per address and answers every refusal alike. Control's
+Cloudflare token (`RCM_CONTROL_CLOUDFLARE_TOKEN`, a secret in Control's env file) is meant to hold only
+"Cloudflare Tunnel: Edit" on the account and "DNS: Edit" on the zone: with it, whoever holds Control's server
+or its secrets can change any tunnel's routes in the account (Control's own included) and any DNS record of
+teriaqhealth.com, so it can send any hostname anywhere. Control itself only adds and removes the five
+services' hostnames and keeps every other route.
+
 ## Open gaps
 
 Tenant isolation is enforced by the application (no Postgres row-level security); web pages have no CSP; the

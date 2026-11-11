@@ -46,6 +46,12 @@ Two servers since 2026-11-11, both AWS EC2 in us-east-1, neither with an inbound
 | `teriaq-demo` | `docker/deployments/demo/compose.yml` | `/srv/teriaq/demo` | `api` (1600m, 8101), `reset` (900m, nightly), `reporter` (384m), `web` (64m, 8180) |
 | `teriaq-control` | `docker/products/control.yml` + `control-runtime.yml` | `/srv/teriaq/control` on the Control server | `api` (512m, 8013), `maintenance`, `web` (8083) |
 | product template | `docker/products/compose.yml` | per client, from step 3.5 | `api` (8011), `web` (8081), `maintenance` |
+| `teriaq-<service>` | `docker/deployments/service/compose.yml` | `/srv/teriaq/<service>` (from Control) | `api`, `maintenance`, `reporter` (384m), `web` (64m, recovery and insights) |
+| `teriaq-gateway` | `docker/deployments/gateway/compose.yml` | `/srv/teriaq/gateway` | `gateway` (64m, 8190, host network) |
+
+The five services' ports and memory (`src/rcm/control/slots.py`, the same table in the script and the
+gateway): recovery api 8111 (1600m) and web 8211, insights api 8112 (900m) and web 8212, prior_auth 8113
+(1200m), claims 8114 (1000m), documentation 8115 (900m), all behind the gateway at api.teriaqhealth.com.
 
 Control's runtime overrides (image, limits, proxy, self-report agent) are in
 `docker/products/control-runtime.yml`.
@@ -144,6 +150,44 @@ One-time setup, by the owner:
    they differ from the defaults `RCM_CONTROL_SERVER_REGION` (us-east-1), `RCM_CONTROL_SERVER_DOCUMENT`
    (teriaq-server-action) and `RCM_CONTROL_SERVER_DEPLOYMENTS` (demo). No AWS key: boto3 takes the role.
    Restart Control's `api`.
+
+### Deploying and retiring a service (from Control)
+
+When the first client subscribes to a service, the owner deploys it on the Main server page (Services, Deploy
+service, a `vX.Y.Z` tag). One deployment serves every client of that service; organizations, subscriptions and
+keys reach it through Control's signed pull. Control refuses a service no organization has an active
+subscription to. The steps, each in Control's Activity and none with a secret in it:
+
+1. Provision: Control makes the service's deployment (disabled until it enrolls) and a one-time enrollment
+   code (15 minutes, single use). `teriaq-action provision <service> <code>` makes `/srv/teriaq/<service>/`
+   with `deployment.env` (profile, ports, hostname, memory; not secret), `compose.env` (the service's secrets,
+   made on the server by `docker/products/init_env.py`, kept on a later provision), `reporter.env` (the
+   reporter's own secrets), `web-dist/` for recovery and insights, then exchanges the code over HTTPS at `POST
+   /v1/control/enroll` for `agent.env` (Control's address, the agent key, Control's public key). An API
+   service also starts the gateway.
+2. Address: Control adds the hostname to the main server's tunnel (`teriaq-app`) and its DNS CNAME through
+   Cloudflare's API, keeping every other route; the three APIs share api.teriaqhealth.com, added once. Without
+   a token the page shows the exact step to do by hand in Cloudflare Zero Trust.
+3. Release: `teriaq-action deploy <service> <tag>` copies the tag, builds `build:recovery` or `build:insights`
+   into `web-dist`, syncs the models from S3, starts the stack and waits for `/readyz`. The service then shows
+   Running, and Restart, Back up now and Deploy (a new tag) work on it as on the demo.
+
+Retire backs up and stops the service (`compose down`; its volumes and folder stay, the output says where),
+removes its address (the gateway's with the last API service only) and disables its deployment in Control.
+Deploying it again later reuses its secrets and data.
+
+What the owner does once:
+
+- After this change, the SSM document's new version and `make server-install` (docker/iam/README.md,
+  "Control's server actions"); no IAM change.
+- In Control's private env file: `RCM_CONTROL_CLOUDFLARE_TOKEN` (a Cloudflare API token with only "Cloudflare
+  Tunnel: Edit" on the account and "DNS: Edit" on teriaqhealth.com), `RCM_CONTROL_CLOUDFLARE_ACCOUNT_ID`,
+  `RCM_CONTROL_CLOUDFLARE_ZONE_ID`, `RCM_CONTROL_CLOUDFLARE_TUNNEL_ID` (the `teriaq-app` tunnel), and
+  `RCM_CONTROL_PUBLIC_URL` when Control is not at https://control.teriaqhealth.com. Restart Control's `api`.
+  Without the token, deploys still work and the page lists the Cloudflare steps.
+- After the first deploy of recovery or insights, sign in with the bootstrap admin of that service: its
+  password is in `/srv/teriaq/<service>/compose.env` on the server (read it there, never copy it out), then
+  set up two-step sign-in.
 
 ### Deployed release
 
