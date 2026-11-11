@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, date, datetime
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from rcm.db.models import Base
@@ -245,3 +245,22 @@ class EntitlementPull(Base):
     deployment_id: Mapped[str] = mapped_column(ForeignKey("control_deployments.id"), primary_key=True)
     pulled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     version: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ServerAction(Base):
+    """One allow-listed action on a deployment of the main server, sent through AWS Systems Manager
+    (rcm.control.server). `running` holds the deployment while the action runs and is cleared when it ends: the
+    unique constraint lets one action run per deployment at a time (NULLs do not collide)."""
+
+    __tablename__ = "control_server_actions"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=identifier)
+    deployment: Mapped[str] = mapped_column(String(32), index=True)
+    action: Mapped[str] = mapped_column(String(16))
+    tag: Mapped[str] = mapped_column(String(32), default="")
+    command_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(16), default="sending")
+    running: Mapped[str | None] = mapped_column(String(32), nullable=True, unique=True)
+    output: Mapped[str] = mapped_column(Text, default="")  # the first 2,000 characters, secrets masked
+    requested_by: Mapped[str] = mapped_column(String(100))
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

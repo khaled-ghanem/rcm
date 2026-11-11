@@ -126,6 +126,32 @@ class DemoInviteIn(Strict):
     days: int | None = Field(default=None, ge=1, le=60)
 
 
+ServerActionName = Literal["status", "restart", "backup", "demo-reset", "deploy"]
+DEPLOYMENT_NAME = r"^[a-z][a-z0-9-]{1,30}$"
+RELEASE_TAG = r"^v[0-9]+\.[0-9]+\.[0-9]+$"
+
+
+class ServerActionIn(Strict):
+    """One of the five actions of scripts/server/teriaq-action, checked here before AWS is called (and again by the
+    SSM document and the script). Nothing else: no command, no free text."""
+
+    deployment: str = Field(pattern=DEPLOYMENT_NAME)
+    action: ServerActionName
+    tag: str = Field(default="", max_length=32)
+
+    @model_validator(mode="after")
+    def tag_for_deploy_only(self):
+        import re
+
+        if self.action == "deploy" and not re.fullmatch(RELEASE_TAG, self.tag):
+            raise ValueError("deploy needs a release tag vX.Y.Z")
+        if self.action != "deploy" and self.tag:
+            raise ValueError("only deploy takes a tag")
+        if self.action == "demo-reset" and self.deployment != "demo":
+            raise ValueError("demo-reset is for the demo only")
+        return self
+
+
 class ApiKeyIn(Strict):
     organization_id: UUID
     service: KeyService

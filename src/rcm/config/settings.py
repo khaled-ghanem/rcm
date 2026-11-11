@@ -55,6 +55,13 @@ class Settings(BaseSettings):
     control_public_key: str = ""
     entitlement_sync_seconds: int = Field(default=60, ge=10, le=3600)
     entitlement_grace_hours: int = Field(default=72, ge=1, le=720)  # then a service profile in prod fails closed
+    # Control's server actions (rcm.control.server): the main server it may start, stop and run the one allow-listed
+    # SSM document on, through its own instance role (no keys). Empty instance id: the server page is off.
+    control_server_instance_id: str = Field(default="", pattern=r"^(i-[0-9a-f]{8,17})?$")
+    control_server_region: str = Field(default="us-east-1", pattern=r"^[a-z]{2}(-[a-z]+)+-[0-9]$")
+    control_server_document: str = Field(default="teriaq-server-action", pattern=r"^[A-Za-z0-9_.-]{3,128}$")
+    # the deployments (folders under /srv/teriaq on that server) an action may name, comma-separated
+    control_server_deployments: str = "demo"
     backup_dir: Path = Path("data/backups")
     backup_replica_dir: Path | None = None
     backup_keep_days: int = Field(default=14, ge=1, le=365)
