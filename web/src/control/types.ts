@@ -1,4 +1,4 @@
-export type Page = "overview" | "customers" | "entitlements" | "usage" | "finance" | "servers" | "backups" | "alerts" | "audit" | "account";
+export type Page = "overview" | "customers" | "entitlements" | "demoKeys" | "usage" | "finance" | "servers" | "backups" | "alerts" | "audit" | "account";
 export interface Deployment {
   id: string; name: string; environment: string; product: string; region: string; console_url: string | null;
   last_seen: string | null; stale: boolean; enabled: boolean; entitlements_pulled_at?: string | null;
@@ -48,4 +48,8 @@ export interface ServiceSubscription {
 export interface ControlKey {
   id: string; organization_id: string; service: KeyService; name: string; prefix: string; role: "viewer" | "operator";
   expires_at: string; revoked_at: string | null; provider_id: string | null; created_by: string; created_at: string;
+}
+export interface DemoInvite {
+  id: string; name: string; organization: string; email: string; prefix: string; state: "active" | "expired" | "revoked";
+  expires_at: string; revoked_at: string | null; revoked_reason: string | null; created_by: string; created_at: string;
 }

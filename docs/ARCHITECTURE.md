@@ -185,9 +185,18 @@ organization setting (`PUT /v1/admin/settings/recovery`): the package's creator 
   one transaction to `tenants`, `subscriptions`, `api_usage_plans` and `api_keys`, with the signed copy in
   `platform_settings`. An organization the snapshot leaves out loses the service; a key it leaves out is
   revoked. A rejection changes nothing and is logged by reason code only.
+- Demo keys (`src/rcm/control/demo_keys.py`, owner only, audited): `/v1/control/demo-invites` lists, issues
+  (`tq_demo_` plus 24 random bytes, shown once, kept as SHA-256, 7 days by default, at most 60) and revokes (a
+  reason of 8+ characters) the keys that open the synthetic demo. The demo (product `suite`, environment
+  `demo`) pulls `GET /v1/control/demo-keys`, signed like the entitlements, with its own version (the newest
+  demo-key audit id) and Control's epoch, from a thread of its API process
+  (`src/rcm/platform/operations/demo_keys.py`). A newer version is applied in one transaction to
+  `demo_invites`; a key left out is revoked, a local revocation stays, keys made on the demo before are left
+  alone. While it pulls, the demo's own POST and DELETE on `/v1/admin/demo-invites` answer 409.
 - Fail closed: in prod a single-service deployment whose last valid snapshot is older than
   `RCM_ENTITLEMENT_GRACE_HOURS` (72) answers 503 `entitlements_stale`, except health, readiness, sign-in,
-  `/v1/me`, `/v1/site` and the emergency revoke. `suite`, `control` and non-prod do not pull.
+  `/v1/me`, `/v1/site` and the emergency revoke. `suite` (bar the demo's keys), `control` and non-prod do not
+  pull.
 - Branches, network ranges and workspace ownership stay in each product's owner console; Control does not call
   into a product.
 

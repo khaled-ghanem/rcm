@@ -179,6 +179,17 @@ Volumes: subscriber `runtime-data`, `appdata`, `batches` (+ read-only models and
   `RCM_ENTITLEMENT_SYNC_SECONDS` (60) with its agent key and verifies it with `RCM_CONTROL_PUBLIC_KEY`. In
   prod it fails closed (503 `entitlements_stale`) when no snapshot has verified for
   `RCM_ENTITLEMENT_GRACE_HOURS` (72). Each key may make `RCM_API_KEY_PER_MINUTE` (60) metered calls a minute.
+- Demo keys are issued in Control (page "Demo keys"). The demo's `api` pulls them every
+  `RCM_ENTITLEMENT_SYNC_SECONDS` once it has three settings, all set in `/srv/teriaq/demo/compose.env` (the
+  file the `api` already reads): `RCM_CONTROL_AGENT_URL` and `RCM_CONTROL_AGENT_KEY`, the two lines of
+  `/srv/teriaq/demo/reporter.env`, and `RCM_CONTROL_PUBLIC_KEY`, Control's public key (the one the service
+  deployments verify with). The demo must be registered as product `suite`, environment `demo`. To switch:
+  append the three lines, run `docker compose up -d api` for the demo, issue a key in Control, and wait for
+  "The demo last pulled its keys" on the page. Until then the demo keeps its own keys and its own page. After
+  it: the demo's page only lists, keys made on the demo before work until they expire and cannot be revoked
+  from Control (they are not Control's), and a revocation in Control stops the key at the next pull (a session
+  already open lasts up to `RCM_SESSION_MINUTES`). Rotating the agent key in Control means changing it in both
+  files. To go back, delete the three lines and restart `api`.
 - Reporters run `rcm.platform.operations.worker --report-only` with their own agent keys. Each mounts its
   product's database volume read-only (SQLite `mode=ro`, `query_only`), with a read-only root filesystem,
   `cap_drop: ALL` and no published ports. Each needs `RCM_MONITORED_RELEASE`, updated by hand per release.

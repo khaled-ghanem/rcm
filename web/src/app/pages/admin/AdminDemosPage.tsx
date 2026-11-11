@@ -35,6 +35,8 @@ export function AdminDemosPage() {
   const { token } = useAuth();
   const [invites, setInvites] = useState<DemoInvite[] | null>(null);
   const [tenant, setTenant] = useState<string | null>(null);
+  // the demo takes its keys from Teriaq Control: they are issued and revoked there, not here
+  const [managed, setManaged] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [name, setName] = useState("");
   const [org, setOrg] = useState("");
@@ -44,7 +46,7 @@ export function AdminDemosPage() {
   const [made, setMade] = useState<{ key: string; name: string } | null>(null);
 
   const load = useCallback(() => {
-    if (token) listDemoInvites(token).then((r) => { setInvites(r.invites); setTenant(r.demo_tenant); }).catch(setError);
+    if (token) listDemoInvites(token).then((r) => { setInvites(r.invites); setTenant(r.demo_tenant); setManaged(r.managed_by_control === true); }).catch(setError);
   }, [token]);
   useEffect(load, [load]);
 
@@ -75,8 +77,9 @@ export function AdminDemosPage() {
       </header>
       <ErrorBanner message={error == null ? null : errorMessage(error, t)} />
       {made && <NewKey made={made} />}
+      {managed && <p className="note-box" role="note" data-testid="demo-managed">{t("demos.managed")}</p>}
       <div className="demos-layout">
-        <section className="card" aria-labelledby="demo-add-h">
+        {!managed && <section className="card" aria-labelledby="demo-add-h">
           <h2 id="demo-add-h" className="card-title" style={{ display: "flex", alignItems: "center", gap: "var(--s-2)" }}>
             <Icon name="key" />{t("demos.add")}
           </h2>
@@ -99,7 +102,7 @@ export function AdminDemosPage() {
             </div>
             <button type="submit" className="btn btn-gold" disabled={busy || !name.trim() || !tenant}>{t("demos.create")}</button>
           </form>
-        </section>
+        </section>}
         <section className="card" aria-labelledby="demo-list-h" style={{ minWidth: 0 }}>
           <h2 id="demo-list-h" className="card-title">{t("demos.list")}</h2>
           {invites === null ? <Spinner label={t("common.loading")} /> : invites.length === 0 ? <p className="muted">{t("demos.none")}</p> : (
@@ -122,7 +125,7 @@ export function AdminDemosPage() {
                       <td>{fmt.dateTime(d.expires_at)}</td>
                       <td>{d.last_used_at ? <>{fmt.dateTime(d.last_used_at)}<small className="muted" style={{ display: "block" }}>{t("demos.uses", { n: d.uses })}</small></> : <span className="muted">{t("demos.never")}</span>}</td>
                       <td><span className={`status-chip ${STATE_CHIP[d.state]}`}>{t(`demos.state.${d.state}`)}</span></td>
-                      <td>{d.state === "active" && (
+                      <td>{d.state === "active" && !managed && (
                         <button type="button" className="btn btn-sm btn-quiet" onClick={() => token && revokeDemoInvite(token, d.id).then(load).catch(setError)}>{t("demos.revoke")}</button>
                       )}</td>
                     </tr>

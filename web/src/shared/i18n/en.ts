@@ -1364,6 +1364,7 @@ export const en = {
   "demos.revoke": "Revoke",
   "demos.uses": "{n} sign-ins",
   "demos.never": "Not used yet",
+  "demos.managed": "Demo keys are issued and revoked in Teriaq Control, and this demo pulls them from there every minute. This list shows what it holds and how each key was used. Keys made here before keep working until they expire.",
   "svc.recovery.f1.title": "The right action for every denial",
   "svc.recovery.f1.body": "The agent reads the reason, the record, the contract and the regulations, then prepares the action that fits: a correction and resubmission, supporting information or an appeal, with its evidence.",
   "svc.recovery.f2.title": "Every sentence backed by evidence",

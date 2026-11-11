@@ -170,7 +170,7 @@ server of its own; actions need the owner's sign-in only, no extra two-step chec
 | Step | Work | Executor | Status |
 |---|---|---|---|
 | C.1 | Every deployment reports to Control: a reporter for the demo; new deployments registered automatically | Claude | done 2026-11-11: the demo registered in Control as `Demo` (audited) and its read-only reporter running; new deployments get one at C.5 |
-| C.2 | Demo keys issued and revoked in Control; the demo pulls them signed, like API keys; the demo's own owner page for them goes | Opus | prompt sent |
+| C.2 | Demo keys issued and revoked in Control; the demo pulls them signed, like API keys; the demo's own owner page for them goes | Opus | in review (branch `batch/control`) |
 | C.3 | Control on its own always-on server (smallest type the AWS plan allows), its database moved, its own tunnel route; its role may start, stop and describe the main server and run allow-listed scripts on it | Claude, owner approves | todo |
 | C.4 | Server actions from Control: start, stop, status, deploy a tagged release to a deployment, restart a service, back up now; fixed scripts under /srv/teriaq/bin, never a free shell; every action audited with who, what, result | Opus | todo |
 | C.5 | Deploy a client's service from Control: folder, secrets, agent key, compose up, tunnel route and DNS through the Cloudflare API, registration; and retire | Opus | todo |
