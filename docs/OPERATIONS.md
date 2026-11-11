@@ -38,7 +38,7 @@ demo and Control stop with it, the landing page (Cloudflare Pages) stays up.
 
 | Project | File | Folder on the host | Services (memory, loopback port) |
 |---|---|---|---|
-| `teriaq-demo` | `docker/deployments/demo/compose.yml` | `/srv/teriaq/demo` | `api` (1600m, 8101), `reset` (900m, nightly), `web` (64m, 8180) |
+| `teriaq-demo` | `docker/deployments/demo/compose.yml` | `/srv/teriaq/demo` | `api` (1600m, 8101), `reset` (900m, nightly), `reporter` (384m), `web` (64m, 8180) |
 | `teriaq-control` | `docker/products/control.yml` | `~/teriaq-control/releases/<commit>` | `api` (512m, 8013), `maintenance`, `web` (8083) |
 | product template | `docker/products/compose.yml` | per client, from step 3.5 | `api` (8011), `web` (8081), `maintenance` |
 
@@ -48,7 +48,8 @@ Control's runtime overrides (image, limits, proxy, self-report agent) are in
 - Demo `api`: profile `suite`, `RCM_DEMO_TENANT=sandbox`, `REQUIRE_MFA=0`, SQLite on a volume, inline batches.
   `reset` runs `ml/reset_demo.py` every night (see BACKLOG: its two sample files fail to post). The demo has no
   local model; its provider is set by `make demo-llm-key` (Gemini by default, synthetic data only).
-- The demo has no reporter yet, so Control does not list it (BACKLOG).
+- The demo's `reporter` sends heartbeats and host, database and backup reports to Control as deployment `Demo`
+  (agent identity in `/srv/teriaq/demo/reporter.env`, made by `rcm.control.provision`).
 - Product template: LLM off, reviewer off, `REQUIRE_MFA=1`, no demo tenant, SQLite, models mounted read-only.
   It needs `RCM_DEPLOYMENT_NAME`, `RCM_ENV_FILE` and `RCM_PRODUCT_PROFILE`. It starts no reminder worker.
 - `make local-docker` (`docker/docker-compose.yml`) is for a laptop only: Postgres :5433, API :8001, web

@@ -8,5 +8,7 @@ Host teriaq
   HostKeyAlias teriaq-dev
   StrictHostKeyChecking accept-new
   ConnectTimeout 30
+  # a new Session Manager session sometimes stalls at the SSH banner; ssh simply tries again
+  ConnectionAttempts 3
   ServerAliveInterval 30
   ProxyCommand aws ssm start-session --region us-east-1 --target %h --document-name AWS-StartSSHSession --parameters portNumber=%p

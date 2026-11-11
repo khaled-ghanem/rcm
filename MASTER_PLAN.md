@@ -44,6 +44,7 @@ and `git diff`, without re-running tests; the full suite runs once, in CI, when 
 | B3 | 2.3 | `batch/2b` | Control keys and subscriptions: security-sensitive, reviewed alone |
 | B4 | 2.4 to 2.10 | `batch/2c` | boundaries, web builds, CSS layers, and the four items from the 2026-11-10 external review |
 | B5 | 3.1, 3.8 | `batch/3` | the code side of hosting; 3.2 to 3.7 are server work with no merge |
+| B5d | C.1 to C.6 | `batch/control` | Control as the one console, before the UI work because the owner uses it daily |
 | B6 | 4.1 to 4.6 | `batch/4` | one UX pattern across Recovery and Insights |
 | B7 | 5.1 to 5.5 | `batch/5` | production; 5.4's security review sees the whole batch |
 
@@ -159,6 +160,21 @@ Status: `todo` / `prompt sent` / `in review` / `accepted` / `blocked`.
 | 3.6 | Cloudflare Tunnel for every hostname; no inbound ports; SSH replaced by Session Manager | Claude and the owner | done 2026-11-11: AWS Session Manager (`scripts/ssh_config`, role policy AmazonSSMManagedInstanceCore, plugin on the laptop); security group `teriaq-dev-ssh` has no inbound rule; the old tunnel `teriaq` deleted; the Makefile drives one server |
 | 3.7 | Demo server: encrypted backup to S3, verified, instance terminated, address released; volume deleted after 7 days | Claude and the owner | done 2026-11-11: databases to S3 (encrypted), snapshot snap-040baaa8f566cea0a (delete after 2026-11-18), instance terminated by the owner; Control's retired deployments disabled by the owner |
 | 3.8 | Releases from CI: tests, image tagged by commit, deploy by tag; cache the OCR apt packages in CI (about 3.5 of 8 to 12 minutes) | Opus | accepted: tesseract .deb files cached in CI; `release.yml` builds and labels the image on v* tags (no push); `scripts/deploy_tag.sh` (not run yet); allow-list `.dockerignore` (context 2.9 MB, no data or .env) |
+
+### Phase 3b: Control is the one console (owner, 2026-11-11)
+The owner runs everything from Control: servers, deployments, the demo, data. Control stays on the pull model for
+data (it never calls a product's API); actions on the server go through AWS (Session Manager Run Command with a fixed
+allow-list of scripts), each one written to Control's audit. Owner decisions: Control moves to a small always-on
+server of its own; actions need the owner's sign-in only, no extra two-step check per action (to be added on request).
+
+| Step | Work | Executor | Status |
+|---|---|---|---|
+| C.1 | Every deployment reports to Control: a reporter for the demo; new deployments registered automatically | Claude | done 2026-11-11: the demo registered in Control as `Demo` (audited) and its read-only reporter running; new deployments get one at C.5 |
+| C.2 | Demo keys issued and revoked in Control; the demo pulls them signed, like API keys; the demo's own owner page for them goes | Opus | prompt sent |
+| C.3 | Control on its own always-on server (smallest type the AWS plan allows), its database moved, its own tunnel route; its role may start, stop and describe the main server and run allow-listed scripts on it | Claude, owner approves | todo |
+| C.4 | Server actions from Control: start, stop, status, deploy a tagged release to a deployment, restart a service, back up now; fixed scripts under /srv/teriaq/bin, never a free shell; every action audited with who, what, result | Opus | todo |
+| C.5 | Deploy a client's service from Control: folder, secrets, agent key, compose up, tunnel route and DNS through the Cloudflare API, registration; and retire | Opus | todo |
+| C.6 | Data from Control: backups and their restore drill, an organization's purge with a receipt (absorbs 5.6) | Opus | todo |
 
 ### Phase 4: UI and UX
 | Step | Work | Executor | Status |
