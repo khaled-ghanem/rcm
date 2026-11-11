@@ -39,6 +39,9 @@ case "\$*" in
   inspect*) echo "sha256:synthetic-image" ;;
   "run --rm --network none"*) echo '{"integrity": "ok", "tables": {"claims": 4, "tenants": 2}}' ;;
   "compose exec -T api python -c import json"*) echo '{"integrity": null, "tables": {"claims": 5, "tenants": 2}}' ;;
+  *"privacy.purge --tenant hospital-held"*) echo "refused: the organization is under a retention hold" >&2; exit 2 ;;
+  *"privacy.purge --tenant hospital-a --dry-run"*) echo '{"kind": "purge", "tenant": "hospital-a", "dry_run": true, "tables": {"claims": 3, "tenants": 1}, "rows": 4, "files": {"found": 2, "removed": 0, "failed": 0}, "backups": []}' ;;
+  *"privacy.purge --tenant hospital-a --confirm hospital-a"*) echo '{"kind": "purge", "tenant": "hospital-a", "dry_run": false, "tables": {"claims": 3, "tenants": 1}, "rows": 4, "files": {"found": 2, "removed": 2, "failed": 0}, "backups": [{"name": "b.bin", "made": "2026-11-10", "ages_out": "2026-11-24"}]}' ;;
 esac
 exit 0
 EOF
@@ -173,6 +176,26 @@ grep -q -- "docker run --rm --network none --read-only" "$CALLS" && ! grep -q --
 [[ -z "$(ls -d "$TERIAQ_ROOT"/recovery/.drill-* 2>/dev/null)" ]] && ok || bad "the restored copy was left behind"
 [[ "$LAST_OUT" == *"drill: ok"* && "$LAST_OUT" == *'"backup": "rcm-20261110T000000Z.db", "ok": true'* ]] && ok || bad "drill: $LAST_OUT"
 [[ "$LAST_OUT" == *'"claims": [4, 5]'* && "$LAST_OUT" == *"tables whose count differs from live: 1"* ]] && ok || bad "drill counts: $LAST_OUT"
+
+# purge-org: an organization's tenant id, nothing else; counts only
+check 2 "purge-org without a tenant" purge-org recovery
+for tenant in "Hospital-A" "hospital a" "hospital-a;id" '$(id)' "-a" "a" "hospital-a-" "../x" "hospital_a$(printf 'x%.0s' {1..70})"; do
+  check 2 "purge-org tenant '$tenant'" purge-org recovery "" "" "$tenant"
+  untouched "purge-org tenant '$tenant'"
+done
+check 2 "a tenant on another action" restart recovery "" "" hospital-a
+untouched "a tenant on another action"
+check 2 "purge-org with a tag" purge-org recovery v1.2.3 "" hospital-a
+check 0 "purge-org" purge-org recovery "" "" hospital-a
+grep -q "privacy.purge --tenant hospital-a --dry-run" "$CALLS" && grep -q "privacy.purge --tenant hospital-a --confirm hospital-a" "$CALLS" \
+  && [[ "$(grep -n "dry-run" "$CALLS" | cut -d: -f1)" -lt "$(grep -n -- "--confirm" "$CALLS" | cut -d: -f1)" ]] && ok || bad "dry run before purge: $(cat "$CALLS")"
+[[ "$LAST_OUT" == *"dry run: 4 rows in 2 tables, 2 files"* && "$LAST_OUT" == *"purged: 4 rows in 2 tables; files removed 2, failed 0"* ]] \
+  && ok || bad "purge output: $LAST_OUT"
+[[ "$LAST_OUT" == *'"host_backups": [{"name": "rcm-20261110T000000Z.db"'* && "$LAST_OUT" == *'"ages_out": "2026-11-24"'* ]] \
+  && ok || bad "purge backups: $LAST_OUT"
+check 1 "purge-org the deployment refuses" purge-org recovery "" "" hospital-held
+[[ "$LAST_OUT" == "refused: the organization is under a retention hold" ]] && ok || bad "refusal: $LAST_OUT"
+! grep -q -- "--confirm hospital-held" "$CALLS" && ok || bad "purged after a refused dry run"
 
 # one action at a time per deployment
 mkdir -p "$TERIAQ_LOG_DIR"

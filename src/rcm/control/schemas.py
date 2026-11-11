@@ -155,6 +155,15 @@ class ServerActionIn(Strict):
         return self
 
 
+class PurgeIn(Strict):
+    """Purge one organization from one deployment: its name typed again and why."""
+
+    deployment: DeploymentName
+    tenant_id: str = Field(pattern=TENANT_ID)
+    organization_name: str = Field(min_length=1, max_length=200)
+    reason: str = Field(min_length=8, max_length=300)
+
+
 class ServiceDeployIn(Strict):
     """Deploy a service: the release tag it starts with."""
 

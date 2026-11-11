@@ -3,7 +3,7 @@
 # docker/iam/teriaq-server-action.json passes exactly four checked values). Never a free shell. Installed root-owned,
 # 0755, at /srv/teriaq/bin/teriaq-action by `make server-install` (docs/OPERATIONS.md, "Server actions").
 #
-#   teriaq-action <action> <deployment> [<tag>] [<code>]
+#   teriaq-action <action> <deployment> [<tag>] [<code>] [<tenant>]
 #
 #   status      the deployment's services, its release, the server's free memory and disk
 #   restart     restart the deployment's services
@@ -16,6 +16,9 @@
 #               at Control for the deployment's agent key; for an API service also start the gateway
 #   retire      a service only: back up, stop it (volumes and folder kept), and print where they are
 #   backups     list the deployment's backup copies (name, size, time); backup keeps the newest 14
+#   purge-org   one organization's data, with its <tenant> id: the image's own command
+#               (python -m rcm.platform.privacy.purge) counts first (dry run), then purges; counts only. The backup
+#               copies made before it still hold the organization until they age out (14 copies); nothing edits them
 #   restore-drill  restore the newest copy into a throwaway container (no network, no port), check its integrity,
 #               count every table's rows, compare them with the live database's, remove the copy; counts only
 #
@@ -33,7 +36,7 @@ umask 077
 ROOT="${TERIAQ_ROOT:-/srv/teriaq}"   # tests point it at a temporary folder; on the server it is never set
 LOGS="${TERIAQ_LOG_DIR:-/var/log/teriaq-action}"
 CONTROL_URL="${TERIAQ_CONTROL_URL:-https://control.teriaqhealth.com}"
-ACTIONS="status restart backup demo-reset deploy provision retire backups restore-drill"
+ACTIONS="status restart backup demo-reset deploy provision retire backups restore-drill purge-org"
 DEPLOYMENTS="demo recovery insights prior_auth claims documentation"
 API_SERVICES="prior_auth claims documentation"
 READY_SECONDS="${TERIAQ_READY_SECONDS:-180}"
@@ -55,8 +58,8 @@ fail() { echo "failed: $*"; exit 1; }
 is_word() { [[ " $2 " == *" $1 "* ]]; }
 
 main() {
-  [[ $# -ge 2 && $# -le 4 ]] || refuse "usage: teriaq-action <action> <deployment> [<tag>] [<code>]"
-  local action="$1" deployment="$2" tag="${3:-}" code="${4:-}"
+  [[ $# -ge 2 && $# -le 5 ]] || refuse "usage: teriaq-action <action> <deployment> [<tag>] [<code>] [<tenant>]"
+  local action="$1" deployment="$2" tag="${3:-}" code="${4:-}" tenant="${5:-}"
 
   is_word "$action" "$ACTIONS" || refuse "unknown action"
   [[ "$deployment" =~ ^[a-z_]+$ ]] && is_word "$deployment" "$DEPLOYMENTS" || refuse "no deployment called that"
@@ -69,6 +72,11 @@ main() {
     [[ "$code" =~ ^[A-Za-z0-9_-]{32}$ ]] || refuse "provision needs Control's enrollment code"
   else
     [[ -z "$code" ]] || refuse "only provision takes a code"
+  fi
+  if [[ "$action" == "purge-org" ]]; then
+    [[ "$tenant" =~ ^[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]$ ]] || refuse "purge-org needs an organization's tenant id"
+  else
+    [[ -z "$tenant" ]] || refuse "only purge-org takes a tenant"
   fi
   [[ "$action" != "demo-reset" || "$deployment" == "demo" ]] || refuse "demo-reset is for the demo only"
   [[ "$action" != "provision" && "$action" != "retire" || "$deployment" != "demo" ]] || refuse "the demo is not a service"
@@ -107,6 +115,7 @@ main() {
     backup) backup "$home" "$log"; list_backups "$home" ;;
     backups) list_backups "$home" ;;
     restore-drill) drill "$home" "$log" ;;
+    purge-org) purge_org "$home" "$tenant" "$log" ;;
     demo-reset) step "reset" "$log" docker compose restart reset; echo "reset started: about two minutes" ;;
     retire) retire "$home" "$deployment" "$log" ;;
   esac
@@ -241,6 +250,45 @@ print("RESULT " + json.dumps({"kind": "restore_drill", "backup": name, "ok": ok,
                               "integrity": restored["integrity"], "missing": missing,
                               "tables": {n: [backup.get(n), current.get(n)] for n in sorted(set(backup) | set(current))}}))
 sys.exit(0 if ok else 1)
+PY
+}
+
+# The organization's data out of this deployment: the image's own command counts first, then purges; counts only.
+purge_org() {
+  local home="$1" tenant="$2" log="$3"
+  running || fail "the API is not running (the purge runs inside it)"
+  local err dry done
+  err="$(mktemp)"
+  if ! dry="$(docker compose exec -T api python -m rcm.platform.privacy.purge --tenant "$tenant" --dry-run 2>"$err")"; then
+    echo "$(grep -m1 '^refused:' "$err" || echo "failed: the dry run did not finish (full log on the server: $log)")"
+    cat "$err" >>"$log"; rm -f "$err"
+    exit 1
+  fi
+  python3 -I -c 'import json, sys
+r = json.loads(sys.argv[1])
+print("dry run: %d rows in %d tables, %d files" % (r["rows"], len(r["tables"]), r["files"]["found"]))' "$dry"
+  if ! done="$(docker compose exec -T api python -m rcm.platform.privacy.purge --tenant "$tenant" --confirm "$tenant" 2>"$err")"; then
+    echo "$(grep -m1 '^refused:' "$err" || echo "failed: the purge did not finish (full log on the server: $log)")"
+    cat "$err" >>"$log"; rm -f "$err"
+    exit 1
+  fi
+  rm -f "$err"
+  python3 -I - "$done" "$home/backups" <<'PY'
+import json, os, sys
+
+receipt, folder = json.loads(sys.argv[1]), sys.argv[2]
+copies = []
+if os.path.isdir(folder):
+    for name in os.listdir(folder):
+        if name.endswith(".db"):
+            copies.append({"name": name, "time": int(os.stat(os.path.join(folder, name)).st_mtime)})
+copies.sort(key=lambda c: c["time"], reverse=True)
+files = receipt["files"]
+print(f"purged: {receipt['rows']} rows in {len(receipt['tables'])} tables; files removed {files['removed']}, "
+      f"failed {files['failed']}")
+print(f"still in backups: {len(receipt['backups'])} encrypted backups (each ages out on its date) and {len(copies)} "
+      "copies on this server (each goes after 14 newer copies); none is edited")
+print("RESULT " + json.dumps({**receipt, "host_backups": copies, "keep": 14}))
 PY
 }
 

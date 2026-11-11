@@ -3,7 +3,7 @@ import { useAuth } from "../app/auth";
 import { ApiError, json } from "../shared/api/client";
 import { useT } from "../shared/i18n";
 import { Dialog, Section, Table } from "./Entitlements";
-import type { DeploymentData, ServerAction, ServerActionName, ServerStatus, ServiceStatus } from "./types";
+import type { DeploymentData, Organization, PurgeReceipt, ServerAction, ServerActionName, ServerStatus, ServiceStatus } from "./types";
 import { useControlText, type Word } from "./words";
 
 /* The main server from Control (src/rcm/control/server.py): its state with Start and Stop, five allow-listed actions per
@@ -14,7 +14,7 @@ const TAG = /^v[0-9]+\.[0-9]+\.[0-9]+$/;
 const POLL_MS = 3000;
 const ACTION_WORDS: Record<ServerActionName, Word> = {
   status: "checkAction", restart: "restartAction", backup: "backupAction", "demo-reset": "resetAction", deploy: "deployAction",
-  provision: "provisionAction", retire: "retireAction", backups: "backupsAction", "restore-drill": "drillAction",
+  provision: "provisionAction", retire: "retireAction", backups: "backupsAction", "restore-drill": "drillAction", "purge-org": "purgeAction",
 };
 const STATUS_WORDS: Record<string, Word> = {
   sending: "actionSending", pending: "actionPending", in_progress: "running", success: "completed", failed: "failed",
@@ -27,6 +27,7 @@ const STATE_WORDS: Record<string, Word> = {
 const ERROR_WORDS: Record<string, Word> = {
   action_running: "actionBusy", aws_error: "awsError", server_not_configured: "serverOff", unknown_deployment: "error",
   no_subscription: "noSubscription", service_busy: "serviceBusy", service_not_running: "serviceNotRunning",
+  name_mismatch: "nameMismatch", subscription_active: "subscriptionActive", not_found: "error",
 };
 
 const SERVICE_WORDS: Record<ServiceStatus["state"], Word> = {
@@ -36,7 +37,8 @@ const SERVICE_WORDS: Record<ServiceStatus["state"], Word> = {
 const STEP_WORDS: Record<string, Word> = { provision: "stepProvision", routes: "stepRoutes", deploy: "stepDeploy", retire: "stepRetire" };
 
 type Confirm = { kind: "stop" } | { kind: "deploy"; deployment: string; tag: string }
-  | { kind: "service"; service: ServiceStatus; tag: string } | { kind: "retire"; service: ServiceStatus };
+  | { kind: "service"; service: ServiceStatus; tag: string } | { kind: "retire"; service: ServiceStatus }
+  | { kind: "purge"; deployment: string; organization: Organization; typed: string; reason: string };
 
 export default function ServerPage() {
   const t = useControlText();
@@ -45,6 +47,9 @@ export default function ServerPage() {
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [actions, setActions] = useState<ServerAction[]>([]);
   const [data, setData] = useState<DeploymentData[]>([]);
+  const [receipts, setReceipts] = useState<PurgeReceipt[]>([]);
+  const [organizations, setOrganizations] = useState<Organization[]>([]);
+  const [purge, setPurge] = useState({ deployment: "", tenant: "", typed: "", reason: "" });
   const [tags, setTags] = useState<Record<string, string>>({});
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [busy, setBusy] = useState(false);
@@ -61,6 +66,12 @@ export default function ServerPage() {
         json<{ actions?: ServerAction[] }>("/v1/control/server/actions", undefined, token),
         json<{ deployments?: DeploymentData[] }>("/v1/control/server/data", undefined, token).catch(() => ({ deployments: [] })),
       ]);
+      const [r, o] = await Promise.all([
+        json<{ receipts?: PurgeReceipt[] }>("/v1/control/server/purges", undefined, token).catch(() => ({ receipts: [] })),
+        json<{ organizations?: Organization[] }>("/v1/control/organizations", undefined, token).catch(() => ({ organizations: [] })),
+      ]);
+      setReceipts(r.receipts ?? []);
+      setOrganizations(o.organizations ?? []);
       setStatus(s);
       setActions(a.actions ?? []);
       setData(d.deployments ?? []);
@@ -71,7 +82,7 @@ export default function ServerPage() {
 
   useEffect(() => { void load(); }, [load]);
   // live progress: ask again every few seconds while an action runs or the server is changing state
-  const moving = actions.some((a) => a.running) || ["pending", "stopping", "shutting-down"].includes(status?.instance?.state ?? "")
+  const moving = actions.some((a) => a.running) || receipts.some((r) => r.status === "running") || ["pending", "stopping", "shutting-down"].includes(status?.instance?.state ?? "")
     || (status?.services ?? []).some((s) => s.state === "deploying" || s.state === "retiring");
   useEffect(() => {
     if (!moving) return;
@@ -112,6 +123,20 @@ export default function ServerPage() {
     else if (what?.kind === "deploy") void act(what.deployment, "deploy", what.tag);
     else if (what?.kind === "service") void post(`services/${what.service.service}/deploy`, { tag: what.tag });
     else if (what?.kind === "retire") void post(`services/${what.service.service}/retire`);
+    else if (what?.kind === "purge") {
+      void post("purges", { deployment: what.deployment, tenant_id: what.organization.tenant_id,
+        organization_name: what.typed, reason: what.reason }).then(() => setPurge({ deployment: "", tenant: "", typed: "", reason: "" }));
+    }
+  }
+
+  function askPurge(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const organization = organizations.find((o) => o.tenant_id === purge.tenant);
+    if (!organization || !purge.deployment) { setError(t("purgeChoose")); return; }
+    if (purge.typed.trim().toLowerCase() !== organization.name.trim().toLowerCase()) { setError(t("nameMismatch")); return; }
+    if (purge.reason.trim().length < 8) { setError(t("reasonRequired")); return; }
+    setError(null);
+    setConfirm({ kind: "purge", deployment: purge.deployment, organization, typed: purge.typed, reason: purge.reason.trim() });
   }
 
   const size = (bytes: number) => bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -120,7 +145,8 @@ export default function ServerPage() {
   const question = (what: Confirm) => what.kind === "stop" ? t("confirmStop")
     : what.kind === "deploy" ? fill(t("confirmDeploy"), { tag: what.tag, deployment: what.deployment })
     : what.kind === "service" ? fill(t("confirmService"), { service: t(what.service.service), tag: what.tag, hostname: address(what.service) })
-    : fill(t("confirmRetire"), { service: t(what.service.service) });
+    : what.kind === "retire" ? fill(t("confirmRetire"), { service: t(what.service.service) })
+    : fill(t("confirmPurge"), { organization: what.organization.name, deployment: what.deployment });
 
   if (status && !status.configured) return <><p className="ctl-hint">{t("serverHint")}</p><p className="ctl-notice">{t("serverOff")}</p></>;
   const instance = status?.instance;
@@ -186,6 +212,33 @@ export default function ServerPage() {
       </Table>
       {!data.length && <p className="ctl-empty">{t("empty")}</p>}
     </Section>
+    <Section title={t("purgeTitle")}>
+      <p className="ctl-hint">{t("purgeHint")}</p>
+      <form className="ctl-entry ctl-purge" onSubmit={askPurge}>
+        <label>{t("deployment")}<select value={purge.deployment} onChange={(e) => setPurge({ ...purge, deployment: e.target.value })}>
+          <option value="">{t("choose")}</option>{(status?.deployments ?? []).map((d) => <option key={d.name} value={d.name}>{d.name}</option>)}</select></label>
+        <label>{t("organization")}<select value={purge.tenant} onChange={(e) => setPurge({ ...purge, tenant: e.target.value })}>
+          <option value="">{t("choose")}</option>{organizations.map((o) => <option key={o.id} value={o.tenant_id}>{o.name}</option>)}</select></label>
+        <label>{t("typeName")}<input value={purge.typed} onChange={(e) => setPurge({ ...purge, typed: e.target.value })} dir="auto" autoComplete="off" /></label>
+        <label>{t("purgeReason")}<input value={purge.reason} onChange={(e) => setPurge({ ...purge, reason: e.target.value })} maxLength={300} dir="auto" autoComplete="off" /></label>
+        <footer><button className="btn btn-primary" disabled={busy || !up}>{t("purgeAction")}</button></footer>
+      </form>
+      <Table headers={[t("when"), t("actor"), t("deployment"), t("organization"), t("status"), t("removed"), t("stillInBackups")]}>
+        {receipts.map((r) => {
+          const last = [...r.backups.map((b) => b.ages_out)].sort().pop();
+          return <tr key={r.id} data-testid={`receipt-${r.tenant_id}`}>
+            <td>{moment(r.requested_at)}</td><td dir="auto">{r.requested_by}</td><td dir="ltr">{r.deployment}</td>
+            <td><bdi>{r.organization_name}</bdi> <small dir="ltr">{r.tenant_id}</small><br /><small>{r.reason}</small></td>
+            <td><span className={`ctl-state ${r.status === "done" ? "ok" : r.status === "failed" ? "critical" : "warning"}`}>{t(r.status === "done" ? "purgeDone" : r.status === "failed" ? "purgeFailed" : "running")}</span></td>
+            <td>{r.status === "done" ? <details><summary>{fill(t("purgeCounts"), { rows: String(r.rows), tables: String(Object.keys(r.tables).length), files: String(r.files.removed ?? 0), failed: String(r.files.failed ?? 0) })}</summary>
+              <ul className="ctl-list">{Object.entries(r.tables).map(([name, n]) => <li key={name} dir="ltr">{name}: {n}</li>)}</ul></details> : ""}</td>
+            <td>{r.status === "done" ? fill(t("purgeBackups"), { encrypted: String(r.backups.length), copies: String(r.host_backups.length),
+              until: last ? moment(last + "T12:00:00Z") : t("never") }) : ""}</td>
+          </tr>;
+        })}
+      </Table>
+      {!receipts.length && <p className="ctl-empty">{t("empty")}</p>}
+    </Section>
     <Section title={t("services")}>
       <Table headers={[t("name"), t("address"), t("status"), t("release"), ""]}>
         {(status?.services ?? []).map((s) => {
@@ -226,7 +279,7 @@ export default function ServerPage() {
       {!actions.length && <p className="ctl-empty">{t("empty")}</p>}
     </Section>
     {confirm && <Dialog title={t(confirm.kind === "stop" ? "stopServer" : confirm.kind === "deploy" ? "deployAction"
-      : confirm.kind === "service" ? "deployService" : "retireService")} close={() => setConfirm(null)}>
+      : confirm.kind === "service" ? "deployService" : confirm.kind === "retire" ? "retireService" : "purgeAction")} close={() => setConfirm(null)}>
       <p className="ctl-notice">{question(confirm)}</p>
       <footer className="ctl-actions"><button type="button" className="btn" onClick={() => setConfirm(null)}>{t("cancel")}</button>
         <button type="button" className="btn btn-primary" onClick={confirmed}>{t("confirm")}</button></footer>

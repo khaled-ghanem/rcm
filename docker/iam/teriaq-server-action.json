@@ -1,6 +1,6 @@
 {
   "schemaVersion": "2.2",
-  "description": "Teriaq: one allow-listed action on one deployment of the main server (scripts/server/teriaq-action). Never a free shell: the four values are checked here and again by the script.",
+  "description": "Teriaq: one allow-listed action on one deployment of the main server (scripts/server/teriaq-action). Never a free shell: the five values are checked here and again by the script.",
   "parameters": {
     "action": {
       "type": "String",
@@ -14,7 +14,8 @@
         "provision",
         "retire",
         "backups",
-        "restore-drill"
+        "restore-drill",
+        "purge-org"
       ]
     },
     "deployment": {
@@ -40,6 +41,12 @@
       "description": "Control's one-time enrollment code for provision (single use, 15 minutes); empty otherwise",
       "default": "",
       "allowedPattern": "^([A-Za-z0-9_-]{32})?$"
+    },
+    "tenant": {
+      "type": "String",
+      "description": "The organization's tenant id for purge-org; empty otherwise",
+      "default": "",
+      "allowedPattern": "^([a-z0-9][a-z0-9_-]{1,62}[a-z0-9])?$"
     }
   },
   "mainSteps": [
@@ -49,7 +56,7 @@
       "inputs": {
         "timeoutSeconds": "1800",
         "runCommand": [
-          "/srv/teriaq/bin/teriaq-action '{{ action }}' '{{ deployment }}' '{{ tag }}' '{{ code }}'"
+          "/srv/teriaq/bin/teriaq-action '{{ action }}' '{{ deployment }}' '{{ tag }}' '{{ code }}' '{{ tenant }}'"
         ]
       }
     }

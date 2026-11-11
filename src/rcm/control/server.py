@@ -95,8 +95,8 @@ def _finish(app: FastAPI, row_id: str, status: str, output: str, at: datetime, f
         finished = {"action": row.action, "deployment": row.deployment, "requested_by": row.requested_by}
     from rcm.control import data, deploys  # they send the next step through this module
 
-    if finished["action"] in ("backups", "backup", "restore-drill") and full:
-        data.record(app, finished["deployment"], finished["action"], row_id, finished["requested_by"], full)
+    if finished["action"] in ("backups", "backup", "restore-drill", "purge-org"):
+        data.record(app, finished["deployment"], finished["action"], row_id, finished["requested_by"], full, status)
     deploys.advance(app, finished["deployment"], finished["action"], status, finished["requested_by"])
 
 
@@ -118,7 +118,10 @@ def refresh(app: FastAPI, row: ServerAction) -> None:
     if status in FINAL:
         text = str(answer.get("StandardOutputContent") or "")
         error = str(answer.get("StandardErrorContent") or "")
-        _finish(app, row.id, status, masked(text + ("\n" + error if error else "")), at, full=text)
+        # The RESULT line is read on its own, strictly (rcm.control.data); the output kept with the action and in the
+        # audit leaves it out, so nothing in it reaches Control unchecked.
+        shown = "\n".join(line for line in text.splitlines() if not line.startswith("RESULT "))
+        _finish(app, row.id, status, masked(shown + ("\n" + error if error else "")), at, full=text)
     else:
         with sessions.begin() as db:
             db.execute(update(ServerAction).where(ServerAction.id == row.id, ServerAction.running.is_not(None))
@@ -133,7 +136,8 @@ def _release_stale(app: FastAPI, at: datetime) -> None:
         _finish(app, row_id, "unknown", "", at)
 
 
-def send(app: FastAPI, requested_by: str, deployment: str, action: str, tag: str = "", code: str = "") -> dict:
+def send(app: FastAPI, requested_by: str, deployment: str, action: str, tag: str = "", code: str = "",
+         tenant: str = "") -> dict:
     """Send one action through SSM Run Command with the one document: the lock row first (a second action on this
     deployment collides on `running`), then AWS, then the audit. `code` is provision's one-time enrollment code: it
     goes in the document's parameter and nowhere else (not the row, not the audit)."""
@@ -152,6 +156,8 @@ def send(app: FastAPI, requested_by: str, deployment: str, action: str, tag: str
     parameters = {"action": [action], "deployment": [deployment], "tag": [tag]}
     if code:
         parameters["code"] = [code]
+    if tenant:  # purge-org's organization (checked by rcm.control.schemas.PurgeIn and by the document's pattern)
+        parameters["tenant"] = [tenant]
     try:
         reply = client(app, "ssm").send_command(InstanceIds=[target], DocumentName=settings.control_server_document,
                                                 Parameters=parameters, Comment=f"Teriaq Control: {action} {deployment}")

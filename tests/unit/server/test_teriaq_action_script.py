@@ -25,14 +25,17 @@ def test_the_ssm_document_runs_only_the_script_with_three_checked_values():
     assert document["schemaVersion"] == "2.2"
     params = document["parameters"]
     assert params["action"]["allowedValues"] == ["status", "restart", "backup", "demo-reset", "deploy", "provision", "retire",
-                                                 "backups", "restore-drill"]
+                                                 "backups", "restore-drill", "purge-org"]
     assert params["deployment"]["allowedValues"] == ["demo", "recovery", "insights", "prior_auth", "claims", "documentation"]
     tag = re.compile(params["tag"]["allowedPattern"])
     assert tag.fullmatch("") and tag.fullmatch("v1.2.3") and not tag.fullmatch("v1.2.3;id")
     code = re.compile(params["code"]["allowedPattern"])
     assert code.fullmatch("") and code.fullmatch("A" * 32) and not code.fullmatch("A" * 31 + ";")
     assert not code.fullmatch("A" * 33) and params["code"]["default"] == ""
+    tenant = re.compile(params["tenant"]["allowedPattern"])
+    assert tenant.fullmatch("") and tenant.fullmatch("hospital-a") and params["tenant"]["default"] == ""
+    assert not any(tenant.fullmatch(t) for t in ("Hospital-A", "hospital a", "hospital-a;id", "-a", "../x"))
     (step,) = document["mainSteps"]
     assert step["action"] == "aws:runShellScript"
     assert step["inputs"]["runCommand"] == [
-        "/srv/teriaq/bin/teriaq-action '{{ action }}' '{{ deployment }}' '{{ tag }}' '{{ code }}'"]
+        "/srv/teriaq/bin/teriaq-action '{{ action }}' '{{ deployment }}' '{{ tag }}' '{{ code }}' '{{ tenant }}'"]

@@ -323,3 +323,26 @@ class RestoreDrill(Base):
     tables: Mapped[dict] = mapped_column(JSON, default=dict)  # table -> [rows in the copy, rows live]
     missing: Mapped[list] = mapped_column(JSON, default=list)
     requested_by: Mapped[str] = mapped_column(String(100), default="")
+
+
+class PurgeReceipt(Base):
+    """One organization purged from one deployment: who, when, why, and what went, as counts. Never a row's content.
+    The backups listed still hold the organization until they age out; nothing edits them (rcm.control.data)."""
+
+    __tablename__ = "control_purge_receipts"
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=identifier)
+    deployment: Mapped[str] = mapped_column(String(32), index=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    organization_id: Mapped[str] = mapped_column(String(36))
+    organization_name: Mapped[str] = mapped_column(String(200))
+    reason: Mapped[str] = mapped_column(String(300))
+    action_id: Mapped[str] = mapped_column(String(36), unique=True)
+    status: Mapped[str] = mapped_column(String(16), default="running")  # running | done | failed
+    tables: Mapped[dict] = mapped_column(JSON, default=dict)  # table -> rows deleted
+    rows: Mapped[int] = mapped_column(Integer, default=0)
+    files: Mapped[dict] = mapped_column(JSON, default=dict)  # found, removed, failed
+    backups: Mapped[list] = mapped_column(JSON, default=list)  # encrypted backups: name, made, ages_out
+    host_backups: Mapped[list] = mapped_column(JSON, default=list)  # copies on the server: name, time
+    requested_by: Mapped[str] = mapped_column(String(100))
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, index=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

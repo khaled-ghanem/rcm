@@ -22,6 +22,7 @@ function status(over: Record<string, unknown> = {}) {
 }
 
 let dataRows: unknown[] = [];
+let receiptRows: unknown[] = [];
 function control(server = status(), actions: unknown[] = [done], lang = "en", refuse?: { code: string }) {
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST" && url.startsWith("/v1/control/server/")) {
@@ -31,6 +32,8 @@ function control(server = status(), actions: unknown[] = [done], lang = "en", re
     if (url === "/v1/control/server/status") return reply(server);
     if (url === "/v1/control/server/actions") return reply({ actions });
     if (url === "/v1/control/server/data") return reply({ deployments: dataRows, drill_days: 30 });
+    if (url === "/v1/control/server/purges") return reply({ receipts: receiptRows });
+    if (url === "/v1/control/organizations") return reply({ organizations: [{ id: "o1", tenant_id: "hospital-a", name: "Al Noor Hospital", kind: "hospital", status: "active", created_at: "2026-11-01T10:00:00Z" }] });
     if (url.includes("/overview")) return reply({ finance: money, deployments: [], customers: 0, alerts: [], notifications: { configured: true, pending: 0 } });
     if (url.includes("/customers")) return reply({ customers: [] });
     if (url.includes("/finance")) return reply({ summary: money, invoices: [], contracts: [], costs: [] });
@@ -259,4 +262,52 @@ it("shows backups and drills in Arabic too", async () => {
   expect(screen.getByTestId("data-demo")).toHaveTextContent("نجحت");
   expect(within(screen.getByTestId("deployment-demo")).getByRole("button", { name: "تجربة استرجاع" })).toBeInTheDocument();
   dataRows = [];
+});
+
+// ---- purging an organization ----
+
+it("purges an organization only with its name typed again, a reason and a confirmation", async () => {
+  const fetcher = control();
+  await open();
+  const form = screen.getByRole("button", { name: "Purge the organization" }).closest("form")!;
+  fireEvent.change(within(form).getByLabelText("Deployment"), { target: { value: "demo" } });
+  fireEvent.change(within(form).getByLabelText("Organization"), { target: { value: "hospital-a" } });
+  fireEvent.change(within(form).getByLabelText("Type the organization's name again"), { target: { value: "Al Noor" } });
+  fireEvent.change(within(form).getByLabelText("Why"), { target: { value: "The X-ray report was delivered" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Purge the organization" }));
+  expect(await screen.findByText("The name does not match the organization's name in Control.")).toBeInTheDocument();
+  fireEvent.change(within(form).getByLabelText("Type the organization's name again"), { target: { value: "al noor hospital" } });
+  fireEvent.change(within(form).getByLabelText("Why"), { target: { value: "short" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Purge the organization" }));
+  expect(await screen.findByText("Write a reason of at least 8 characters.")).toBeInTheDocument();
+  fireEvent.change(within(form).getByLabelText("Why"), { target: { value: "The X-ray report was delivered" } });
+  fireEvent.click(within(form).getByRole("button", { name: "Purge the organization" }));
+  expect(screen.getByText(/Purge Al Noor Hospital from demo\? Its data is deleted there/)).toBeInTheDocument();
+  expect(posts(fetcher)).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+  await waitFor(() => expect(posts(fetcher)).toEqual([["/v1/control/server/purges", { deployment: "demo", tenant_id: "hospital-a",
+    organization_name: "al noor hospital", reason: "The X-ray report was delivered" }]]));
+});
+
+it("shows each receipt as counts and what backups still hold, never a row", async () => {
+  receiptRows = [{ id: "r1", deployment: "insights", tenant_id: "hospital-a", organization_id: "o1", organization_name: "Al Noor Hospital",
+    reason: "The X-ray report was delivered", status: "done", tables: { claims: 3, tenants: 1 }, rows: 4,
+    files: { found: 2, removed: 2, failed: 0 }, backups: [{ name: "b1.bin", made: "2026-11-10", ages_out: "2026-11-24" }],
+    host_backups: [{ name: "rcm-1.db", time: 1789000000 }], requested_by: "ad", requested_at: "2026-11-11T10:00:00Z",
+    completed_at: "2026-11-11T10:01:00Z" }];
+  control();
+  await open();
+  const row = screen.getByTestId("receipt-hospital-a");
+  expect(row).toHaveTextContent("Purged");
+  expect(row).toHaveTextContent("4 rows in 2 tables, 2 files (0 not removed)");
+  expect(row).toHaveTextContent("claims: 3");
+  expect(row).toHaveTextContent("1 encrypted backups and 1 server copies; the last ages out 24 Nov 2026");
+  receiptRows = [];
+});
+
+it("offers the purge in Arabic too", async () => {
+  control(status(), [done], "ar");
+  await open("الخادم الرئيسي");
+  expect(screen.getByRole("button", { name: "حذف بيانات الجهة" })).toBeInTheDocument();
+  expect(screen.getByLabelText("اكتب اسم الجهة مرة أخرى")).toBeInTheDocument();
 });

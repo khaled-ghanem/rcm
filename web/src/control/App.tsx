@@ -69,6 +69,8 @@ const AUDIT_ACTIONS: Record<string, [string, string]> = {
   service_running: ["Service running", "الخدمة تعمل"], service_failed: ["Service step failed", "تعثّر خطوة خدمة"],
   service_retire_requested: ["Service retire started", "بدء إيقاف خدمة"], service_retired: ["Service retired", "إيقاف خدمة"],
   restore_drill_recorded: ["Restore drill recorded", "تسجيل تجربة استرجاع"], server_result_unreadable: ["Server result not understood", "نتيجة من الخادم لم تُفهم"],
+  organization_purge_requested: ["Organization purge started", "بدء حذف بيانات جهة"], organization_purged: ["Organization purged", "حذف بيانات جهة"],
+  organization_purge_failed: ["Organization purge failed", "تعذّر حذف بيانات جهة"],
   server_action_requested: ["Server action sent", "إرسال إجراء إلى الخادم"], server_action_finished: ["Server action ended", "انتهاء إجراء على الخادم"],
   server_action_failed: ["Server action not sent", "تعذّر إرسال إجراء إلى الخادم"], server_start_requested: ["Server start", "تشغيل الخادم"],
   server_stop_requested: ["Server stop", "إيقاف الخادم"], server_start_failed: ["Server start refused", "رفض تشغيل الخادم"],
