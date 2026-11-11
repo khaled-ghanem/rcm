@@ -140,4 +140,8 @@ questions in [DECISIONS.md](DECISIONS.md). The current refactor steps are in
   /v1/batches): ml/reset_demo.py signs a token for a principal "demo-reset" that has no user account. Seen on
   the old demo server and on the main server (2026-11-11). Give the reset a real operator account in the demo
   tenant, or a service principal the API accepts, with a test.
+- The demo on the one server has no reporter, so Control does not list it: register it (`rcm.control.provision`)
+  and add a reporter to `docker/deployments/demo/compose.yml`.
+- Remove what the retired stacks left: the `rcm.booking` package and its routes, `docker/set_env.py`, the
+  `local-booking-google` target, `docker/ec2/` and `docker/demo/` (after their volumes go on 2026-11-18).
 
