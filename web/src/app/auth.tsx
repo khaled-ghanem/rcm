@@ -16,7 +16,7 @@ export interface AuthState {
   error: unknown;
   /** A session, or the second step the server asks for first (an app code, or setting the app up). */
   signIn: (username: string, password: string, console: Console) => Promise<MfaChallenge | null | void>;
-  signInDemo: (key: string) => Promise<void>;
+  signInDemo: (key: string, space?: "sample" | "own") => Promise<void>;
   /** A session the server already gave (an accepted invitation). Optional: tests build the context by hand. */
   startWith?: (session: Session) => Promise<void>;
   /** A Teriaq support session opened from the owner console: kept in this tab only (sessionStorage). */
@@ -191,10 +191,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [start]);
 
-  const demo = useCallback(async (key: string) => {
+  const demo = useCallback(async (key: string, space: "sample" | "own" = "sample") => {
     setError(null);
     try {
-      await start(await signInDemo(key));
+      await start(await signInDemo(key, space));
     } catch (e) {
       setError(e);
       throw e;

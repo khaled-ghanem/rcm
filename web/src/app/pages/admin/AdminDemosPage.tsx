@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { createDemoInvite, downloadDemoDictations, errorMessage, listDemoInvites, revokeDemoInvite, saveBlob, type DemoInvite } from "../../../shared/api/client";
+import { createDemoInvite, downloadDemoDictations, downloadTrialFile, errorMessage, listDemoInvites, listTrialFiles, revokeDemoInvite, saveBlob, type DemoInvite, type TrialFile } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
 import { ErrorBanner, Ltr, Spinner } from "../../../shared/components/Common";
 import { Icon } from "../../../shared/components/Icon";
@@ -26,6 +26,37 @@ function NewKey({ made }: { made: { key: string; name: string } }) {
 }
 
 const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+
+/** The files a key's own trial space uploaded: one download each, or all of them as a zip. */
+function TrialFiles({ invite, token, onError }: { invite: DemoInvite; token: string; onError: (e: unknown) => void }) {
+  const t = useT();
+  const fmt = useFmt();
+  const [files, setFiles] = useState<TrialFile[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    listTrialFiles(token, invite.id).then((r) => { if (live) setFiles(r.files); }).catch(onError);
+    return () => { live = false; };
+  }, [token, invite.id, onError]);
+  const save = (id: number | "all") => downloadTrialFile(token, invite.id, id).then((r) => saveBlob(r.blob, r.filename)).catch(onError);
+  return (
+    <div className="trial-files" data-testid="trial-files">
+      <strong>{t("demos.files.title", { name: invite.name })}</strong>
+      {files === null ? <Spinner label={t("common.loading")} /> : files.length === 0 ? <p className="muted">{t("demos.files.none")}</p> : (
+        <>
+          <ul>
+            {files.map((f) => (
+              <li key={f.id}>
+                <span dir="auto">{f.filename}</span> <small className="muted">{f.service} · {Math.max(1, Math.round(f.size / 1024))} KB · {fmt.dateTime(f.created_at)}</small>{" "}
+                <button type="button" className="btn btn-sm btn-quiet" onClick={() => void save(f.id)}>{t("demos.files.download")}</button>
+              </li>
+            ))}
+          </ul>
+          <button type="button" className="btn btn-sm" onClick={() => void save("all")}>{t("demos.files.all")}</button>
+        </>
+      )}
+    </div>
+  );
+}
 
 /** The dictations prospects made in the demo, as a CSV file the owner follows a trial with (one key or all). */
 function ExportDictations({ invites, token, onError }: { invites: DemoInvite[]; token: string; onError: (e: unknown) => void }) {
@@ -92,6 +123,7 @@ export function AdminDemosPage() {
   const [days, setDays] = useState(7);
   const [busy, setBusy] = useState(false);
   const [made, setMade] = useState<{ key: string; name: string } | null>(null);
+  const [openFiles, setOpenFiles] = useState<number | null>(null);
 
   const load = useCallback(() => {
     if (token) listDemoInvites(token).then((r) => { setInvites(r.invites); setTenant(r.demo_tenant); setManaged(r.managed_by_control === true); }).catch(setError);
@@ -173,9 +205,13 @@ export function AdminDemosPage() {
                       <td>{fmt.dateTime(d.expires_at)}</td>
                       <td>{d.last_used_at ? <>{fmt.dateTime(d.last_used_at)}<small className="muted" style={{ display: "block" }}>{t("demos.uses", { n: d.uses })}</small></> : <span className="muted">{t("demos.never")}</span>}</td>
                       <td><span className={`status-chip ${STATE_CHIP[d.state]}`}>{t(`demos.state.${d.state}`)}</span></td>
-                      <td>{d.state === "active" && !managed && (
-                        <button type="button" className="btn btn-sm btn-quiet" onClick={() => token && revokeDemoInvite(token, d.id).then(load).catch(setError)}>{t("demos.revoke")}</button>
-                      )}</td>
+                      <td>
+                        <button type="button" className="btn btn-sm btn-quiet" aria-expanded={openFiles === d.id}
+                          onClick={() => setOpenFiles(openFiles === d.id ? null : d.id)}>{t("demos.files.show")}</button>
+                        {d.state === "active" && !managed && (
+                          <button type="button" className="btn btn-sm btn-quiet" onClick={() => token && revokeDemoInvite(token, d.id).then(load).catch(setError)}>{t("demos.revoke")}</button>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -183,6 +219,10 @@ export function AdminDemosPage() {
             </div>
           )}
         </section>
+        {token && invites && openFiles !== null && (() => {
+          const invite = invites.find((d) => d.id === openFiles);
+          return invite ? <section className="card"><TrialFiles invite={invite} token={token} onError={setError} /></section> : null;
+        })()}
         {token && invites && invites.length > 0 && <ExportDictations invites={invites} token={token} onError={setError} />}
       </div>
     </section>

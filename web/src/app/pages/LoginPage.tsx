@@ -34,6 +34,7 @@ export function LoginPage({ console }: { console: Console }) {
   const [demo, setDemo] = useState(false);
   const [keyOpen, setKeyOpen] = useState(() => params.get("key") === "1"); // the site's "I have a demo key"
   const [demoKey, setDemoKey] = useState("");
+  const [space, setSpace] = useState<"sample" | "own">("sample");
   const admin = console === "admin";
   useTitle(t(admin ? "auth.admin.title" : "auth.title"));
   const next = safeNext(params.get("next"), admin ? "/owner" : "/");  // /owner sends a hospital's admin on to /admin
@@ -72,7 +73,7 @@ export function LoginPage({ console }: { console: Console }) {
     setBusy(true);
     setError(null);
     try {
-      await signInDemo(demoKey.trim());
+      await signInDemo(demoKey.trim(), space);
       navigate("/", { replace: true });
     } catch (err) {
       setError(err);
@@ -154,6 +155,13 @@ export function LoginPage({ console }: { console: Console }) {
                       <input id="demo-key" name="demo-key" dir="ltr" autoComplete="off" autoCapitalize="none" spellCheck={false}
                         placeholder="tq_demo_…" value={demoKey} onChange={(e) => setDemoKey(e.target.value)} autoFocus />
                     </div>
+                    <fieldset className="field demo-space" data-testid="demo-space">
+                      <legend>{t("auth.demoSpace")}</legend>
+                      <label><input type="radio" name="demo-space" value="sample" checked={space === "sample"}
+                        onChange={() => setSpace("sample")} /> {t("auth.demoSpaceSample")}</label>
+                      <label><input type="radio" name="demo-space" value="own" checked={space === "own"}
+                        onChange={() => setSpace("own")} /> {t("auth.demoSpaceOwn")}</label>
+                    </fieldset>
                     <button type="submit" className="btn btn-outline" disabled={busy || demoKey.trim().length < 8}>
                       <Icon name="play" size={16} />{t("auth.demoOpen")}
                     </button>

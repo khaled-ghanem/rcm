@@ -183,6 +183,8 @@ OWN_DOCUMENTATION = {
 SUITE_ONLY = {
     ("GET", "/v1/admin/demo-invites"), ("POST", "/v1/admin/demo-invites"),
     ("DELETE", "/v1/admin/demo-invites/{invite_id}"), ("GET", "/v1/admin/demo-invites/dictations"),
+    ("GET", "/v1/admin/demo-invites/{invite_id}/files"), ("GET", "/v1/admin/demo-invites/{invite_id}/files/all"),
+    ("GET", "/v1/admin/demo-invites/{invite_id}/files/{file_id}"),
     ("POST", "/v1/auth/demo"),
     ("GET", "/v1/batches/{batch_id}/lines/{row}/advice"), ("PUT", "/v1/batches/{batch_id}/marks"),
     ("GET", "/v1/batches/{batch_id}/requests"), ("POST", "/v1/booking"),

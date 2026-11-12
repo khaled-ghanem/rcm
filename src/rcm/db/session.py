@@ -106,7 +106,8 @@ ADDED_INDEXES = (
 KERNEL_TABLES = frozenset({
     "tenants", "platform_settings", "audit_log", "user_accounts", "auth_grants", "invitations", "sites",
     "sso_connections", "sso_logins", "support_sessions", "subscriptions", "subscription_notices", "api_keys",
-    "demo_invites", "api_usage_plans", "api_usage_buckets", "api_usage_minutes", "api_usage_operations",
+    "demo_invites", "trial_files", "api_usage_plans", "api_usage_buckets", "api_usage_minutes",
+    "api_usage_operations",
     "api_usage_subjects", "runtime_request_metrics", "operations_backups", "product_activations",
     "organization_data_policies", "privacy_requests", "privacy_file_deletions", "privacy_deletion_tombstones",
     "workspace_owners", "batches", "kb_payers", "kb_contracts", "kb_contract_prices", "kb_contract_clauses",

@@ -229,3 +229,12 @@ reports counts only.
 Tenant isolation is enforced by the application (no Postgres row-level security); web pages have no CSP; the
 six acceptance checks before real data (cross-tenant keys, the Recovery flow, prediction failures, a restore
 drill, monitoring, a release security review) are outstanding. The full list is in [BACKLOG.md](BACKLOG.md).
+
+## Demo trial spaces
+
+A demo key may open a private trial space for the prospect's own test files (owner decision, 2026-11-12). Its
+uploads are kept, encrypted, for the owner to download; every other tenant's uploads are still deleted after
+processing. The space is its own tenant: other keys and the shared demo never see it, and no external model
+provider reads it. The page tells the prospect to use test files only, never patient data; the owner relies on
+that promise, since the demo server is outside the Kingdom. Downloads are audited without content, and the space
+is purged 30 days after its key ends.

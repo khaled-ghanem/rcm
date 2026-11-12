@@ -157,7 +157,17 @@ describe("LoginPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: /I have a demo key/ }));
     await userEvent.type(screen.getByLabelText("Demo key"), " tq_demo_abcdefgh ");
     await userEvent.click(screen.getByRole("button", { name: /Open the demo/ }));
-    expect(signInDemo).toHaveBeenCalledWith("tq_demo_abcdefgh");
+    expect(signInDemo).toHaveBeenCalledWith("tq_demo_abcdefgh", "sample");
+  });
+
+  it("lets a demo key open its own private space for the prospect's test files", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => json({ demo: true })));
+    const signInDemo = vi.fn(async () => {});
+    mount(<LoginPage console="app" />, "/login?key=1", auth(null, { signInDemo }), "/login");
+    await userEvent.type(await screen.findByLabelText("Demo key"), "tq_demo_abcdefgh");
+    await userEvent.click(screen.getByLabelText(/With my own test files/));
+    await userEvent.click(screen.getByRole("button", { name: /Open the demo/ }));
+    expect(signInDemo).toHaveBeenCalledWith("tq_demo_abcdefgh", "own");
   });
 
   it("opens with the demo-key field when the site's \"I have a demo key\" sent the visitor", async () => {

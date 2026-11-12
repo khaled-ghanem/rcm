@@ -120,6 +120,7 @@ class Settings(BaseSettings):
     # real data); empty = no demo keys
     demo_tenant: str = ""
     demo_invite_days: int = Field(default=7, ge=1, le=60)  # how long a new demo key works unless the admin says otherwise
+    demo_trial_keep_days: int = Field(default=30, ge=1, le=365)  # a trial space is purged this long after its key ends
     # the public site: the company page and a contact address (the booking page and its service: below)
     site_linkedin_url: str = ""
     site_whatsapp: str = ""  # the site's WhatsApp contact, e.g. +201014689818 (only its digits are used); empty = none

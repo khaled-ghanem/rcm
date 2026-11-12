@@ -171,6 +171,8 @@ export interface ScoreResponse {
 
 export interface Me {
   user: string;
+  /** a demo key's own trial space: what it uploads is kept for Teriaq (the app says so) */
+  trial_space?: boolean;
   /** The name shown in the app (the account's display name). */
   name?: string;
   role: string;
@@ -662,7 +664,9 @@ export const isChallenge = (x: Session | MfaChallenge): x is MfaChallenge => "mf
 export const signIn = (username: string, password: string, console: "app" | "admin") =>
   json<Session | MfaChallenge>("/v1/auth/login", postJson({ username, password, console }));
 /** A demo key the admin gave after the introductory meeting opens the synthetic demo. */
-export const signInDemo = (key: string) => json<Session>("/v1/auth/demo", postJson({ key }));
+/** "sample": the shared synthetic demo; "own": the key's private trial space for its own test files. */
+export type DemoSpace = "sample" | "own";
+export const signInDemo = (key: string, space: DemoSpace = "sample") => json<Session>("/v1/auth/demo", postJson({ key, space }));
 export const getAuthOptions = () => json<{ demo: boolean }>("/v1/auth/options");
 export interface DemoInvite {
   id: number;
@@ -775,6 +779,16 @@ export async function downloadBatchResult(token: string, id: string): Promise<{ 
   const cd = res.headers.get("Content-Disposition") ?? "";
   const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
   return { blob: await res.blob(), filename: m ? decodeURIComponent(m[1]) : `result_${id}.xlsx` };
+}
+
+export interface TrialFile { id: number; service: string; filename: string; size: number; created_at: string }
+export const listTrialFiles = (token: string, inviteId: number) =>
+  json<{ files: TrialFile[] }>(`/v1/admin/demo-invites/${inviteId}/files`, undefined, token);
+export async function downloadTrialFile(token: string, inviteId: number, fileId: number | "all"): Promise<{ blob: Blob; filename: string }> {
+  const res = await request(`/v1/admin/demo-invites/${inviteId}/files/${fileId}`, undefined, token);
+  const cd = res.headers.get("Content-Disposition") ?? "";
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
+  return { blob: await res.blob(), filename: m ? decodeURIComponent(m[1]) : `trial-${inviteId}-${fileId}` };
 }
 
 export async function downloadDemoDictations(token: string, start: string, end: string, key?: string): Promise<{ blob: Blob; filename: string }> {

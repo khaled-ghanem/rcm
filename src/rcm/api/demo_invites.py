@@ -14,10 +14,10 @@ looked up by both, so each kind keeps working until it expires or is revoked.
 from __future__ import annotations
 
 import csv
-import hashlib
 import io
 import json
 import secrets
+import zipfile
 from datetime import UTC, date, datetime, time, timedelta
 
 from fastapi import Depends, FastAPI, Request
@@ -25,12 +25,13 @@ from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
+from rcm.api import demo_trials
+from rcm.api.demo_spaces import _aware, invite_hash, invite_hashes, invite_state  # noqa: F401
 from rcm.config.settings import secret_value
 from rcm.db.dictation_models import ClinicalDictationEncounter
-from rcm.db.models import AuditLog, DemoInvite
+from rcm.db.models import AuditLog, DemoInvite, TrialFile
 from rcm.jsonutil import json_safe
 from rcm.platform.errors import ApiError
-from rcm.platform.hashing import hash_identifier
 from rcm.platform.identity import User, require_role
 from rcm.platform.operations.demo_keys import pulls, refuse_if_managed
 
@@ -43,25 +44,6 @@ class InviteIn(BaseModel):
     organization: str = Field(default="", max_length=150)
     email: str = Field(default="", max_length=200)
     days: int | None = Field(default=None, ge=1, le=60)
-
-
-def invite_hash(key: str, secret: str) -> str:
-    return hash_identifier(key.strip(), f"{secret}:demo-key")
-
-
-def invite_hashes(key: str, secret: str) -> tuple[str, str]:
-    """What a typed key may be stored as: the deployment's HMAC (a key made here) or its SHA-256 (made in Control)."""
-    return invite_hash(key, secret), hashlib.sha256(key.strip().encode()).hexdigest()
-
-
-def _aware(at: datetime) -> datetime:
-    return at if at.tzinfo else at.replace(tzinfo=UTC)  # SQLite gives naive datetimes back
-
-
-def invite_state(row: DemoInvite, now: datetime | None = None) -> str:
-    if row.revoked_at is not None:
-        return "revoked"
-    return "expired" if _aware(row.expires_at) <= (now or datetime.now(UTC)) else "active"
 
 
 def _row(row: DemoInvite) -> dict:
@@ -134,20 +116,22 @@ def register_demo_invite_routes(app: FastAPI) -> None:
                 select(DemoInvite).where(DemoInvite.tenant_id == user.tenant_id))}
             if key is not None:
                 keys = {who: k for who, k in keys.items() if k.prefix == key}
+            spaces = [settings.demo_tenant] + [demo_trials.trial_tenant(k.id) for k in keys.values()]
             rows = db.scalars(select(ClinicalDictationEncounter).where(
-                ClinicalDictationEncounter.tenant_id == settings.demo_tenant,
+                ClinicalDictationEncounter.tenant_id.in_(spaces),
                 ClinicalDictationEncounter.created_by.in_(list(keys) or [""]),
                 ClinicalDictationEncounter.created_at >= since, ClinicalDictationEncounter.created_at < until,
             ).order_by(ClinicalDictationEncounter.created_at)).all()
             out = io.StringIO()
             sheet = csv.writer(out)
-            sheet.writerow(["created_at", "demo_key", "person", "organization", "status", "language", "duration_s",
+            sheet.writerow(["created_at", "demo_key", "person", "organization", "space", "status", "language", "duration_s",
                             "payer", "department", "dictation", "clinical_form", "suggested_diagnoses",
                             "suggested_procedures", "approved_codes", "structured_by"])
             for e in rows:
                 k = keys[e.created_by]
                 sheet.writerow([
-                    _aware(e.created_at).isoformat(), k.prefix, k.name, k.organization, e.status, e.language or "",
+                    _aware(e.created_at).isoformat(), k.prefix, k.name, k.organization,
+                    "own" if demo_trials.is_trial(e.tenant_id) else "sample", e.status, e.language or "",
                     "" if e.duration_s is None else round(e.duration_s, 1), e.payer_id or "", e.department or "",
                     (e.raw_transcription or {}).get("text", ""),
                     json.dumps(e.clinical_form_json or {}, ensure_ascii=False),
@@ -162,3 +146,68 @@ def register_demo_invite_routes(app: FastAPI) -> None:
         name = f"teriaq-demo-dictations-{start.isoformat()}-to-{end.isoformat()}.csv"
         return Response("﻿" + out.getvalue(), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})
+
+    def _own_invite(request: Request, user: User, invite_id: int) -> DemoInvite:
+        if not request.app.state.settings.demo_tenant:
+            raise ApiError(404, "no_demo", "No demo is offered on this server")
+        with request.app.state.sessions() as db:
+            invite = db.get(DemoInvite, invite_id)
+            if invite is None or invite.tenant_id != user.tenant_id:
+                raise ApiError(404, "not_found", "Demo key not found")
+            db.expunge(invite)
+            return invite
+
+    def _audit(request: Request, user: User, invite_id: int, what: str, files: int) -> None:
+        with request.app.state.sessions() as db:
+            db.add(AuditLog(tenant_id=user.tenant_id, user_id=user.user_id, action="demo_trial_files_downloaded",
+                            object_type="demo_invite", object_id=str(invite_id), detail={"what": what, "files": files}))
+            db.commit()
+
+    def _filename(row: TrialFile) -> str:
+        name = "".join(c if c.isalnum() or c in "._- " else "_" for c in row.filename).strip() or "upload"
+        return f"{row.id}-{name}"[:150]
+
+    @app.get("/v1/admin/demo-invites/{invite_id}/files")
+    def list_trial_files(invite_id: int, request: Request, user: User = Depends(require_role("admin"))):
+        """The files a key's own trial space uploaded, newest first (their names and sizes, not their content)."""
+        _own_invite(request, user, invite_id)
+        with request.app.state.sessions() as db:
+            rows = db.scalars(select(TrialFile).where(TrialFile.invite_id == invite_id,
+                                                      TrialFile.tenant_id == demo_trials.trial_tenant(invite_id))
+                              .order_by(TrialFile.id.desc())).all()
+            return {"files": [json_safe({"id": r.id, "service": r.service, "filename": r.filename, "size": r.size,
+                                         "created_at": r.created_at}) for r in rows]}
+
+    @app.get("/v1/admin/demo-invites/{invite_id}/files/all")
+    def download_all_trial_files(invite_id: int, request: Request, user: User = Depends(require_role("admin"))):
+        """Every file of a key's trial space in one zip, each in a folder named after its service."""
+        invite = _own_invite(request, user, invite_id)
+        settings = request.app.state.settings
+        with request.app.state.sessions() as db:
+            rows = db.scalars(select(TrialFile).where(TrialFile.invite_id == invite_id,
+                                                      TrialFile.tenant_id == demo_trials.trial_tenant(invite_id))
+                              .order_by(TrialFile.id)).all()
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+            for row in rows:
+                archive.writestr(f"{row.service}/{_filename(row)}", demo_trials.read_kept(settings, row))
+        _audit(request, user, invite_id, "all", len(rows))
+        label = "".join(c if c.isalnum() else "-" for c in (invite.organization or invite.name)).strip("-") or "trial"
+        return Response(out.getvalue(), media_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="teriaq-trial-{label}.zip"',
+                                 "Cache-Control": "no-store"})
+
+    @app.get("/v1/admin/demo-invites/{invite_id}/files/{file_id}")
+    def download_trial_file(invite_id: int, file_id: int, request: Request,
+                            user: User = Depends(require_role("admin"))):
+        _own_invite(request, user, invite_id)
+        with request.app.state.sessions() as db:
+            row = db.get(TrialFile, file_id)
+            if row is None or row.invite_id != invite_id or row.tenant_id != demo_trials.trial_tenant(invite_id):
+                raise ApiError(404, "not_found", "File not found")
+            db.expunge(row)
+        content = demo_trials.read_kept(request.app.state.settings, row)
+        _audit(request, user, invite_id, str(file_id), 1)
+        return Response(content, media_type="application/octet-stream",
+                        headers={"Content-Disposition": f'attachment; filename="{_filename(row)}"',
+                                 "Cache-Control": "no-store"})

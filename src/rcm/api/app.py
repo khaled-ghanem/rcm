@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from rcm.adapters.canonical import CanonicalRequest
 from rcm.admin import branches
 from rcm.advice.service import AdviceService
+from rcm.api import demo_trials
 from rcm.api.admin_routes import register_admin_routes
 from rcm.api.api_keys import register_api_key_routes
 from rcm.api.auth_routes import register_auth_routes
@@ -142,6 +143,9 @@ async def _demo_key_pull(app: FastAPI) -> AsyncIterator[None]:
     if demo_keys.pulls(app.state.settings):
         threading.Thread(target=demo_keys.run, args=(app.state.settings, app.state.sessions, stop), daemon=True,
                          name="demo-key-pull").start()
+    if app.state.settings.demo_tenant:  # prospects' own trial spaces end some days after their keys (rcm.api.demo_trials)
+        threading.Thread(target=demo_trials.run_retention, args=(app.state.settings, app.state.sessions, stop),
+                         daemon=True, name="demo-trial-retention").start()
     try:
         yield
     finally:
@@ -212,6 +216,8 @@ def create_app(
             seed_library(app.state.sessions)  # drafts are never used until approved
         except Exception as exc:
             log.error("criteria card seed failed: %s", type(exc).__name__)
+    if settings.demo_tenant:  # a copy of every file a prospect's own trial space uploads (rcm.api.demo_trials)
+        app.add_middleware(demo_trials.KeepTrialUploads)
     if settings.cors_origins:  # credentials: the sign-in cookies (rcm.api.grants) when the web app is on another origin
         app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
                            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
@@ -360,6 +366,8 @@ def create_app(
                 "products": shown,
                 "subscriptions": [json_safe(a.as_dict(today)) for s, a in access.items()
                                   if s in products and (s in shown or not a.usable)],
+                # a prospect's own trial space in the demo: the app says its uploads are kept (rcm.api.demo_trials)
+                "trial_space": demo_trials.is_trial(user.tenant_id),
                 "platform_owner": bool(settings.platform_tenant) and user.tenant_id == settings.platform_tenant
                 and user.role == "admin" and user.console == "admin",
                 "support": _support_info(db, user.support) if user.support else None,

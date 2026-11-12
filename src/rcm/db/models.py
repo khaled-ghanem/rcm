@@ -363,6 +363,25 @@ class DemoInvite(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
+class TrialFile(Base):
+    """A file a prospect uploaded in their own trial space (tenant `trial-<demo key id>`, rcm.api.demo_trials): the
+    original is kept encrypted in the deployment's file store so the owner can download it after the trial. Only a
+    trial space keeps originals; every other tenant's uploads are still deleted after processing."""
+
+    __tablename__ = "trial_files"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    invite_id: Mapped[int] = mapped_column(Integer, index=True)
+    service: Mapped[str] = mapped_column(String(32))
+    path: Mapped[str] = mapped_column(String(300))  # the route template the file came through
+    filename: Mapped[str] = mapped_column(String(255))
+    size: Mapped[int] = mapped_column(Integer)
+    sha256: Mapped[str] = mapped_column(String(64))
+    stored_as: Mapped[str] = mapped_column(String(300))  # under <data_dir>/trial-files/<tenant>/
+    created_by: Mapped[str] = mapped_column(String(100))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class ApiKey(Base):
     """A key a hospital system uses to call the machine endpoints (scoring, the claim check). Only an HMAC of the key is
     kept; the key itself is shown once, when it is made."""
