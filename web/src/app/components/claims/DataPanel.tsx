@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { uploadClaimsFile, type UploadKind } from "../../../shared/api/claims";
+import { uploadClaimsFile, uploadDoneKeys, type UploadKind } from "../../../shared/api/claims";
 import { errorMessage } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
 import { useT, type MsgKey } from "../../../shared/i18n";
@@ -24,7 +24,7 @@ function UploadCard({ kind, canEdit, onLoaded }: { kind: UploadKind; canEdit: bo
     setDone(null);
     try {
       const r = await uploadClaimsFile(token, kind, file, replace);
-      setDone(t(`data.done.${kind}` as MsgKey, r as Record<string, number>));
+      setDone(uploadDoneKeys(kind, r).map((m) => t(m.key as MsgKey, m.values)).join(" "));
       onLoaded();
     } catch (e) {
       setError(e);

@@ -10,6 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from rcm.claims.context import ItemContext
+from rcm.codes import dental
 from rcm.localize.glossary import document_name
 
 HIGH, MEDIUM, INFO = "high", "medium", "info"
@@ -17,6 +18,30 @@ VALIDATION = "NPHIES-VALIDATION"  # rejected by NPHIES itself, before any payer 
 CODING = "CODING"  # an internal coding check, not a payer reason
 MN_ALERT_RATE = 0.2
 SOON_DAYS = 5
+# the dental charting checks (rcm.codes.dental): the fix in English and Arabic, filled with the finding's values
+DENTAL_TEXT = {
+    dental.BAD_TOOTH: (
+        "{value} is not an FDI tooth number (permanent teeth 11 to 48, primary teeth 51 to 85): correct the tooth "
+        "before sending.",
+        "{value} ليس رقم سن في نظام FDI (الأسنان الدائمة من 11 إلى 48 واللبنية من 51 إلى 85): صحّح رقم السن قبل الإرسال."),
+    dental.BAD_SURFACE: (
+        "{value} is not a tooth surface (M mesial, O occlusal, D distal, B buccal, L lingual, I incisal): correct "
+        "the surfaces before sending.",
+        "{value} ليس رمز سطح سن (M أنسي، O إطباقي، D وحشي، B شدقي، L لساني، I قاطع): صحّح الأسطح قبل الإرسال."),
+    dental.FRONT_OCCLUSAL: (
+        "Tooth {tooth} is a front tooth: it has an incisal edge (I), not an occlusal surface (O). Check the tooth "
+        "number or the surface.",
+        "السن {tooth} سن أمامي: له حافة قاطعة (I) وليس له سطح إطباقي (O). راجع رقم السن أو السطح."),
+    dental.BACK_INCISAL: (
+        "Tooth {tooth} is a back tooth: it has an occlusal surface (O), not an incisal edge (I). Check the tooth "
+        "number or the surface.",
+        "السن {tooth} سن خلفي: له سطح إطباقي (O) وليس له حافة قاطعة (I). راجع رقم السن أو السطح."),
+    dental.EXTRA_SURFACES: (
+        "{billed:g} additional surface(s) are billed, but the record lists {recorded} surface(s) on tooth {tooth}: "
+        "the first goes with the one-surface code, so at most {allowed} more can be billed.",
+        "عدد الأسطح الإضافية المفوترة {billed:g}، لكن السجل يذكر {recorded} سطحًا للسن {tooth}: السطح الأول يُفوتر برمز "
+        "السطح الواحد، فلا يُفوتر أكثر من {allowed} سطحًا إضافيًا."),
+}
 
 
 @dataclass
@@ -93,6 +118,9 @@ def _problems(c: ItemContext) -> list[Problem]:
     if c.sbs_best:
         add(CODING, MEDIUM, f"The service name reads as SBS {c.sbs_best}, not {c.sbs_code}: check the coding.",
             f"اسم الخدمة يطابق رمز SBS {c.sbs_best} وليس {c.sbs_code}: راجع الترميز.")
+    for finding in c.dental:
+        en, ar = DENTAL_TEXT[finding["kind"]]
+        add(CODING, MEDIUM, en.format(**finding), ar.format(**finding))
     if c.mn_rate is not None and c.mn_rate >= MN_ALERT_RATE and not c.justified_in_attachments:
         if c.justified_in_record:
             add("MN-1-1", MEDIUM, "The record documents why this service was needed: attach that note.",

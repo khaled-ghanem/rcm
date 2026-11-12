@@ -128,6 +128,9 @@ OWNER_BY_CODE = {"BE-1-4": "approvals", "BE-1-5": "approvals", "AD-2-6": "approv
 OWNER_BY_FAMILY = {"MN": "documentation", "SE": "documentation", "CV": "coverage", "AD": "billing", "BE": "billing"}
 CACHE_SIZE = 32  # triages kept (tenant x branches x revision)
 CACHE_TTL_SECONDS = 15  # bound in-place edits and time-based urgency even when aggregate row IDs do not change
+# a large work list takes long to sort: it is kept for this many times what it took, so a page is not rebuilt at every
+# click (a change to the claims, answers, papers or packages still rebuilds it at once: the revision is the key)
+CACHE_TTL_FACTOR, CACHE_TTL_MAX_SECONDS = 20, 600
 REFERENCE = re.compile(r"(?=[A-Z0-9\-_/]*\d)[A-Z0-9][A-Z0-9\-_/]{3,}")  # an approval reference: has a digit
 SHEET_COLUMNS = ("claim", "item", "payer", "service", "code", "meaning", "amount", "expected", "deadline", "queue",
                  "bucket", "pathway", "action", "paper", "why", "look_for", "owner", "status")
@@ -551,14 +554,14 @@ class TriageService:
         self.sessions, self.client, self.reviewer_client = sessions, client, reviewer_client
         self.secret = secret  # the per-case date shift of the patient-data scrubber (rcm.recovery_agent.phi)
         self.data_dir = Path(data_dir if data_dir is not None else get_settings().data_dir)  # the papers' own files
-        self._cache: OrderedDict[tuple, tuple[float, list[dict]]] = OrderedDict()
+        self._cache: OrderedDict[tuple, tuple[float, list[dict], float]] = OrderedDict()
         self._lock = Lock()
 
     def items(self, tenant: str, sites: frozenset[int] | None = None, *, refresh: bool = False) -> list[dict]:
         with self.sessions() as db:
             key = (tenant, tuple(sorted(sites)) if sites is not None else None, today(), revision(db, tenant))
             with self._lock:
-                if not refresh and key in self._cache and time.monotonic() - self._cache[key][0] < CACHE_TTL_SECONDS:
+                if not refresh and key in self._cache and time.monotonic() - self._cache[key][0] < self._cache[key][2]:
                     self._cache.move_to_end(key)
                     return deepcopy(self._cache[key][1])
             refs = _cut_claims(db, tenant, sites)
@@ -569,6 +572,7 @@ class TriageService:
             small_sar = float(recovery_settings(db, tenant)["small_sar"])
             rates = outcomes.learned_rates(db, tenant)  # the organization's own answered appeals, once there are enough
             tables = benefits.tables(db, tenant)
+        started = time.monotonic()
         windows = Toolbox(self.sessions, tenant).resubmission_windows()
         out: list[dict] = []
         for ref in refs:
@@ -577,8 +581,9 @@ class TriageService:
                                queries, tables)
         priority.annotate(out, learned=lambda payer, code: rates.get((payer, code)))
         out = priority.order(out)
+        keep = min(CACHE_TTL_MAX_SECONDS, max(CACHE_TTL_SECONDS, CACHE_TTL_FACTOR * (time.monotonic() - started)))
         with self._lock:
-            self._cache[key] = (time.monotonic(), deepcopy(out))
+            self._cache[key] = (time.monotonic(), deepcopy(out), keep)
             while len(self._cache) > CACHE_SIZE:
                 self._cache.popitem(last=False)
         return out

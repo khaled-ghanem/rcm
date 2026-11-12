@@ -42,14 +42,48 @@ def test_claims_load_with_answers_and_hashed_members(real_sessions):
     assert ingest.member_key("1234567890", "h2", SECRET) != ingest.member_key("1234567890", "h1", SECRET)
 
 
-def test_reload_needs_replace(real_sessions):
+def test_the_same_sheet_twice_changes_nothing_and_replace_loads_afresh(real_sessions):
     frame = table(CLAIMS_CSV.replace("X-RAY WRIST,2,,", "X-RAY WRIST,2,150,"))
     ingest.ingest_claims(real_sessions, "h1", "u1", frame, SECRET)
-    with pytest.raises(KbError, match="replace"):
-        ingest.ingest_claims(real_sessions, "h1", "u1", frame, SECRET)
+    again = ingest.ingest_claims(real_sessions, "h1", "u1", frame, SECRET)
+    assert again == {"claims": 0, "items": 0, "replaced": 0, "updated": 0, "unchanged": 2}
+    with real_sessions() as db:
+        assert len(db.scalars(select(ClaimItem)).all()) == 3 and len(db.scalars(select(ClaimDecision)).all()) == 2
     assert ingest.ingest_claims(real_sessions, "h1", "u1", frame, SECRET, replace=True)["replaced"] == 2
     with real_sessions() as db:
         assert len(db.scalars(select(ClaimItem)).all()) == 3
+
+
+def test_next_months_sheet_adds_only_what_is_new_and_keeps_the_papers(real_sessions):
+    """Claims still open come again in the next sheet: a new claim, a new line and a new answer are added; what is on
+    file (its lines, its first answer, an uploaded paper) stays, and no money is counted twice."""
+    first = table(CLAIMS_CSV.replace("X-RAY WRIST,2,,", "X-RAY WRIST,2,150,"))
+    ingest.ingest_claims(real_sessions, "h1", "u1", first, SECRET)
+    ingest.add_document(real_sessions, "h1", "u1", "C-1", "clinical_note", "Note", "History\nPolyuria.", attached=False)
+    second = table(
+        "claim_ref,payer,member_id,service_date,service_code,service_name,quantity,unit_price,outcome,approved_amount,"
+        "reason_codes,decided_on\n"
+        "C-1,Bupa Arabia,1234567890,2025-03-01,LAB1,HBA1C,1,120,approved,120,,2025-04-25\n"   # answered after appeal
+        "C-1,Bupa Arabia,1234567890,2025-03-01,LAB2,LIPID PROFILE,1,400,approved,400,,2025-03-20\n"  # as on file
+        "C-1,Bupa Arabia,1234567890,2025-03-01,LAB3,FERRITIN,1,90,denied,0,MN-1-1,2025-03-20\n"  # a line not on file
+        "C-7,Tawuniya,555,2025-04-02,XR9,X-RAY KNEE,1,200,denied,0,SE-1-6,2025-04-20\n")  # a new claim
+    out = ingest.ingest_claims(real_sessions, "h1", "u1", second, SECRET)
+    assert out == {"claims": 1, "items": 2, "replaced": 0, "updated": 1, "unchanged": 0}
+    with real_sessions() as db:
+        c1 = db.scalar(select(Claim).where(Claim.claim_ref == "C-1"))
+        items = db.scalars(select(ClaimItem).where(ClaimItem.claim_id == c1.id).order_by(ClaimItem.seq)).all()
+        assert [(i.seq, i.service_code) for i in items] == [(1, "LAB1"), (2, "LAB2"), (3, "LAB3")]
+        rounds = db.scalars(select(ClaimDecision).where(ClaimDecision.claim_id == c1.id)
+                            .order_by(ClaimDecision.item_seq, ClaimDecision.round)).all()
+        assert [(d.item_seq, d.round, d.outcome) for d in rounds] == [
+            (1, 1, "denied"), (1, 2, "approved"), (2, 1, "approved"), (3, 1, "denied")]
+        assert db.scalar(select(ClaimDocument).where(ClaimDocument.claim_id == c1.id)) is not None  # the paper stays
+    # an older answer than the one on file, or the same sheet again, adds nothing
+    stale = second.copy()
+    stale.loc[stale.index[0], ["outcome", "approved_amount", "decided_on"]] = ["partial", "60", "2025-03-25"]
+    assert ingest.ingest_claims(real_sessions, "h1", "u1", stale, SECRET)["unchanged"] == 2
+    assert ingest.ingest_claims(real_sessions, "h1", "u1", second, SECRET) == {
+        "claims": 0, "items": 0, "replaced": 0, "updated": 0, "unchanged": 2}
 
 
 @pytest.mark.parametrize(("change", "message"), [
@@ -121,3 +155,139 @@ def test_prod_needs_a_data_key(real_sessions, monkeypatch):
     monkeypatch.setattr(settings_module.get_settings(), "data_key", "")
     with pytest.raises(KbError, match="RCM_DATA_KEY"):
         ingest.ingest_coverage(real_sessions, "h1", "u1", table("member_id,payer,policy_start,policy_end\n1,BUPA,2025-01-01,2025-02-01\n"), SECRET)
+
+
+SPLIT_SHEET = (
+    "Claim No,Payer,Service Date,Service Code,Qty,Gross Amount,Discount,Patient Share,Net Amount,Approved Amount,"
+    "Status,Rejection Reason\n"
+    "S-1,BUPA,2025-03-04,LAB1,1,1000,100,180,900,0,Rejected,MN-1-1 not justified\n"
+    "S-1,BUPA,2025-03-04,LAB2,1,500,50,90,450,360,Approved,\n")
+
+
+def mapped(text: str) -> pd.DataFrame:
+    from rcm.claims import mapping
+
+    raw = ingest.read_table(text.encode("utf-8"), "sheet.csv", keep_headers=True)
+    proposal = mapping.propose(raw, "claims")
+    return mapping.apply(raw, "claims", proposal.mapping, proposal.date_order)
+
+
+def test_the_denied_money_is_the_payers_share_and_the_split_is_kept_on_the_item(real_sessions):
+    from rcm.recovery_agent.intake import denied_items
+    from rcm.recovery_agent.tools import Toolbox
+
+    out = ingest.ingest_claims(real_sessions, "h1", "u1", mapped(SPLIT_SHEET), SECRET)
+    assert out["amount_basis"] == {"net_less_patient_share": 2}
+    with real_sessions() as db:
+        first, second = db.scalars(select(ClaimItem).order_by(ClaimItem.seq)).all()
+        assert (first.amount, first.unit_price) == (720.0, 900.0)
+        assert first.details == {"gross_amount": 1000.0, "discount": 100.0, "patient_share": 180.0,
+                                 "amount_basis": "net_less_patient_share"}
+        assert second.amount == 360.0
+    denied = denied_items(Toolbox(real_sessions, "h1").get_case("S-1"))
+    # the paid line is not a denial, and the denied one is at stake for what the payer owed, not the list price
+    assert [(d.item.seq, d.at_stake) for d in denied] == [(1, 720.0)]
+
+
+def test_our_own_template_with_the_money_split_is_reduced_the_same_way(real_sessions):
+    text = ("claim_ref,payer,service_date,service_code,quantity,gross_amount,discount,patient_share,denied_amount,"
+            "outcome,decided_on\nT-1,BUPA,2025-03-04,LAB1,1,1000,100,180,300,partial,2025-03-20\n")
+    out = ingest.ingest_claims(real_sessions, "h1", "u1", table(text), SECRET)
+    assert out["amount_basis"] == {"gross_less_deductions": 1}
+    with real_sessions() as db:
+        item, decision = db.scalar(select(ClaimItem)), db.scalar(select(ClaimDecision))
+        assert (item.amount, item.unit_price, decision.approved_amount) == (720.0, 900.0, 420.0)
+    bad = text.replace("1000,100,180,300", "100,80,50,")
+    with pytest.raises(KbError, match="row 2: the discount and the patient share are more than the amount"):
+        ingest.ingest_claims(real_sessions, "h1", "u1", table(bad.replace("T-1", "T-2").replace("partial", "denied")), SECRET)
+
+
+def test_an_empty_or_non_finite_amount_is_refused_never_stored(real_sessions):
+    frame = mapped("claim no,payer,service date,service code,amount,status\nC-1,BUPA,2025-03-04,X,100,Rejected\n"
+                   "C-2,BUPA,2025-03-04,Y,,Rejected\n")
+    with pytest.raises(KbError, match="row 3: unit_price or amount is required"):
+        ingest.ingest_claims(real_sessions, "h1", "u1", frame, SECRET)
+    # a float column holds NaN where a cell was empty: read as empty, not as an amount
+    nan = pd.DataFrame({"claim_ref": ["N-1"], "payer": ["BUPA"], "service_date": ["2025-03-04"], "service_code": ["X"],
+                        "quantity": [1.0], "amount": [float("nan")]})
+    with pytest.raises(KbError, match="unit_price or amount is required"):
+        ingest.ingest_claims(real_sessions, "h1", "u1", nan, SECRET)
+    with pytest.raises(KbError, match="amount must be a number"):
+        ingest.ingest_claims(real_sessions, "h1", "u1", table(
+            "claim_ref,payer,service_date,service_code,quantity,amount\nN-2,BUPA,2025-03-04,X,1,inf\n"), SECRET)
+    with real_sessions() as db:
+        assert db.scalars(select(Claim)).all() == []
+
+
+def test_a_nphies_answer_is_stored_on_the_same_basis_as_the_items_claimed_amount(real_sessions):
+    """`eligible` still holds the patient's share; an item claimed without that share is compared with `benefit`."""
+    import copy
+    import json
+    from pathlib import Path
+
+    from rcm.adapters import nphies
+
+    bundle = json.loads((Path(__file__).parents[2] / "data" / "nphies" / "claim-response.json").read_text())
+    bundle = copy.deepcopy(bundle)
+    response = next(e["resource"] for e in bundle["entry"] if e["resource"]["resourceType"] == "ClaimResponse")
+    first = next(i for i in response["item"] if i["itemSequence"] == 1)
+    first["extension"][0]["valueCodeableConcept"]["coding"][0]["code"] = "partial"
+    for adj in first["adjudication"]:  # the payer recognises 3,000 of which the patient owes 600: it pays 2,400
+        code = adj["category"]["coding"][0]["code"]
+        if code in ("eligible", "copay", "benefit"):
+            adj["amount"]["value"] = {"eligible": 3000, "copay": 600, "benefit": 2400}[code]
+    content = json.dumps(bundle).encode()
+    split = ("claim_ref,payer,service_date,service_code,quantity,item_seq,gross_amount,discount,patient_share\n"
+             "req_3085,BUPA,2023-12-01,A,1,1,5000,0,1000\nreq_3085,BUPA,2023-12-01,B,1,2,300,0,0\n")
+    ingest.ingest_claims(real_sessions, "h1", "u1", table(split), SECRET)
+    plain = "claim_ref,payer,service_date,service_code,quantity,item_seq,amount\nreq_3085,BUPA,2023-12-01,A,1,1,5000\n"
+    ingest.ingest_claims(real_sessions, "h2", "u1", table(plain), SECRET)
+    nphies.import_messages(real_sessions, "h1", "u1", content)
+    nphies.import_messages(real_sessions, "h2", "u1", content)
+    with real_sessions() as db:
+        def approved(tenant: str) -> float:
+            return db.scalar(select(ClaimDecision.approved_amount).join(Claim, Claim.id == ClaimDecision.claim_id)
+                             .where(Claim.tenant_id == tenant, ClaimDecision.item_seq == 1))
+
+        assert approved("h1") == 2400.0  # claimed 4,000 from the payer: 1,600 is at stake, not the patient's 600
+        assert approved("h2") == 3000.0  # one amount of unknown make-up: compared with `eligible`, as before
+    assert nphies.import_messages(real_sessions, "h1", "u1", content)["already_stored"] == 2
+
+
+def test_a_late_filing_denial_is_not_answered_with_a_date_nobody_gave(real_sessions):
+    """A sheet without a submission date: the claim's `submitted_on` only stands in, so the agent says nothing about
+    when it was filed and a person decides; with the date in the sheet the same denial is argued."""
+    from rcm.recovery_agent.intake import denied_items
+    from rcm.recovery_agent.playbooks import Investigator
+    from rcm.recovery_agent.tools import Toolbox
+
+    def finding(ref: str):
+        tools = Toolbox(real_sessions, "h1")
+        case = tools.get_case(ref)
+        return case, Investigator(tools, case).investigate(denied_items(case)[0])
+
+    head = "claim_ref,payer,service_date,service_code,quantity,amount,outcome,approved_amount,reason_codes,decided_on"
+    ingest.ingest_claims(real_sessions, "h1", "u1", table(
+        f"{head}\nF-1,BUPA,2025-03-01,X,1,100,denied,0,AD-2-5,2025-03-20\n"), SECRET)
+    case, unknown = finding("F-1")
+    assert case.submission_known is False and "submission date not on file" in case.evidence.summary
+    assert unknown.action == "human_review" and "no submission date" in unknown.note and unknown.note_ar
+    ingest.ingest_claims(real_sessions, "h1", "u1", table(
+        f"{head},submitted_on\nF-2,BUPA,2025-03-01,X,1,100,denied,0,AD-2-5,2025-03-20,2025-03-10\n"
+        "F-3,BUPA,2025-03-12,X,1,100,denied,0,AD-2-5,2025-03-20,2025-03-05\n"), SECRET)
+    case, known = finding("F-2")
+    assert case.submission_known and known.action == "appeal" and "9 days after the service" in known.note
+    _case, backwards = finding("F-3")  # a submission before the service: the dates are wrong, nothing is argued
+    assert backwards.action == "human_review" and "before the service date" in backwards.note
+    # the date arriving in a later sheet fills the gap
+    ingest.ingest_claims(real_sessions, "h1", "u1", table(
+        f"{head},submitted_on\nF-1,BUPA,2025-03-01,X,1,100,denied,0,AD-2-5,2025-03-20,2025-03-08\n"), SECRET)
+    assert finding("F-1")[1].action == "appeal"
+
+
+def test_many_claims_in_one_sheet_load_and_merge_without_a_long_query(real_sessions):
+    rows = "\n".join(f"V-{i},BUPA,2025-03-01,X,1,10,denied,0,MN-1-1,2025-03-20" for i in range(1200))
+    text = f"claim_ref,payer,service_date,service_code,quantity,amount,outcome,approved_amount,reason_codes,decided_on\n{rows}\n"
+    assert ingest.ingest_claims(real_sessions, "h1", "u1", table(text), SECRET)["claims"] == 1200
+    assert ingest.ingest_claims(real_sessions, "h1", "u1", table(text), SECRET)["unchanged"] == 1200
+    assert ingest.ingest_claims(real_sessions, "h1", "u1", table(text), SECRET, replace=True)["replaced"] == 1200

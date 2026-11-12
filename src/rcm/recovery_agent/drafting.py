@@ -269,8 +269,12 @@ def _statements(case: CaseView, denied: DeniedItem, f: Finding, marks: _Marks) -
                       f"{marks(doc)}.")
             ar.append(f"المستند المطلوب {doc.data['doc_ref']} ({document_name(doc.data['doc_type'], 'ar')}) مرفق {marks(doc)}.")
     if "necessity_documented" in keys:
+        quoted: set[str] = set()
         for sec in _kind(f, "document"):
             quote = _quote(sec.data.get("quote") or sec.data["text"])
+            if quote in quoted:  # one sentence that answers two criteria is quoted once
+                continue
+            quoted.add(quote)
             en.append(f"The record documents the indication: \"{quote}\" {marks(sec)}.")
             ar.append(f"يوثق الملف الطبي المبرر الطبي: «{quote}» {marks(sec)}.")
     return en, ar

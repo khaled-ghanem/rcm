@@ -104,8 +104,10 @@ def case_from_payload(payload: dict, tenant_id: str, secret: str) -> CaseView:
         amount = raw.get("amount")
         unit = float(unit) if unit is not None else round(float(amount) / qty, 2)
         amount = float(amount) if amount is not None else round(unit * qty, 2)
+        details = {k: raw[k] for k in ("tooth", "surface") if raw.get(k)}  # dental charting, when the system sends it
         items.append(ItemView(int(raw.get("seq") or n), str(raw["service_code"]).strip(), raw.get("service_name") or "",
-                              raw.get("service_category") or "", qty, unit, amount, [], raw.get("sbs_code") or None))
+                              raw.get("service_category") or "", qty, unit, amount, [], raw.get("sbs_code") or None,
+                              details))
     docs = [DocView(f"DOC-{ref}-P{n}", d["doc_type"], d.get("title") or d["doc_type"], bool(d.get("attached", True)),
                     sections_of(d["text"])) for n, d in enumerate(payload.get("documents") or [], start=1)]
     pa_refs = [str(p).strip() for p in payload.get("pa_refs") or [] if str(p).strip()]

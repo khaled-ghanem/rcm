@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from rcm.advice.llm import UNTRUSTED, LlmClient, LlmError, data_block
+from rcm.codes.dental import FDI
 from rcm.dictation.facts import vital_signs
 from rcm.explain.nphies import reason_name
 from rcm.localize.glossary import document_name
@@ -103,10 +104,11 @@ DETECT: dict[str, re.Pattern] = {k: re.compile(p, re.I) for k, p in {
               r"titrat|doubl)\w*\s+(the\s+)?(dose|dosage)\b|\bnew (indication|diagnosis|episode|complaint|symptoms?)\b|"
               r"\bswitched\b|\bexacerbation\b|\bacute(ly)?\b|\bemergency\b|\blost\s+(his|her|the)?\s*(medication|"
               r"supply|tablets|prescription)\b|(تغيير|تعديل|زيادة|زياده|رفع|خفض)\s+(ال)?(جرعة|جرعه)|حالة حادة|حاله حاده|طارئ",
-    # the specialty paths (C25-C27). A tooth by its number: FDI two digits (11-48, primary 51-85) after "tooth", "#" or
-    # before its surfaces ("36 MOD"), or a quadrant and position ("LL6")
-    "tooth": r"\b(tooth|teeth)\s*(no\.?|number|#)?\s*:?\s*[1-8][1-8]\b|#\s?[1-8][1-8]\b|\b[1-8][1-8]\s?(MOD|MO|DO|OD|OL|DL|"
-             r"BL|MB|DB|MOB|MODB|MODL)\b|\b(UR|UL|LR|LL)\s?[1-8]\b|(السن|الضرس|سن|ضرس)\s*(رقم\s*)?[1-8][1-8]",
+    # the specialty paths (C25-C27). A tooth by its number: FDI two digits (11-48, primary 51-85; rcm.codes.dental, so
+    # 19, 67 or 88 name no tooth) after "tooth", "#" or before its surfaces ("36 MOD"), or a quadrant and position
+    # ("LL6")
+    "tooth": rf"\b(tooth|teeth)\s*(no\.?|number|#)?\s*:?\s*{FDI}\b|#\s?{FDI}\b|\b{FDI}\s?(MOD|MO|DO|OD|OL|DL|"
+             rf"BL|MB|DB|MOB|MODB|MODL)\b|\b(UR|UL|LR|LL)\s?[1-8]\b|(السن|الضرس|سن|ضرس)\s*(رقم\s*)?{FDI}(?!\d)",
     "dental_finding": r"\bcaries\b|carious|\bdecay\b|pulpitis|pulp (exposure|necrosis|involvement)|necrotic pulp|"
                       r"periapical (radiolucency|lesion|abscess|periodontitis|rarefaction)|apical periodontitis|"
                       r"radiolucen\w*|tender(ness)? (to|on) percussion|\bTTP\b|positive (to )?percussion|percussion "

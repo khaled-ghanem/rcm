@@ -139,7 +139,7 @@ NAMED = (
      "operative_report"),
     (re.compile(r"discharge summary|ملخص (ال)?خروج", re.I), "discharge_summary"),
     (re.compile(r"vital signs?|vitals\b|العلامات الحيوية", re.I), "vital_signs"),
-    (re.compile(r"radiolog|imaging|x-?ray (report|film)|\bCT\b|\bMRI\b|ultrasound report|تقرير (ال)?أشعة|الاشعة|الأشعة",
+    (re.compile(r"radiolog|imaging|x-?rays?\b|\bCT\b|\bMRI\b|ultrasound report|تقرير (ال)?أشعة|الاشعة|الأشعة|أشعة|اشعة",
                 re.I), "radiology_report"),
     (re.compile(r"\blab(oratory)?\b|investigation results?|test results?|تحاليل|التحليل|نتيجة (ال)?تحليل|المختبر", re.I),
      "lab_result"),

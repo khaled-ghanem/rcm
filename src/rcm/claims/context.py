@@ -17,6 +17,7 @@ from datetime import date
 
 from sqlalchemy import select
 
+from rcm.codes import dental
 from rcm.codes.matcher import SbsMatcher
 from rcm.codes.sbs import ACTIVE, looks_like_sbs
 from rcm.codes.sbs import catalog as sbs_catalog
@@ -68,11 +69,14 @@ class ItemContext:
     sbs_status: str | None = None  # active | not_active | bad_format | not_checked; None when no SBS code is known
     sbs_suggestions: list[str] = field(default_factory=list)  # active codes of the same stem, for a retired code
     sbs_best: str | None = None  # the code the matcher is sure the service name means, when it is not sbs_code
+    # what is wrong with the line's tooth and surfaces as charted (rcm.codes.dental): [{"kind", ...values}]
+    dental: list[dict] = field(default_factory=list)
 
     def as_row(self) -> dict:
         row = asdict(self)
         for name in ("required_docs", "missing_docs", "pa_available", "sbs_suggestions"):
             row[name] = "|".join(getattr(self, name))
+        row["dental"] = "|".join(d["kind"] for d in self.dental)
         return row
 
 
@@ -164,8 +168,20 @@ def build_context(tools: Toolbox, case: CaseView, as_of: date | None = None, his
         ctx = _item_context(tools, case, item, as_of, history, threshold, window, window_known, exclusions,
                             required, followup_days, policy, emergency, total, services, attached)
         _standard_code(ctx, item, case.service_date, codes or {}, matcher)
+        _dental(ctx, item)
         out.append(ctx)
     return out
+
+
+def _dental(ctx: ItemContext, item: ItemView) -> None:
+    """The line's tooth and surfaces, when the sheet or the hospital's system gave them, read against the FDI numbers
+    and, for an "each additional surface" code, against the quantity billed."""
+    tooth, surface = (item.details or {}).get("tooth"), (item.details or {}).get("surface")
+    if tooth in (None, "") and surface in (None, ""):
+        return
+    entry = sbs_catalog().get(ctx.sbs_code) if ctx.sbs_code else None
+    found = dental.check(tooth, surface, entry.get("description") if entry else None, item.quantity)
+    ctx.dental = [{"kind": f.kind, **f.values} for f in found]
 
 
 def _standard_code(ctx: ItemContext, item: ItemView, on: date, codes: dict[str, list[str]],

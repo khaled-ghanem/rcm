@@ -57,6 +57,9 @@ class ItemIn(BaseModel):
     quantity: float = Field(gt=0, le=10_000)
     unit_price: float | None = Field(default=None, ge=0)
     amount: float | None = Field(default=None, ge=0)
+    # dental lines: the tooth by its FDI number and the surfaces treated, checked before the claim goes
+    tooth: str | None = Field(default=None, max_length=40)
+    surface: str | None = Field(default=None, max_length=40)
 
     @model_validator(mode="after")
     def _price(self) -> ItemIn:
@@ -171,7 +174,7 @@ def register_claims_routes(app: FastAPI) -> None:
 
         def run() -> dict:
             try:
-                frame = ingest.read_table(content, file.filename or "", keep_headers=True)
+                frame = ingest.read_table(content, file.filename or "", keep_headers=True, kind=kind)
                 with request.app.state.sessions() as db:
                     sig = mapping.signature([str(c) for c in frame.columns])
                     row = saved_profile(db, user.tenant_id, kind, sig)
@@ -207,12 +210,12 @@ def register_claims_routes(app: FastAPI) -> None:
 
         def canonical() -> tuple:
             """The sheet in our layout, and what the mapper did (None when it was already ours)."""
-            plain = ingest.read_table(content, file.filename or "")
+            plain = ingest.read_table(content, file.filename or "", kind=kind)
             required = {"claims": ingest.CLAIM_REQUIRED, "approvals": ingest.APPROVAL_REQUIRED,
                         "coverage": ingest.COVERAGE_REQUIRED, "responses": ("claim_ref", "item_seq", "outcome", "decided_on")}[kind]
             if fields is None and set(required) <= set(plain.columns):
-                return plain, None
-            raw = ingest.read_table(content, file.filename or "", keep_headers=True)
+                return mapping.tidy(plain, kind), None
+            raw = ingest.read_table(content, file.filename or "", keep_headers=True, kind=kind)
             sig = mapping.signature([str(c) for c in raw.columns])
             if fields is not None:
                 try:
@@ -260,6 +263,8 @@ def register_claims_routes(app: FastAPI) -> None:
             except mapping.MappingError as exc:
                 raise kb.KbError(str(exc)) from exc
             out = load(frame)
+            if frame.attrs.get("left_out"):  # blank rows, totals and credit lines left out; lines under merged cells
+                out = {**out, "left_out": frame.attrs["left_out"]}
             if how is not None and how["save"]:
                 remember(how)
             if how is None:  # our own template: loaded as it is

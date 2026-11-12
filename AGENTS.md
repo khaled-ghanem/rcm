@@ -64,8 +64,8 @@ in web. CI (`.github/workflows/ci.yml`) runs pytest on Python 3.12 and the web t
   Each service's routes live under `src/rcm/products/`, not here.
 - `batch/`: Excel/CSV upload, scoring jobs, result workbook, worklist, encrypted file storage (`storage.py`).
 - `booking/`: the marketing site's booking service (Google Calendar, PayPal, Paymob, page views).
-- `claims/`: claims uploads, column mapping, scrubber, claims risk model, ClaimsService.
-- `codes/`: SBS V3 and ICD-10-AM catalogues, name matcher, code mapping review queue.
+- `claims/`: claims uploads, column mapping, claimed amount (`money.py`), scrubber, risk model, ClaimsService.
+- `codes/`: SBS V3 and ICD-10-AM catalogues, name matcher, code mapping review queue, dental charting (FDI).
 - `config/`: `settings.py`, every `RCM_*` setting.
 - `control/`: the Control application (`create_control_app`), its own database, provisioning, alerts.
 - `data/`: `claims_parser.py` (the one normalizer), schema and leakage list, datasets, file and national

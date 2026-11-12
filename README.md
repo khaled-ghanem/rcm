@@ -47,3 +47,4 @@ worker and the booking service); `make local-docker-stop` stops them. `make help
 | [docs/BACKLOG.md](docs/BACKLOG.md) | Open items by service |
 | [docs/DATA_REQUESTS.md](docs/DATA_REQUESTS.md) | Data a hospital provides and where it goes |
 | [docs/reports/](docs/reports/) | Generated evaluation reports (written by the `ml/` scripts) |
+| [docs/FABLE_5_2_AUDIT_AND_FIX_REPORT.md](docs/FABLE_5_2_AUDIT_AND_FIX_REPORT.md) | The 2026-11-12 audit: findings, fixes, what is open |

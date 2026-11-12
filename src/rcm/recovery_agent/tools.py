@@ -14,6 +14,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, timedelta
+from typing import Literal
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -104,6 +105,9 @@ class CaseView:
     # the hospital's own numbers and the visit's people ({"mrn", "visit", "doctor", "sex", "age"}), decrypted: for the
     # treating doctor's card and the records pull list only, never in a letter
     identifiers: dict = field(default_factory=dict)
+    # False when the sheet gave no submission date and `submitted_on` only stands in for it: nothing is said about
+    # when the claim was filed
+    submission_known: bool = True
 
     def item(self, seq: int) -> ItemView:
         return next(i for i in self.items if i.seq == seq)
@@ -155,11 +159,14 @@ class Toolbox:
                 documents=[DocView(d.doc_ref, d.doc_type, d.title, d.doc_ref in (claim.attachments or []), list(d.sections or []))
                            for d in docs],
                 evidence=Evidence(ev.claim_id(claim.claim_ref), "claim",
-                                  f"Claim {claim.claim_ref}: service on {claim.service_date}, submitted on {claim.submitted_on}, "
-                                  f"approval references {', '.join(claim.pa_refs or []) or 'none'}.",
+                                  f"Claim {claim.claim_ref}: service on {claim.service_date}, "
+                                  + (f"submitted on {claim.submitted_on}, " if claim.submission_known is not False
+                                     else "submission date not on file, ")
+                                  + f"approval references {', '.join(claim.pa_refs or []) or 'none'}.",
                                   {"service_date": claim.service_date, "submitted_on": claim.submitted_on,
                                    "pa_refs": list(claim.pa_refs or []), "lag_days": (claim.submitted_on - claim.service_date).days}),
                 identifiers=dict(claim.identifiers or {}),
+                submission_known=claim.submission_known is not False,
             )
         self._log("get_case", [view.evidence.id])
         return view
@@ -331,10 +338,18 @@ class Toolbox:
     def claim_history(self, member_key: str, payer: str, service_code: str, exclude: str | None = None) -> list[Evidence]:
         """Earlier and later claims of this member with the same service and their latest adjudication."""
         with self.sessions() as db:
-            rows = db.execute(select(Claim, ClaimItem).join(ClaimItem, ClaimItem.claim_id == Claim.id).where(
-                Claim.tenant_id == self.tenant, Claim.member_key == member_key, Claim.payer == payer,
-                ClaimItem.service_code == service_code)).all()
-            out = [self._item_evidence(db, c, i) for c, i in rows if c.claim_ref != exclude]
+            rows = [(c, i) for c, i in db.execute(
+                select(Claim, ClaimItem).join(ClaimItem, ClaimItem.claim_id == Claim.id).where(
+                    Claim.tenant_id == self.tenant, Claim.member_key == member_key, Claim.payer == payer,
+                    ClaimItem.service_code == service_code)).all() if c.claim_ref != exclude]
+            # the latest answer of every line in one read per 500 claims (a frequent patient has a long history)
+            latest: dict[tuple[int, int], ClaimDecision] = {}
+            ids = sorted({c.id for c, _i in rows})
+            for start in range(0, len(ids), 500):
+                for d in db.scalars(select(ClaimDecision).where(ClaimDecision.claim_id.in_(ids[start:start + 500]))
+                                    .order_by(ClaimDecision.round)):
+                    latest[(d.claim_id, d.item_seq)] = d
+            out = [self._item_evidence(db, c, i, latest.get((c.id, i.seq), False)) for c, i in rows]
         self._log("claim_history", [e.id for e in out])
         return sorted(out, key=lambda e: e.data["service_date"])
 
@@ -388,9 +403,16 @@ class Toolbox:
         return stats
 
     @staticmethod
-    def _item_evidence(db: Session, claim: Claim, item: ClaimItem) -> Evidence:
-        decision = db.scalar(select(ClaimDecision).where(ClaimDecision.claim_id == claim.id, ClaimDecision.item_seq == item.seq)
-                             .order_by(ClaimDecision.round.desc()).limit(1))
+    def _item_evidence(db: Session, claim: Claim, item: ClaimItem,
+                       known: ClaimDecision | Literal[False] | None = None) -> Evidence:
+        """`known`: the line's latest answer when the caller already read it (False: it has none); None: read it."""
+        decision: ClaimDecision | None
+        if known is None:
+            decision = db.scalar(select(ClaimDecision).where(ClaimDecision.claim_id == claim.id,
+                                                             ClaimDecision.item_seq == item.seq)
+                                 .order_by(ClaimDecision.round.desc()).limit(1))
+        else:
+            decision = known or None
         outcome = decision.outcome if decision else "pending"
         paid = decision.approved_amount if decision else 0.0
         return Evidence(ev.item_id(claim.claim_ref, item.seq), "item",

@@ -79,3 +79,15 @@ def test_labelled_phrases_on_the_built_catalogue():
     top1 = sum(m.search(r["phrase"], 1)[0].code == r["code"] for r in rows) / len(rows)
     top3 = sum(r["code"] in [c.code for c in m.search(r["phrase"], 3)] for r in rows) / len(rows)
     assert top1 >= 0.9 and top3 >= 0.95, (top1, top3)
+
+
+def test_a_prolapsed_disc_is_a_disc_displacement_not_an_injury():
+    codes = [
+        {"code": "M51.2", "description": "Other specified intervertebral disc displacement", "parent": "M51", "assignable": True},
+        {"code": "S33.0", "description": "Traumatic rupture of lumbar intervertebral disc", "parent": "S33", "assignable": True},
+        {"code": "M46.36", "description": "Infection of intervertebral disc (pyogenic), lumbar region", "parent": "M46", "assignable": True},
+    ]
+    matcher = IcdMatcher(IcdCatalog(codes, {"origin": "test"}))
+    for phrase in ("Lumbar disc prolapse", "herniated lumbar disc", "slipped disc"):
+        assert matcher.search(phrase)[0].code == "M51.2", phrase
+    assert matcher.search("traumatic rupture of lumbar disc")[0].code == "S33.0"  # an injury said as one stays one

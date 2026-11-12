@@ -47,6 +47,13 @@ def test_a_dental_line_asks_for_the_tooth_and_what_was_found_on_it():
     assert not negative.sufficient and negative.missing == ["dental_finding"]  # findings denied are not findings
     arabic = found(request, "السن رقم 46: تسوس عميق مع ألم عند الطرق.", rct.service_name)
     assert arabic.sufficient
+    # a number that names no tooth in the FDI system does not identify the tooth (67 and 88 used to pass)
+    for wrong in ("Tooth 67: deep caries reaching the pulp, tender to percussion.", "#88 deep caries, tender to percussion.",
+                  "السن رقم 67: تسوس عميق مع ألم عند الطرق."):
+        no_tooth = found(request, wrong, rct.service_name)
+        assert not no_tooth.sufficient and no_tooth.missing == ["tooth"], wrong
+    primary = found(request, "Tooth 55: deep caries reaching the pulp, tender to percussion.", rct.service_name)
+    assert primary.sufficient
 
 
 # ---- C25: pharmacy ---------------------------------------------------------------------------------------------------------

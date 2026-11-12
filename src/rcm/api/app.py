@@ -18,8 +18,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
+from starlette.concurrency import run_in_threadpool
 
+from rcm.adapters import sheet as sheet_adapter
 from rcm.adapters.canonical import CanonicalRequest
 from rcm.admin import branches
 from rcm.advice.service import AdviceService
@@ -47,6 +50,7 @@ from rcm.db.member_history import member_history
 from rcm.db.models import Batch, ScoredLine, SupportSession, Tenant, UserAccount
 from rcm.db.review import record_unseen
 from rcm.db.session import create_schema, make_engine, make_session_factory, schema_profile
+from rcm.db.world_models import UploadProfile
 from rcm.dictation.service import DictationService
 from rcm.jsonutil import json_safe  # noqa: F401  (re-exported)
 from rcm.localize.factory import make_localizer
@@ -397,6 +401,25 @@ def create_app(
             db.add(Tenant(id=user.tenant_id, name=user.tenant_id))
             db.commit()
         suffix = suffix_for(file.filename)
+        # a hospital's own sheet (other headers, a title row, merged cells) is rewritten in the export layout with the
+        # column mapper and the layouts this organization confirmed; the export itself is stored as it came
+        def saved_layout(signature: str) -> dict | None:
+            try:
+                with request.app.state.sessions() as own:
+                    profile = own.scalar(select(UploadProfile).where(
+                        UploadProfile.tenant_id == user.tenant_id, UploadProfile.kind == "claims",
+                        UploadProfile.signature == signature))
+            except SQLAlchemyError:  # a deployment whose database has no saved layouts (Insights alone)
+                return None
+            return None if profile is None else {"mapping": profile.mapping.get("fields", {}),
+                                                 "date_order": profile.mapping.get("date_order"), "name": profile.name}
+
+        try:
+            converted = await run_in_threadpool(sheet_adapter.to_export, content, file.filename or "", saved_layout)
+        except sheet_adapter.LayoutError as exc:
+            raise ApiError(422, "layout_not_recognized", str(exc), [exc.proposal] if exc.proposal else []) from exc
+        if converted is not None:
+            content, suffix = converted[0], ".xlsx"
         site = branches.upload_site(db, user.tenant_id, branches.reach(db, user, [service_of(kind)]), site_id)  # its branch
         batch = Batch(tenant_id=user.tenant_id, filename=(file.filename or "upload")[:255], created_by=user.user_id, lang=lang,
                       kind=kind, site_id=site)
