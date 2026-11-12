@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { previewClaimsFile, uploadClaimsFile, type ColumnChoice, type MappingPreview, type UploadKind } from "../../../shared/api/claims";
+import { previewClaimsFile, uploadClaimsFile, uploadDoneKeys, type ColumnChoice, type MappingPreview, type UploadKind } from "../../../shared/api/claims";
 import { errorMessage, LocalError } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
 import { ErrorBanner, Spinner } from "../../../shared/components/Common";
@@ -40,7 +40,7 @@ export function ClaimsFileDrop({ table, fhir = false, onLoaded, title, hint, rep
     setError(null);
     try {
       const result = await uploadClaimsFile(token, kind, file, replace && kind === "claims", choice);
-      setDone(t(`data.done.${kind}` as MsgKey, result as Record<string, number>));
+      setDone(uploadDoneKeys(kind, result).map((m) => t(m.key as MsgKey, m.values)).join(" "));
       setAsking(null);
       onLoaded?.(kind, result);
     } catch (e) {

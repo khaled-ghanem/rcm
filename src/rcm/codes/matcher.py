@@ -317,11 +317,16 @@ def rerank(name: str, candidates: list[Candidate], client, category: str | None 
         return None
     listing = "\n".join(f"{c.code}: {c.description} [{c.block_title}]" for c in candidates)
     prompt = f"Service name: {name}\nCategory: {category or 'unknown'}\nCandidates:\n{listing}"
+    allowed = {c.code for c in candidates}
+    # the answer's own shape allows the candidates' codes and nothing else (a provider that enforces the schema cannot
+    # write another code); the check below stays for the providers that do not
+    schema = {**RERANK_SCHEMA, "properties": {
+        "codes": {"type": "array", "maxItems": 6, "items": {"type": "string", "enum": sorted(allowed)}},
+        "confidence": {"type": "number"}}}
     try:
-        answer = json.loads(client.generate_json(RERANK_SYSTEM, prompt, RERANK_SCHEMA))
+        answer = json.loads(client.generate_json(RERANK_SYSTEM, prompt, schema))
     except Exception:  # any provider or parsing failure: keep the ranked list
         return None
-    allowed = {c.code for c in candidates}
     codes = [c for c in answer.get("codes") or [] if c in allowed]
     confidence = float(answer.get("confidence") or 0.0)
     return (list(dict.fromkeys(codes)), max(0.0, min(confidence, 1.0))) if codes else None

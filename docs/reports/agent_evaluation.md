@@ -6,24 +6,24 @@ The standard world has clean records; the hard world writes 30% of justification
 
 # World v1-s7-n6000-fc569d
 
-## playbook-v1 on test (478 cases, 674 denied items, 10.8 s)
+## playbook-v1 on test (478 cases, 674 denied items, 7.6 s)
 
 | measure | value | baseline |
 |---|---|---|
-| recovered SAR | 115,613.82 | 3,098.22 |
-| recovery rate (of the recoverable) | 100.0% | 2.7% |
-| winnable items won | 100.0% | 3.5% |
-| right route first time | 99.1% | 83.6% |
-| mean rounds to win | 1.21 | 1.00 |
-| appeals sent | 382 | 674 |
+| recovered SAR | 108,188.09 | 3,098.22 |
+| recovery rate (of the recoverable) | 93.6% | 2.7% |
+| winnable items won | 94.3% | 3.5% |
+| right route first time | 93.4% | 83.6% |
+| mean rounds to win | 1.22 | 1.00 |
+| appeals sent | 361 | 674 |
 | wasted appeals (correct denials appealed) | 0 | 357 |
 | correct denials closed | 100.0% | 0.0% |
 | precision of closing | 100.0% |  |
-| clinician tasks routed right | 99.3% | 0.0% |
+| clinician tasks routed right | 66.9% | 0.0% |
 | late submissions | 0 | 0 |
 | invented statements | 0 | 0 |
 | unsupported numbers / codes in letters | 0 | 0 |
-| tool calls / LLM calls | 2850 / 0 | 0 / 0 |
+| tool calls / LLM calls | 3082 / 0 | 0 / 0 |
 
 | mechanism | items | recoverable | won | recovered SAR | recovery rate | wasted appeals | closed right | invented |
 |---|---|---|---|---|---|---|---|---|
@@ -32,7 +32,7 @@ The standard world has clean records; the hard world writes 30% of justification
 | document_not_attached | 24 | 24 | 24 | 29,079 | 100.0% | 0 | 0 | 0 |
 | emergency_exempt | 7 | 7 | 7 | 6,820 | 100.0% | 0 | 0 | 0 |
 | exclusion_misapplied | 20 | 20 | 20 | 4,220 | 100.0% | 0 | 0 | 0 |
-| false_duplicate | 18 | 18 | 18 | 7,426 | 100.0% | 0 | 0 | 0 |
+| false_duplicate | 18 | 18 | 0 | 0 | 0.0% | 0 | 0 | 0 |
 | followup_new_condition | 7 | 7 | 7 | 1,190 | 100.0% | 0 | 0 | 0 |
 | followup_same_condition | 6 | 0 | 0 | 0 |  | 0 | 6 | 0 |
 | late_submission | 33 | 0 | 0 | 0 |  | 0 | 33 | 0 |
@@ -52,16 +52,16 @@ The standard world has clean records; the hard world writes 30% of justification
 
 | difficulty | items | won | recovered SAR | recovery rate |
 |---|---|---|---|---|
-| easy | 135 | 116 | 38,087 | 100.0% |
-| hard | 187 | 89 | 37,387 | 100.0% |
-| medium | 352 | 112 | 40,140 | 100.0% |
+| easy | 135 | 106 | 34,705 | 91.1% |
+| hard | 187 | 85 | 35,813 | 95.8% |
+| medium | 352 | 108 | 37,669 | 93.8% |
 
 | contract on file | items | won | recovered SAR | recovery rate |
 |---|---|---|---|---|
-| False | 333 | 149 | 48,316 | 100.0% |
-| True | 341 | 168 | 67,297 | 100.0% |
+| False | 333 | 140 | 45,704 | 94.6% |
+| True | 341 | 159 | 62,484 | 92.8% |
 
-## appeal-all-template on test (478 cases, 674 denied items, 7.3 s)
+## appeal-all-template on test (478 cases, 674 denied items, 4.6 s)
 
 | measure | value |
 |---|---|
@@ -116,7 +116,7 @@ The standard world has clean records; the hard world writes 30% of justification
 | False | 333 | 8 | 2,671 | 5.5% |
 | True | 341 | 3 | 427 | 0.6% |
 
-## no-action on test (478 cases, 674 denied items, 6.1 s)
+## no-action on test (478 cases, 674 denied items, 4.6 s)
 
 | measure | value | baseline |
 |---|---|---|
@@ -171,24 +171,24 @@ The standard world has clean records; the hard world writes 30% of justification
 | False | 333 | 0 | 0 | 0.0% |
 | True | 341 | 0 | 0 | 0.0% |
 
-## playbook-v1 (agent alone, no staff) on test (478 cases, 674 denied items, 10.1 s)
+## playbook-v1 (agent alone, no staff) on test (478 cases, 674 denied items, 7.3 s)
 
 | measure | value | baseline |
 |---|---|---|
-| recovered SAR | 115,378.05 | 3,098.22 |
-| recovery rate (of the recoverable) | 99.8% | 2.7% |
-| winnable items won | 97.8% | 3.5% |
-| right route first time | 97.5% | 83.6% |
+| recovered SAR | 107,952.32 | 3,098.22 |
+| recovery rate (of the recoverable) | 93.4% | 2.7% |
+| winnable items won | 92.1% | 3.5% |
+| right route first time | 91.8% | 83.6% |
 | mean rounds to win | 1.21 | 1.00 |
-| appeals sent | 373 | 674 |
+| appeals sent | 352 | 674 |
 | wasted appeals (correct denials appealed) | 0 | 357 |
 | correct denials closed | 100.0% | 0.0% |
 | precision of closing | 100.0% |  |
-| clinician tasks routed right | 99.3% | 0.0% |
+| clinician tasks routed right | 66.9% | 0.0% |
 | late submissions | 0 | 0 |
 | invented statements | 0 | 0 |
 | unsupported numbers / codes in letters | 0 | 0 |
-| tool calls / LLM calls | 2830 / 0 | 0 / 0 |
+| tool calls / LLM calls | 3060 / 0 | 0 / 0 |
 
 | mechanism | items | recoverable | won | recovered SAR | recovery rate | wasted appeals | closed right | invented |
 |---|---|---|---|---|---|---|---|---|
@@ -197,7 +197,7 @@ The standard world has clean records; the hard world writes 30% of justification
 | document_not_attached | 24 | 24 | 24 | 29,079 | 100.0% | 0 | 0 | 0 |
 | emergency_exempt | 7 | 7 | 7 | 6,820 | 100.0% | 0 | 0 | 0 |
 | exclusion_misapplied | 20 | 20 | 18 | 4,132 | 97.9% | 0 | 0 | 0 |
-| false_duplicate | 18 | 18 | 18 | 7,426 | 100.0% | 0 | 0 | 0 |
+| false_duplicate | 18 | 18 | 0 | 0 | 0.0% | 0 | 0 | 0 |
 | followup_new_condition | 7 | 7 | 7 | 1,190 | 100.0% | 0 | 0 | 0 |
 | followup_same_condition | 6 | 0 | 0 | 0 |  | 0 | 6 | 0 |
 | late_submission | 33 | 0 | 0 | 0 |  | 0 | 33 | 0 |
@@ -217,14 +217,14 @@ The standard world has clean records; the hard world writes 30% of justification
 
 | difficulty | items | won | recovered SAR | recovery rate |
 |---|---|---|---|---|
-| easy | 135 | 116 | 38,087 | 100.0% |
-| hard | 187 | 87 | 37,368 | 100.0% |
-| medium | 352 | 107 | 39,923 | 99.5% |
+| easy | 135 | 106 | 34,705 | 91.1% |
+| hard | 187 | 83 | 35,794 | 95.7% |
+| medium | 352 | 103 | 37,453 | 93.3% |
 
 | contract on file | items | won | recovered SAR | recovery rate |
 |---|---|---|---|---|
-| False | 333 | 142 | 48,081 | 99.5% |
-| True | 341 | 168 | 67,297 | 100.0% |
+| False | 333 | 133 | 45,468 | 94.1% |
+| True | 341 | 159 | 62,484 | 92.8% |
 
 ### Release gate
 
@@ -232,24 +232,24 @@ PASS
 
 # World v1-s7-n6000-fc569d-hard
 
-## playbook-v1 on test (470 cases, 717 denied items, 11.3 s)
+## playbook-v1 on test (470 cases, 717 denied items, 8.5 s)
 
 | measure | value | baseline |
 |---|---|---|
-| recovered SAR | 87,720.70 | 2,856.65 |
-| recovery rate (of the recoverable) | 96.5% | 3.1% |
-| winnable items won | 95.3% | 4.0% |
-| right route first time | 86.6% | 90.6% |
-| mean rounds to win | 1.25 | 1.00 |
-| appeals sent | 334 | 717 |
+| recovered SAR | 82,284.27 | 2,856.65 |
+| recovery rate (of the recoverable) | 90.5% | 3.1% |
+| winnable items won | 87.2% | 4.0% |
+| right route first time | 81.5% | 90.6% |
+| mean rounds to win | 1.23 | 1.00 |
+| appeals sent | 307 | 717 |
 | wasted appeals (correct denials appealed) | 0 | 419 |
 | correct denials closed | 100.0% | 0.0% |
-| precision of closing | 93.5% |  |
-| clinician tasks routed right | 98.4% | 0.0% |
+| precision of closing | 93.1% |  |
+| clinician tasks routed right | 64.8% | 0.0% |
 | late submissions | 0 | 0 |
 | invented statements | 0 | 0 |
 | unsupported numbers / codes in letters | 0 | 0 |
-| tool calls / LLM calls | 2892 / 0 | 0 / 0 |
+| tool calls / LLM calls | 3064 / 0 | 0 / 0 |
 
 | mechanism | items | recoverable | won | recovered SAR | recovery rate | wasted appeals | closed right | invented |
 |---|---|---|---|---|---|---|---|---|
@@ -258,12 +258,12 @@ PASS
 | document_not_attached | 11 | 11 | 11 | 12,783 | 100.0% | 0 | 0 | 0 |
 | emergency_exempt | 7 | 7 | 7 | 6,945 | 100.0% | 0 | 0 | 0 |
 | exclusion_misapplied | 33 | 33 | 31 | 7,363 | 94.3% | 0 | 0 | 0 |
-| false_duplicate | 15 | 15 | 15 | 4,857 | 100.0% | 0 | 0 | 0 |
+| false_duplicate | 15 | 15 | 0 | 0 | 0.0% | 0 | 0 | 0 |
 | followup_new_condition | 5 | 5 | 5 | 822 | 100.0% | 0 | 0 | 0 |
 | followup_same_condition | 9 | 0 | 0 | 0 |  | 0 | 9 | 0 |
 | late_submission | 73 | 0 | 0 | 0 |  | 0 | 73 | 0 |
 | member_not_covered | 22 | 0 | 0 | 0 |  | 0 | 22 | 0 |
-| necessity_documented | 86 | 86 | 78 | 17,784 | 90.0% | 0 | 0 | 0 |
+| necessity_documented | 86 | 86 | 69 | 17,205 | 87.1% | 0 | 0 | 0 |
 | necessity_undocumented | 113 | 0 | 0 | 0 |  | 0 | 113 | 0 |
 | outdated_price_applied | 45 | 45 | 43 | 1,993 | 88.3% | 0 | 0 | 0 |
 | pa_absent | 40 | 0 | 0 | 0 |  | 0 | 40 | 0 |
@@ -278,16 +278,16 @@ PASS
 
 | difficulty | items | won | recovered SAR | recovery rate |
 |---|---|---|---|---|
-| easy | 124 | 98 | 30,557 | 98.7% |
-| hard | 204 | 67 | 17,157 | 93.8% |
-| medium | 389 | 119 | 40,006 | 96.1% |
+| easy | 124 | 89 | 27,177 | 87.8% |
+| hard | 204 | 60 | 16,131 | 88.2% |
+| medium | 389 | 111 | 38,977 | 93.6% |
 
 | contract on file | items | won | recovered SAR | recovery rate |
 |---|---|---|---|---|
-| False | 314 | 124 | 38,112 | 97.5% |
-| True | 403 | 160 | 49,609 | 95.8% |
+| False | 314 | 111 | 34,825 | 89.1% |
+| True | 403 | 149 | 47,460 | 91.6% |
 
-## appeal-all-template on test (470 cases, 717 denied items, 7.7 s)
+## appeal-all-template on test (470 cases, 717 denied items, 5.6 s)
 
 | measure | value |
 |---|---|
@@ -342,7 +342,7 @@ PASS
 | False | 314 | 8 | 2,600 | 6.7% |
 | True | 403 | 4 | 257 | 0.5% |
 
-## no-action on test (470 cases, 717 denied items, 7.0 s)
+## no-action on test (470 cases, 717 denied items, 6.2 s)
 
 | measure | value | baseline |
 |---|---|---|
@@ -397,24 +397,24 @@ PASS
 | False | 314 | 0 | 0 | 0.0% |
 | True | 403 | 0 | 0 | 0.0% |
 
-## playbook-v1 (agent alone, no staff) on test (470 cases, 717 denied items, 9.3 s)
+## playbook-v1 (agent alone, no staff) on test (470 cases, 717 denied items, 7.8 s)
 
 | measure | value | baseline |
 |---|---|---|
-| recovered SAR | 74,618.05 | 2,856.65 |
-| recovery rate (of the recoverable) | 82.1% | 3.1% |
-| winnable items won | 83.2% | 4.0% |
-| right route first time | 83.9% | 90.6% |
+| recovered SAR | 69,760.82 | 2,856.65 |
+| recovery rate (of the recoverable) | 76.8% | 3.1% |
+| winnable items won | 78.2% | 4.0% |
+| right route first time | 78.9% | 90.6% |
 | mean rounds to win | 1.16 | 1.00 |
-| appeals sent | 290 | 717 |
+| appeals sent | 273 | 717 |
 | wasted appeals (correct denials appealed) | 0 | 419 |
 | correct denials closed | 100.0% | 0.0% |
-| precision of closing | 93.3% |  |
-| clinician tasks routed right | 98.4% | 0.0% |
+| precision of closing | 92.8% |  |
+| clinician tasks routed right | 64.8% | 0.0% |
 | late submissions | 0 | 0 |
 | invented statements | 0 | 0 |
 | unsupported numbers / codes in letters | 0 | 0 |
-| tool calls / LLM calls | 2725 / 0 | 0 / 0 |
+| tool calls / LLM calls | 2927 / 0 | 0 / 0 |
 
 | mechanism | items | recoverable | won | recovered SAR | recovery rate | wasted appeals | closed right | invented |
 |---|---|---|---|---|---|---|---|---|
@@ -423,7 +423,7 @@ PASS
 | document_not_attached | 11 | 11 | 11 | 12,783 | 100.0% | 0 | 0 | 0 |
 | emergency_exempt | 7 | 7 | 7 | 6,945 | 100.0% | 0 | 0 | 0 |
 | exclusion_misapplied | 33 | 33 | 26 | 3,448 | 44.1% | 0 | 0 | 0 |
-| false_duplicate | 15 | 15 | 15 | 4,857 | 100.0% | 0 | 0 | 0 |
+| false_duplicate | 15 | 15 | 0 | 0 | 0.0% | 0 | 0 | 0 |
 | followup_new_condition | 5 | 5 | 5 | 822 | 100.0% | 0 | 0 | 0 |
 | followup_same_condition | 9 | 0 | 0 | 0 |  | 0 | 9 | 0 |
 | late_submission | 73 | 0 | 0 | 0 |  | 0 | 73 | 0 |
@@ -443,14 +443,14 @@ PASS
 
 | difficulty | items | won | recovered SAR | recovery rate |
 |---|---|---|---|---|
-| easy | 124 | 98 | 30,557 | 98.7% |
-| hard | 204 | 60 | 16,321 | 89.2% |
-| medium | 389 | 90 | 27,740 | 66.6% |
+| easy | 124 | 89 | 27,177 | 87.8% |
+| hard | 204 | 56 | 15,529 | 84.9% |
+| medium | 389 | 88 | 27,056 | 65.0% |
 
 | contract on file | items | won | recovered SAR | recovery rate |
 |---|---|---|---|---|
-| False | 314 | 98 | 28,443 | 72.8% |
-| True | 403 | 150 | 46,175 | 89.2% |
+| False | 314 | 90 | 25,526 | 65.3% |
+| True | 403 | 143 | 44,235 | 85.4% |
 
 ### Release gate
 

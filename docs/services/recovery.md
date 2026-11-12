@@ -29,6 +29,11 @@ world and knowledge base), `web/src/app/components/claims/` (screens). Words are
   [claims.md](claims.md) for columns.
 - NPHIES ClaimResponse and CommunicationRequest JSON (single, Bundle or NDJSON) are read without Patient,
   Coverage or Organization resources; OperationOutcome is skipped (`src/rcm/adapters/nphies.py`).
+- A late-submission denial (AD-2-5) on a claim with no submission date in the sheet, or with one before the
+  service date, goes to a person: the agent never states when a claim was filed from a stand-in date.
+- The work list of a large file is kept for 20 times what it took to build (at most 10 minutes) while nothing
+  changed; any change to claims, answers, papers or packages rebuilds it at once (measured 2026-11-12: 5,200
+  denied lines build in about 12 s on SQLite).
 - The payer's code is taken when given; otherwise ordered English and Arabic rules read the remark
   (`intake.REMARK_RULES`). No match means no code, and the action is to ask the payer for the reason (art.
   98).
@@ -215,6 +220,13 @@ Payer answers come back in bulk (upload kind `responses`) and become the next ro
 (`outcomes.py`). Money states are prepared, submitted, recovered (accepted by the payer, not cash),
 written_off, patient_collection and lapsed, and are never added together.
 
+The money at stake on a line is what was claimed from the payer less what it approved, never less than zero
+(`intake.denied_items`). What was claimed is not the list price: the column mapper reduces a sheet's gross
+amount, discount, patient share, net amount, payer share and rejected amount to that amount and keeps the
+parts on the item (`src/rcm/claims/money.py`; [claims.md](claims.md), "Loading claims"). A NPHIES answer is
+stored on the same basis: `benefit` (what the payer pays) for an item claimed without the patient's share,
+else `eligible`. This amount is the one the work list orders by and the one a letter states as denied.
+
 ## Language models
 
 - Reader and writer come from `RCM_RECOVERY_LLM` (auto = `RCM_LLM_PROVIDER`, default local Qwen). With
@@ -236,7 +248,10 @@ written_off, patient_collection and lapsed, and are never added together.
   file, `--post-billing` for an uncalibrated after-billing mix).
 - Evaluation: `python ml/evaluate_agent.py [--agents playbook,appeal-all,no-action,hybrid]` with a simulated
   payer and staff. The gate fails on any invented statement or unsupported letter token, or on recovering no
-  more than the baseline.
+  more than the baseline. The gate compares with the baseline, not with the previous version: regenerate
+  docs/reports/agent_evaluation.md with every agent change and read the per-mechanism table (2026-11-12: a
+  false duplicate goes to a person's review, so the evaluation, whose staff completes no review, recovers
+  none of them).
 - Bench (`evaluation/bench.py`): 40 designed cases and 32 sample papers with expected answers. `python -m
   rcm.recovery_agent.evaluation.bench --tenant sandbox --write [--report ...] [--export ...]`; run nightly by
   `ml/reset_demo.py` and in CI by `tests/unit/recovery_agent/test_bench.py`. The bench measures behaviour, not

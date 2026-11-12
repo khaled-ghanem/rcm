@@ -9,6 +9,13 @@ the prediction model, so no back-test) and `suite`.
 - The answers file is uploaded as `POST /v1/batches?kind=adjudicated` in the export layout (see
   [prior_auth.md](prior_auth.md), "The raw export and the one normalizer"); a file is adjudicated when at
   least half its lines carry a status. Web: `components/outcomes/AnswersUpload.tsx`.
+- A sheet in another layout (a hospital's or an RCM company's own rejections sheet) is rewritten in the export
+  layout at upload by `src/rcm/adapters/sheet.py` with the claims reader and the column mapper: the request
+  amount is the amount claimed from the payer, the status goes in the export's words, a claim number that is
+  not all digits gets a running request number, and no patient name or number is carried. The mapper must be
+  sure (names found, date order read from the values, or a layout the organization confirmed in Recovery or
+  Claim Check); otherwise the upload answers 422 `layout_not_recognized` with what is missing. The Auditor's
+  batch upload takes the same path.
 - `src/rcm/outcomes/ingest.py` writes one outcomes row per line plus a blind Auditor score of the same line
   (light, p_cut, assessed) for the back-test.
 - `outcomes/store.combine` merges the tenant's finished answer files, deduplicated on request, service code

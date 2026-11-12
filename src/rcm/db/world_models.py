@@ -16,7 +16,19 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 
-from sqlalchemy import JSON, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Date,
+    DateTime,
+    Float,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    true,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from rcm.db.crypto import EncryptedJSON
@@ -159,6 +171,9 @@ class Claim(Base):
     department: Mapped[str | None] = mapped_column(String(200), nullable=True)
     service_date: Mapped[date] = mapped_column(Date)
     submitted_on: Mapped[date] = mapped_column(Date)
+    # False when the hospital's sheet gave no submission date and `submitted_on` only stands in (the service date):
+    # nothing may then be said about when the claim was filed
+    submission_known: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
     diagnoses: Mapped[list] = mapped_column(EncryptedJSON, default=list)  # encrypted when RCM_DATA_KEY is set
     pa_refs: Mapped[list] = mapped_column(JSON, default=list)  # approvals referenced on the claim
     attachments: Mapped[list] = mapped_column(JSON, default=list)  # document refs sent with the claim

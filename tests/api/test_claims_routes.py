@@ -38,7 +38,8 @@ def test_load_list_check_and_delete(app_client, token):
     assert upload(app_client, viewer, "claims", CLAIMS).status_code == 403
     r = upload(app_client, operator, "claims", CLAIMS)
     assert r.status_code == 201 and r.json() == {"kind": "claims", "claims": 2, "items": 2, "replaced": 0}
-    assert upload(app_client, operator, "claims", CLAIMS).json()["error"]["code"] == "invalid_upload"  # needs replace
+    again = upload(app_client, operator, "claims", CLAIMS).json()  # the same sheet again: merged, nothing doubled
+    assert (again["claims"], again["items"], again["unchanged"]) == (0, 0, 2)
     assert upload(app_client, operator, "claims", CLAIMS, replace="true").json()["replaced"] == 2
     assert upload(app_client, operator, "approvals", APPROVALS).json() == {"kind": "approvals", "approvals": 1}
 
@@ -84,6 +85,25 @@ def test_check_a_json_claim(app_client, token):
     assert [i["seq"] for i in app_client.post("/v1/claims/check", json=by_position, headers=viewer).json()["items"]] == [1, 2]
     no_price = claim | {"items": [{"service_code": "LAB1", "quantity": 1}]}
     assert app_client.post("/v1/claims/check", json=no_price, headers=viewer).status_code == 422
+
+
+def test_a_dental_line_is_checked_for_its_tooth_and_surfaces(app_client, token):
+    """The tooth and surfaces a hospital system sends with a dental line: an FDI number that names no tooth, and more
+    additional surfaces than the record lists, are coding problems to fix before the claim goes."""
+    viewer = token("viewer", "h1")
+    line = {"service_code": "D1", "service_name": "COMPOSITE FILLING", "sbs_code": "97521-02-00", "quantity": 3,
+            "unit_price": 100, "surface": "MOD"}
+    claim = {"payer": "Bupa Arabia", "service_date": "2026-02-01", "submitted_on": "2026-02-02",
+             "items": [line | {"tooth": "19"}, line | {"tooth": "36"}, line | {"tooth": "36", "quantity": 2}]}
+    r = app_client.post("/v1/claims/check", json=claim, headers=viewer)
+    assert r.status_code == 200, r.text
+    wrong_tooth, too_many, fine = (
+        [p for p in item["problems"] if p["code"] == "CODING"] for item in r.json()["items"])
+    assert len(wrong_tooth) == 1 and wrong_tooth[0]["text_en"].startswith("19 is not an FDI tooth number")
+    assert len(too_many) == 1 and "at most 2 more" in too_many[0]["text_en"] and too_many[0]["text_ar"]
+    assert fine == [] and r.json()["verdict"] in ("review", "fix")
+    long = claim | {"items": [line | {"tooth": "3" * 41}]}
+    assert app_client.post("/v1/claims/check", json=long, headers=viewer).status_code == 422
 
 
 def test_bad_files_and_the_sandbox(app_client, token):

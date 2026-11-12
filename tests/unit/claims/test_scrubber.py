@@ -69,3 +69,18 @@ def test_the_fix_names_the_missing_documents_in_both_languages():
     p = scrub([ctx(required_docs=["lab_result", "treatment_plan"], required_docs_missing=1, missing_docs=["treatment_plan"])])[0]
     assert p.code == "SE-1-6" and p.text.endswith("requires: treatment plan.") and p.text_ar.endswith("العقد: خطة العلاج.")
     assert "laboratory" not in p.text and "التحاليل" not in p.text_ar  # attached already: not asked for again
+
+
+def test_dental_charting_problems_are_coding_checks_in_both_languages():
+    from rcm.claims.scrubber import CODING
+    from rcm.codes import dental
+
+    found = [{"kind": f.kind, **f.values} for f in (
+        *dental.check("19", "OX"), *dental.check("11", "MO"), *dental.check("36", "I"),
+        *dental.check("36", "MOD", "Adhesive restoration, each additional surface, direct", 3))]
+    problems = scrub([ctx(dental=found)])
+    assert [(p.code, p.severity) for p in problems] == [(CODING, MEDIUM)] * 5
+    assert problems[0].text.startswith("19 is not an FDI tooth number") and "51 إلى 85" in problems[0].text_ar
+    assert "3 additional surface(s)" in problems[4].text and "at most 2 more" in problems[4].text
+    assert all(p.text and p.text_ar and "{" not in p.text + p.text_ar for p in problems)
+    assert ctx(dental=found).as_row()["dental"].startswith("bad_tooth|bad_surface|")

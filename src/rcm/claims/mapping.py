@@ -8,10 +8,16 @@ each with its own headers, in English or Arabic, with day/month dates. Instead o
 2. reads the date order from the values (a part above 12 decides it); when every date could be either, it asks the
    person instead of guessing (`date_order` "ambiguous");
 3. turns the sheet into the canonical layout `rcm.claims.ingest` reads: ISO dates, numbers without separators, the
-   outcome from a status word or else from billed vs approved amounts, the NPHIES reason codes taken out of a free-text
-   reason, the encounter type in our three words;
+   outcome from a status word or else from claimed vs approved amounts, the NPHIES reason codes taken out of a
+   free-text reason, the encounter type in our three words. When the sheet splits its money (gross, discount, the
+   patient's share, net, the payer's share, the rejected amount), `amount` becomes what was claimed from the payer
+   (`rcm.claims.money`): a denial is never measured against the list price;
 4. never keeps a patient's name, phone or anything it does not need: such columns are dropped before anything else, and
-   the hospital's own record and visit numbers are kept only encrypted (`Claim.identifiers`).
+   the hospital's own record and visit numbers are kept only encrypted (`Claim.identifiers`);
+5. reads the sheet as an export really is: the header row is found under a title (`header_row`), blank rows, total
+   rows and credit lines (a negative amount) are left out and counted, and a service line under merged cells (its
+   claim number, payer or date written only on the claim's first row) takes them from the row above it, never
+   across a blank or a total row (`apply`).
 
 A confirmed mapping is saved per organization under the header's signature (`UploadProfile`), so the same layout loads
 with no question next time. Nothing here sends a header or a value to a model.
@@ -28,6 +34,8 @@ from typing import Any
 
 import pandas as pd
 
+from rcm.claims import money
+
 KINDS = ("claims", "approvals", "coverage", "responses")
 # our field -> the names it goes by (normalized by `norm`); the first required fields decide whether a sheet can load
 SYNONYMS: dict[str, dict[str, tuple[str, ...]]] = {
@@ -42,9 +50,24 @@ SYNONYMS: dict[str, dict[str, tuple[str, ...]]] = {
         "service_name": ("service name", "service description", "description", "item description", "service",
                          "اسم الخدمة", "وصف الخدمة", "الخدمة"),
         "quantity": ("quantity", "qty", "units", "request quantity", "requested quantity", "الكمية"),
-        "amount": ("amount", "billed amount", "gross amount", "claimed amount", "requested amount", "request amount",
+        "amount": ("amount", "billed amount", "claimed amount", "requested amount", "request amount",
                    "total", "total amount", "المبلغ", "المبلغ المطالب به", "المبلغ المطلوب", "اجمالي المبلغ"),
         "unit_price": ("unit price", "price", "سعر الوحدة", "السعر"),
+        # the money split (rcm.claims.money): the list price, what comes off it, and what is left for the payer
+        "gross_amount": ("gross amount", "gross", "gross total", "total gross", "list amount", "المبلغ القائم",
+                         "السعر القائم", "المبلغ قبل الخصم", "الاجمالي قبل الخصم"),
+        "discount": ("discount", "discount amount", "contractual discount", "contract discount", "الخصم", "مبلغ الخصم",
+                     "قيمة الخصم", "الخصم التعاقدي"),
+        "patient_share": ("patient share", "patient amount", "patient pay", "patient portion", "patient responsibility",
+                          "co pay", "copay", "co payment", "copayment", "co insurance", "coinsurance", "deductible",
+                          "deductible amount", "تحمل المريض", "حصة المريض", "نصيب المريض", "مبلغ التحمل"),
+        "net_amount": ("net amount", "net", "net total", "net claimed", "net claim amount", "amount after discount",
+                       "صافي المبلغ", "الصافي", "المبلغ الصافي", "صافي المطالبة", "المبلغ بعد الخصم"),
+        "payer_share": ("payer share", "company share", "insurance share", "insurer share", "net payable",
+                        "payer amount", "company amount", "حصة الشركة", "نصيب الشركة", "حصة شركة التأمين",
+                        "نصيب شركة التأمين", "المستحق على الشركة"),
+        "denied_amount": ("denied amount", "rejected amount", "rejection amount", "disallowed amount", "disallowed",
+                          "المبلغ المرفوض", "مبلغ الرفض", "المرفوض"),
         "approved_amount": ("approved amount", "paid amount", "accepted amount", "approved", "net paid",
                             "المبلغ المعتمد", "المبلغ المقبول", "المبلغ المدفوع", "المدفوع"),
         "approved_qty": ("approved quantity", "approved qty", "الكمية المعتمدة", "الكمية المقبولة"),
@@ -122,7 +145,22 @@ DATES = {"claims": ("service_date", "decided_on", "received_on", "submitted_on",
 PRIVATE = ("patient name", "member name", "name", "full name", "mobile", "phone", "mobile no", "email", "address",
            "اسم المريض", "اسم العضو", "الاسم", "جوال", "الجوال", "رقم الجوال", "الهاتف", "العنوان")
 CLOSE = 0.88  # a header this close to a known name (difflib ratio) is proposed, marked as a guess
+# any one of these lets a claims sheet load: the money denied is read from it
+MONEY_FIELDS = ("amount", "unit_price", "gross_amount", "net_amount", "payer_share", "denied_amount")
+NUMBERS = ("quantity", "amount", "unit_price", "approved_amount", "approved_qty", "requested_qty", "days_supply",
+           *money.COLUMNS)
 CODE = re.compile(r"\b[A-Z]{2}-\d-\d{1,2}\b")
+# a status that is no answer yet: the line is a draft, whatever the amounts say (an approved amount of 0 on a claim the
+# payer has not answered is not a denial)
+PENDING = re.compile(r"pend|under\s*(process|review|study)|in\s*(process|progress|review)|processing|submitted|"
+                     r"not\s*(yet\s*)?(adjudicated|answered|processed)|await|queued|قيد|معلق|تحت\s*(ال)?(اجراء|إجراء|مراجع|دراس)|"
+                     r"لم\s*يتم\s*الرد|بانتظار", re.I)
+TOTAL = re.compile(r"^\s*(grand\s*|sub\s*|net\s*)?totals?\b|^\s*(ال)?(اجمالي|إجمالي|مجموع)", re.I)
+HEADER_SCAN_ROWS = 30  # a title, a logo line and a date range sit above the header in exported reports
+# what a claim's first row says once for all its lines when the sheet merges cells
+CLAIM_HEADER = ("claim_ref", "payer", "service_date", "member_id", "national_id", "mrn", "visit_ref", "doctor", "sex",
+                "age", "encounter_type", "department", "diagnoses", "pa_refs", "submitted_on", "invoice_no")
+BILLED_FIELDS = ("amount", "gross_amount", "net_amount", "payer_share", "quantity")
 STATUS_RULES = (  # the outcome from a status word, in order
     (re.compile(r"partial|جزئ", re.I), "partial"),
     (re.compile(r"reject|denied|deny|declin|refus|not approved|مرفوض|رفض|غير مقبول", re.I), "denied"),
@@ -225,8 +263,8 @@ def propose(frame: pd.DataFrame, kind: str, saved: dict[str, Any] | None = None)
         mapping["member_id"] = mapping.pop("national_id")  # the insurance number in many Saudi sheets is the ID
     order = detect_dates(frame, [mapping[f] for f in DATES[kind] if f in mapping])
     missing = [f for f in REQUIRED[kind] if f not in mapping]
-    if kind == "claims" and "amount" not in mapping and "unit_price" not in mapping:
-        missing.append("amount")  # the money denied is read from the billed amount or the unit price
+    if kind == "claims" and not any(f in mapping for f in MONEY_FIELDS):
+        missing.append("amount")  # the money denied is read from an amount column or the unit price
     if kind == "responses" and "outcome" not in mapping and "approved_amount" not in mapping:
         missing.append("outcome")  # the answer is a status word or what was paid
     if kind == "responses" and "item_seq" not in mapping and "service_code" not in mapping:
@@ -288,23 +326,38 @@ def to_iso(value: Any, order: str) -> str | None:
         raise MappingError(f"{s!r} is not a date") from exc
 
 
+DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")  # Arabic-Indic and Persian digits
+CURRENCY = re.compile(r"SAR|SR\b|S\.R\.?|ر\.?\s?س\.?|ريال(\s*سعودي)?|﷼|[\s\u00a0\u200e\u200f\u202a-\u202e]", re.I)
+
+
 def number(value: Any) -> float | None:
+    """An amount or a quantity as people write it: "1,250.50 SAR", "١٬٢٥٠٫٥٠ ر.س", "(500)" or "500-" for a credit, a
+    dash or nothing for an empty cell. None when the cell is empty; `MappingError` when it is not a number."""
     if value is None or (isinstance(value, float) and pd.isna(value)):
         return None
-    s = re.sub(r"[,\s٬]|SAR|ر\.?س|ريال", "", str(value), flags=re.I).replace("٫", ".")
-    s = s.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789"))
-    if not s:
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return float(value)
+    s = CURRENCY.sub("", str(value)).translate(DIGITS).replace("٫", ".").replace("٬", "").replace(",", "")
+    if s in ("", "-", "--"):
         return None
+    negative = (s.startswith("(") and s.endswith(")")) or s.endswith("-") or s.startswith("-")
+    s = s.strip("()").strip("-+")
     try:
-        return float(s)
+        result = float(s)
     except ValueError as exc:
         raise MappingError(f"{value!r} is not a number") from exc
+    if result != result or result in (float("inf"), float("-inf")):  # "nan" and "inf" parse as floats
+        raise MappingError(f"{value!r} is not a number")
+    return -result if negative else result
 
 
 def outcome(status: Any, billed: float | None, approved: float | None) -> str | None:
-    """approved | partial | denied: from the status word, else from the amounts; None when neither says."""
+    """approved | partial | denied: from the status word, else from the amounts; None when neither says, or when the
+    status says the payer has not answered yet."""
     text = str(status or "").strip()
     for pattern, word in STATUS_RULES:
+        if word == "approved" and text and PENDING.search(text):
+            return None  # "pending approval", "under process": no answer yet (a rejection said in words stands)
         if text and pattern.search(text):
             if word == "approved" and billed and approved is not None and 0 < approved < billed - 0.005:
                 return "partial"  # "approved" for less than billed is a partial approval
@@ -326,8 +379,103 @@ def encounter(value: Any) -> str:
     return "outpatient"
 
 
+def empty(value: Any) -> bool:
+    """An empty cell: nothing, spaces, or the NaN a numeric column holds where a cell was empty."""
+    return value is None or (isinstance(value, float) and pd.isna(value)) or not str(value).strip()
+
+
+def header_row(grid: pd.DataFrame, kind: str | None = None) -> tuple[int, int]:
+    """(the position of the header row in a sheet read without one, how many of its cells are names we know). A
+    report's title, logo line or date range above the header names nothing; the first row stands when no row does."""
+    known = set(_known(kind)) if kind in KINDS else {name for k in KINDS for name in _known(k)}
+    known |= {norm(p) for p in PRIVATE}
+    best, score = 0, 0
+    for position in range(min(len(grid), HEADER_SCAN_ROWS)):
+        cells = {norm(_camel(v)) for v in grid.iloc[position].tolist() if not empty(v)}
+        found = len(cells & known)
+        if found > score:
+            best, score = position, found
+    return (best, score) if score >= 2 else (0, score)
+
+
+def rows_of(frame: pd.DataFrame) -> list[tuple[int, dict]]:
+    """(the row's number in the person's sheet, the row): the reader keeps that number in the index named "row"; a
+    frame built elsewhere counts from 2 (the header is row 1)."""
+    records = frame.to_dict("records")
+    if frame.index.name == "row":
+        return list(zip((int(n) for n in frame.index), records, strict=True))
+    return list(enumerate(records, start=2))
+
+
+def _tidy(kind: str, numbered: list[tuple[int, dict]], mapping: dict[str, str]) -> tuple[list[tuple[int, dict]], dict]:
+    """The rows that are lines, and what was left out: blank rows, total rows, a claim's own header row (no service on
+    it) and credit lines. A service line with no claim number takes the claim's header cells from the line above it
+    (merged cells); a blank or a total row ends that, so nothing is carried across a separator."""
+    left = {"blank": 0, "totals": 0, "claim_headers": 0, "credits": 0, "inherited": 0}
+    kept: list[tuple[int, dict]] = []
+    carry: dict[str, Any] = {}
+    claims = kind == "claims"
+    last = None
+    for n, raw in numbered:
+        if last is not None and n - last > 1:  # the reader left blank rows out here: a separator between claims
+            left["blank"] += n - last - 1
+            carry = {}
+        last = n
+        cells = {f: raw.get(c) for f, c in mapping.items()}
+        if all(empty(v) for v in cells.values()):
+            left["blank"] += 1
+            carry = {}
+            continue
+        no_service = empty(cells.get("service_code")) and empty(cells.get("service_name"))
+        labelled = any(isinstance(v, str) and TOTAL.search(v) for v in raw.values())
+        if claims and no_service and (labelled or empty(cells.get("claim_ref"))):
+            left["totals"] += 1
+            carry = {}
+            continue
+        if not claims:
+            if labelled:
+                left["totals"] += 1
+                continue
+            kept.append((n, raw))
+            continue
+        if no_service:  # the claim's own row above its lines: its cells are the lines' header
+            carry = {f: cells[f] for f in CLAIM_HEADER if f in cells and not empty(cells[f])}
+            left["claim_headers"] += 1
+            continue
+        if empty(cells.get("claim_ref")) and carry.get("claim_ref"):
+            raw = {**raw, **{mapping[f]: v for f, v in carry.items() if empty(cells.get(f))}}
+            left["inherited"] += 1
+        elif not empty(cells.get("claim_ref")):
+            carry = {f: cells[f] for f in CLAIM_HEADER if f in cells and not empty(cells[f])}
+        try:
+            credit = any((number(cells.get(f)) or 0.0) < 0 for f in BILLED_FIELDS if f in cells)
+        except MappingError:
+            credit = False  # not a number: the row's own check says so, with its number
+        if credit:
+            left["credits"] += 1
+            continue
+        kept.append((n, raw))
+    return kept, {k: v for k, v in left.items() if v}
+
+
+def tidy(frame: pd.DataFrame, kind: str) -> pd.DataFrame:
+    """A sheet already in our layout, without its blank rows, total rows and credit lines, and with the lines under
+    merged cells given their claim's header (what `apply` does for any other layout)."""
+    if kind not in KINDS:
+        raise MappingError(f"unknown kind {kind!r}")
+    numbered, left = _tidy(kind, rows_of(frame), {f: f for f in frame.columns if f in SYNONYMS[kind]})
+    if not numbered:
+        raise MappingError("the sheet has no line to load (only blank rows, totals or credit lines)")
+    out = pd.DataFrame([r for _n, r in numbered], dtype=object, columns=list(frame.columns),
+                       index=pd.Index([n for n, _r in numbered], name="row"))
+    out.attrs["left_out"] = left
+    return out
+
+
 def apply(frame: pd.DataFrame, kind: str, mapping: dict[str, str], date_order: str) -> pd.DataFrame:
-    """The sheet in the canonical layout `rcm.claims.ingest` reads (row numbers kept in errors: header is row 1)."""
+    """The sheet in the canonical layout `rcm.claims.ingest` reads. Errors name the row as the person's sheet numbers
+    it; what was left out (blank and total rows, credit lines) and how many lines took their claim from the row above
+    is in the frame's `attrs["left_out"]`."""
     if kind not in KINDS:
         raise MappingError(f"unknown kind {kind!r}")
     missing = [f for f in REQUIRED[kind] if f not in mapping]
@@ -336,13 +484,47 @@ def apply(frame: pd.DataFrame, kind: str, mapping: dict[str, str], date_order: s
     unknown = [c for c in mapping.values() if c not in frame.columns]
     if unknown:
         raise MappingError(f"no column named {unknown[0]!r} in the file")
-    rows = []
-    for n, raw in enumerate(frame.to_dict("records"), start=2):
+    numbered, left = _tidy(kind, rows_of(frame), mapping)
+    rows, numbers = [], []
+    for n, raw in numbered:
         try:
-            rows.append(_row(kind, raw, mapping, date_order))
+            row = _row(kind, raw, mapping, date_order)
         except MappingError as exc:
             raise MappingError(f"row {n}: {exc}") from exc
-    return pd.DataFrame(rows).astype(object)
+        if kind == "claims" and empty(row.get("claim_ref")):  # a line under a blank row or a total: whose is it?
+            raise MappingError(f"row {n}: claim_ref is required (the line has no claim number and no claim above it)")
+        rows.append(row)
+        numbers.append(n)
+    if not rows:
+        raise MappingError("the sheet has no line to load (only blank rows, totals or credit lines)")
+    # object cells from the start: a blank number stays None (a float column would turn it into NaN, which the loader
+    # would read as an amount)
+    out = pd.DataFrame(rows, dtype=object, index=pd.Index(numbers, name="row"))
+    out.attrs["left_out"] = left
+    return out
+
+
+def _money(out: dict[str, Any], mapped: dict[str, str]) -> None:
+    """The row's money columns reduced to what was claimed from the payer (rcm.claims.money): `amount` becomes that
+    amount, its basis and its parts are kept on the item, and a missing unit price is taken before the patient's
+    share. A sheet with one amount column (or a unit price) is left exactly as it was."""
+    if not any(f in mapped for f in money.COLUMNS):
+        return
+    plain = out.get("amount")
+    if plain is None and out.get("unit_price"):
+        plain = round(out["unit_price"] * out["quantity"], 2)
+    try:
+        got = money.resolve(plain, out.get("gross_amount"), out.get("discount"), out.get("patient_share"),
+                            out.pop("net_amount", None), out.pop("payer_share", None), out.get("approved_amount"),
+                            out.pop("denied_amount", None))
+    except money.MoneyError as exc:
+        raise MappingError(str(exc)) from exc
+    out["amount"], out["amount_basis"] = got.amount, got.basis
+    if got.approved is not None and out.get("approved_amount") is None:
+        out["approved_amount"] = got.approved
+    if "unit_price" not in mapped:
+        base = got.before_patient_share if got.before_patient_share is not None else got.amount
+        out["unit_price"] = round(base / out["quantity"], 2) if base is not None else None
 
 
 def _row(kind: str, raw: dict, mapping: dict[str, str], order: str) -> dict[str, Any]:
@@ -351,7 +533,7 @@ def _row(kind: str, raw: dict, mapping: dict[str, str], order: str) -> dict[str,
     for f, v in get.items():
         if f in DATES[kind]:
             out[f] = to_iso(v, order)
-        elif f in ("quantity", "amount", "unit_price", "approved_amount", "approved_qty", "requested_qty", "days_supply"):
+        elif f in NUMBERS:
             out[f] = number(v)
         elif f in ("national_id",):
             continue
@@ -361,6 +543,7 @@ def _row(kind: str, raw: dict, mapping: dict[str, str], order: str) -> dict[str,
         return out
     if kind == "claims":
         out["quantity"] = out.get("quantity") or 1.0
+        _money(out, mapping)
     if out.get("encounter_type") is not None or "encounter_type" in mapping:
         out["encounter_type"] = encounter(out.get("encounter_type"))
     codes = out.get("reason_codes") or ""

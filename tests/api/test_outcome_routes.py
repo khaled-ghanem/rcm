@@ -147,3 +147,45 @@ def test_drill_down_filters_and_the_lines_behind_the_view(client, token, loaded)
     amounts = [ln["amount_denied"] for ln in page["lines"]]
     assert amounts == sorted(amounts, reverse=True)
     assert client.get("/v1/outcomes/lines", headers=token("viewer", tenant="other")).json()["total"] == 0
+
+
+def test_a_hospitals_own_rejections_sheet_is_read_by_insights_with_the_money_the_payer_cut(client, token, tmp_path):
+    """Any layout through the column mapper: the denied money is what was claimed from the payer less what it
+    approved (never the list price), a paid line is not a denial, and the name of a patient is not kept."""
+    client.app.state.settings.data_dir = tmp_path
+    text = ("Claim No,Patient Name,Insurance Company,Visit Date,Department,Service Code,Service Description,Qty,"
+            "Gross Amount,Discount,Patient Share,Net Amount,Approved Amount,Status,Rejection Code,Rejection Reason\n"
+            "CLM-1,Patient A,Bupa Arabia,14/03/2025,Radiology,RAD1,MRI LUMBAR SPINE,1,1000,100,180,900,0,Rejected,MN-1-1,"
+            "not clinically justified\n"
+            "CLM-1,Patient A,Bupa Arabia,14/03/2025,Radiology,CONS,CONSULTATION,1,300,30,54,270,216,Approved,,\n"
+            "CLM-2,Patient B,Tawuniya,15/03/2025,Laboratory,LAB1,HBA1C,2,500,0,0,500,300,Partially Approved,SE-1-6,"
+            "result missing\n")
+    r = client.post("/v1/batches?kind=adjudicated", files={"file": ("rejections.csv", text.encode(), "text/csv")},
+                    headers=token())
+    assert r.status_code == 202, r.text
+    assert client.get(f"/v1/batches/{r.json()['batch_id']}", headers=token("viewer")).json()["status"] == "done"
+    kpis = client.get("/v1/outcomes/intelligence", headers=token("viewer")).json()["kpis"]
+    assert (kpis["lines"], kpis["denied_lines"], kpis["rejected_lines"], kpis["partial_lines"]) == (3, 2, 1, 1)
+    assert kpis["amount"] == 720 + 216 + 500 and kpis["amount_denied"] == 720 + 200
+    lines = client.get("/v1/outcomes/lines", headers=token("viewer")).json()
+    assert "Patient A" not in str(lines) and {x["chi_codes"] for x in lines["lines"]} == {"MN-1-1", "SE-1-6"}
+
+
+def test_a_short_paid_line_is_the_same_money_in_recovery_and_in_insights(client, token, tmp_path):
+    """Marked approved, paid below the claimed amount, no patient share to explain it: partly rejected in both
+    services, for the same amount (owner decision, 2026-11-13). A gap that is the patient's share is no denial."""
+    client.app.state.settings.data_dir = tmp_path
+    text = ("Claim No,Insurance Company,Visit Date,Service Code,Service Description,Qty,Gross Amount,Patient Share,"
+            "Approved Amount,Status\n"
+            "S-1,Bupa Arabia,14/03/2025,RAD1,MRI KNEE,1,500,0,300,Approved\n"      # short-paid by 200
+            "S-2,Bupa Arabia,14/03/2025,LAB1,CBC,1,100,20,80,Approved\n"            # the gap is the patient's share
+            "S-3,Bupa Arabia,14/03/2025,LAB2,HBA1C,1,120,0,0,Rejected\n")
+    files = {"file": ("sheet.csv", text.encode(), "text/csv")}
+    operator = token("operator", "h-same")
+    assert client.post("/v1/claims/upload", params={"kind": "claims"}, files=files, headers=operator).status_code == 201
+    assert client.post("/v1/batches?kind=adjudicated", files=files, headers=operator).status_code == 202
+    triage = client.get("/v1/recovery/triage", headers=operator).json()
+    kpis = client.get("/v1/outcomes/intelligence", headers=operator).json()["kpis"]
+    assert sorted((x["claim_ref"], x["at_stake"]) for x in triage["lines"]) == [("S-1", 200.0), ("S-3", 120.0)]
+    assert triage["summary"]["at_stake"] == kpis["amount_denied"] == 320.0
+    assert (kpis["denied_lines"], kpis["partial_lines"], kpis["rejected_lines"]) == (2, 1, 1)

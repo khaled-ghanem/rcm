@@ -9,7 +9,10 @@ examples in tests/data/nphies):
 * `ClaimResponse.request.identifier.value` is the claim's own identifier, matched to `claims.claim_ref`;
 * each item's outcome is the `extension-adjudication-outcome` (approved | partial | rejected | pended | not-required),
   else the response's own; its amounts are the adjudication categories (`eligible` is what the payer recognises,
-  before the patient's share; `approved-quantity` the quantity); its reasons are `adjudication.reason` codes from the
+  before the patient's share; `benefit` is what the payer itself pays; `approved-quantity` the quantity). The
+  approved amount stored is the one on the same basis as the item's claimed amount: `benefit` when the hospital's
+  sheet gave that amount without the patient's share (`rcm.claims.money.payer_only`), else `eligible`, so the
+  shortfall is never the patient's share; its reasons are `adjudication.reason` codes from the
   NPHIES adjudication-reason list (MN-1-1, BE-1-4 ...); the payer's words are the `processNote`s the item points at;
 * a CommunicationRequest `about` a claim, with its `payload` text, is the payer asking for information.
 
@@ -29,6 +32,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from rcm.admin import branches
+from rcm.claims import money
 from rcm.db.models import AuditLog
 from rcm.db.world_models import Claim, ClaimDecision, ClaimItem
 from rcm.world.kb import KbError, _guard_upload
@@ -51,6 +55,7 @@ class ItemAnswer:
     remark: str | None
     decided_on: date
     response_id: str
+    benefit: float | None = None  # what the payer itself pays (after the patient's share), when the response says
 
 
 @dataclass
@@ -150,7 +155,8 @@ def _item_answer(response: dict, item: dict, claim_ref: str, decided: date, note
         approved = amounts.get("benefit", 0.0) + amounts.get("copay", 0.0) + amounts.get("patientShare", 0.0)
     remark = " ".join(notes[n] for n in item.get("noteNumber") or [] if n in notes) or None
     return ItemAnswer(claim_ref, int(item["itemSequence"]), OUTCOMES[nphies], 0.0 if nphies == "rejected" else approved,
-                      quantity, reasons, remark, decided, str(response.get("id") or ""))
+                      quantity, reasons, remark, decided, str(response.get("id") or ""),
+                      None if nphies == "rejected" else amounts.get("benefit"))
 
 
 def read_messages(content: bytes) -> Messages:
@@ -215,7 +221,7 @@ def import_messages(sessions: sessionmaker[Session], tenant_id: str, user: str, 
             query = query.where(branches.clause(Claim.site_id, scope))
         claims = {c.claim_ref: c for c in db.scalars(query)}
         unknown = [r for r in refs if r not in claims]
-        items = {(c.claim_ref, i.seq) for c in claims.values()
+        items = {(c.claim_ref, i.seq): dict(i.details or {}) for c in claims.values()
                  for i in db.scalars(select(ClaimItem).where(ClaimItem.claim_id == c.id))}
         decisions: dict[tuple[str, int], list[ClaimDecision]] = {}
         for c in claims.values():
@@ -229,12 +235,16 @@ def import_messages(sessions: sessionmaker[Session], tenant_id: str, user: str, 
                 messages.skip("item_not_on_the_claim")
                 continue
             done = decisions.setdefault((a.claim_ref, a.item_seq), [])
-            if any(d.decided_on == a.decided_on and d.outcome == a.outcome and abs(d.approved_amount - a.approved_amount) < 0.005
+            kept = items[(a.claim_ref, a.item_seq)]  # the item's money split, when its sheet had one
+            approved = a.approved_amount
+            if a.benefit is not None and money.payer_only(kept.get("amount_basis"), kept.get("patient_share")):
+                approved = a.benefit  # the item's amount leaves out the patient's share: so must the approved one
+            if any(d.decided_on == a.decided_on and d.outcome == a.outcome and abs(d.approved_amount - approved) < 0.005
                    and list(d.reason_codes or []) == a.reason_codes for d in done):
                 duplicates += 1
                 continue
             row = ClaimDecision(claim_id=claim.id, round=(done[-1].round + 1) if done else 1, item_seq=a.item_seq,
-                                outcome=a.outcome, approved_qty=a.approved_qty, approved_amount=a.approved_amount,
+                                outcome=a.outcome, approved_qty=a.approved_qty, approved_amount=approved,
                                 reason_codes=a.reason_codes, remark=a.remark, decided_on=a.decided_on)
             db.add(row)
             done.append(row)

@@ -432,6 +432,19 @@ class Investigator:
     def _filing(self, denied: DeniedItem) -> Finding:
         c = self.case
         lag = (c.submitted_on - c.service_date).days
+        if not c.submission_known or lag < 0:  # no date to argue with: never state when the claim was filed
+            en = ("The sheet gives no submission date for this claim, so nobody can say whether it was filed in time. "
+                  "Add the date the claim was sent to the payer, then decide: appeal if it was within the window, "
+                  "close if it was late." if not c.submission_known else
+                  f"The submission date on file ({c.submitted_on}) is before the service date ({c.service_date}). "
+                  "Correct the dates before this late-submission denial is answered.")
+            ar = ("لا يذكر الملف تاريخ رفع هذه المطالبة، فلا يمكن القول إنها رُفعت في الموعد. أضف تاريخ إرسال المطالبة إلى "
+                  "شركة التأمين ثم قرّر: اعتراض إن كانت ضمن المدة، وإغلاق إن كانت متأخرة." if not c.submission_known else
+                  f"تاريخ الرفع المسجل ({c.submitted_on}) يسبق تاريخ الخدمة ({c.service_date}). صحّح التاريخين قبل الرد "
+                  "على رفض التأخر في الرفع.")
+            return Finding(ACTION_REVIEW, evidence=[c.evidence], label="submission date missing or wrong", note=en,
+                           note_ar=ar, tasks=[{"kind": "review", "owner": "billing", "item_seq": denied.item.seq,
+                                               "text": en, "text_ar": ar}])
         sources: list[tuple[int, Evidence]] = []
         for clause in self.tools.clauses(c.payer, c.service_date, ("submission",)):
             days = clause.data["meaning"].get("filing_window_days")

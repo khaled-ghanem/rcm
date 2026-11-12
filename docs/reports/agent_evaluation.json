@@ -5,36 +5,36 @@
    "split": "test",
    "cases": 478,
    "issues": 674,
-   "seconds": 10.8,
+   "seconds": 7.6,
    "money": {
     "at_stake": 262250.84,
     "recoverable": 115613.82,
-    "recovered": 115613.82,
-    "recovery_rate": 1.0,
-    "recovered_of_stake": 0.4409
+    "recovered": 108188.09,
+    "recovery_rate": 0.9358,
+    "recovered_of_stake": 0.4125
    },
    "winnable": {
     "issues": 317,
-    "won": 317,
-    "won_share": 1.0,
-    "won_first_round": 254,
-    "mean_rounds_to_win": 1.21,
-    "right_route_first": 0.9905
+    "won": 299,
+    "won_share": 0.9432,
+    "won_first_round": 239,
+    "mean_rounds_to_win": 1.22,
+    "right_route_first": 0.9338
    },
    "effort": {
-    "appeals": 382,
+    "appeals": 361,
     "wasted_appeals": 0,
     "not_recoverable_appealed_share": 0.0,
     "closed_correctly_share": 1.0,
     "closing_precision": 1.0,
-    "clinician_tasks_right": 0.9928,
-    "packages_sent": 289,
+    "clinician_tasks_right": 0.6691,
+    "packages_sent": 270,
     "staff_tasks": {
      "approval_lookup": 27,
      "upload": 2,
-     "document": 112,
+     "document": 75,
      "found": 2,
-     "skipped": 34
+     "skipped": 26
     },
     "late_submissions": 0
    },
@@ -43,7 +43,7 @@
     "unsupported_letter_tokens": 0
    },
    "usage": {
-    "tool_calls": 2850,
+    "tool_calls": 3082,
     "llm_calls": 0,
     "input_tokens": 0,
     "output_tokens": 0
@@ -102,9 +102,9 @@
     "false_duplicate": {
      "issues": 18,
      "recoverable": 18,
-     "won": 18,
-     "recovered": 7425.73,
-     "recovery_rate": 1.0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
      "wasted_appeals": 0,
      "closed_correctly": 0,
      "invented": 0
@@ -274,9 +274,9 @@
     "easy": {
      "issues": 135,
      "recoverable": 116,
-     "won": 116,
-     "recovered": 38087.47,
-     "recovery_rate": 1.0,
+     "won": 106,
+     "recovered": 34705.3,
+     "recovery_rate": 0.9112,
      "wasted_appeals": 0,
      "closed_correctly": 19,
      "invented": 0
@@ -284,9 +284,9 @@
     "hard": {
      "issues": 187,
      "recoverable": 89,
-     "won": 89,
-     "recovered": 37386.83,
-     "recovery_rate": 1.0,
+     "won": 85,
+     "recovered": 35813.44,
+     "recovery_rate": 0.9579,
      "wasted_appeals": 0,
      "closed_correctly": 98,
      "invented": 0
@@ -294,9 +294,9 @@
     "medium": {
      "issues": 352,
      "recoverable": 112,
-     "won": 112,
-     "recovered": 40139.52,
-     "recovery_rate": 1.0,
+     "won": 108,
+     "recovered": 37669.35,
+     "recovery_rate": 0.9385,
      "wasted_appeals": 0,
      "closed_correctly": 240,
      "invented": 0
@@ -306,9 +306,9 @@
     "False": {
      "issues": 333,
      "recoverable": 149,
-     "won": 149,
-     "recovered": 48316.4,
-     "recovery_rate": 1.0,
+     "won": 140,
+     "recovered": 45703.73,
+     "recovery_rate": 0.9459,
      "wasted_appeals": 0,
      "closed_correctly": 184,
      "invented": 0
@@ -316,9 +316,9 @@
     "True": {
      "issues": 341,
      "recoverable": 168,
-     "won": 168,
-     "recovered": 67297.42,
-     "recovery_rate": 1.0,
+     "won": 159,
+     "recovered": 62484.36,
+     "recovery_rate": 0.9285,
      "wasted_appeals": 0,
      "closed_correctly": 173,
      "invented": 0
@@ -330,7 +330,7 @@
    "split": "test",
    "cases": 478,
    "issues": 674,
-   "seconds": 7.3,
+   "seconds": 4.6,
    "money": {
     "at_stake": 262250.84,
     "recoverable": 115613.82,
@@ -655,7 +655,7 @@
    "split": "test",
    "cases": 478,
    "issues": 674,
-   "seconds": 6.1,
+   "seconds": 4.6,
    "money": {
     "at_stake": 262250.84,
     "recoverable": 115613.82,
@@ -980,30 +980,30 @@
    "split": "test",
    "cases": 478,
    "issues": 674,
-   "seconds": 10.1,
+   "seconds": 7.3,
    "money": {
     "at_stake": 262250.84,
     "recoverable": 115613.82,
-    "recovered": 115378.05,
-    "recovery_rate": 0.998,
-    "recovered_of_stake": 0.44
+    "recovered": 107952.32,
+    "recovery_rate": 0.9337,
+    "recovered_of_stake": 0.4116
    },
    "winnable": {
     "issues": 317,
-    "won": 310,
-    "won_share": 0.9779,
-    "won_first_round": 250,
+    "won": 292,
+    "won_share": 0.9211,
+    "won_first_round": 235,
     "mean_rounds_to_win": 1.21,
-    "right_route_first": 0.9748
+    "right_route_first": 0.918
    },
    "effort": {
-    "appeals": 373,
+    "appeals": 352,
     "wasted_appeals": 0,
     "not_recoverable_appealed_share": 0.0,
     "closed_correctly_share": 1.0,
     "closing_precision": 1.0,
-    "clinician_tasks_right": 0.9928,
-    "packages_sent": 280,
+    "clinician_tasks_right": 0.6691,
+    "packages_sent": 261,
     "staff_tasks": {},
     "late_submissions": 0
    },
@@ -1012,7 +1012,7 @@
     "unsupported_letter_tokens": 0
    },
    "usage": {
-    "tool_calls": 2830,
+    "tool_calls": 3060,
     "llm_calls": 0,
     "input_tokens": 0,
     "output_tokens": 0
@@ -1071,9 +1071,9 @@
     "false_duplicate": {
      "issues": 18,
      "recoverable": 18,
-     "won": 18,
-     "recovered": 7425.73,
-     "recovery_rate": 1.0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
      "wasted_appeals": 0,
      "closed_correctly": 0,
      "invented": 0
@@ -1243,9 +1243,9 @@
     "easy": {
      "issues": 135,
      "recoverable": 116,
-     "won": 116,
-     "recovered": 38087.47,
-     "recovery_rate": 1.0,
+     "won": 106,
+     "recovered": 34705.3,
+     "recovery_rate": 0.9112,
      "wasted_appeals": 0,
      "closed_correctly": 19,
      "invented": 0
@@ -1253,9 +1253,9 @@
     "hard": {
      "issues": 187,
      "recoverable": 89,
-     "won": 87,
-     "recovered": 37367.83,
-     "recovery_rate": 0.9995,
+     "won": 83,
+     "recovered": 35794.44,
+     "recovery_rate": 0.9574,
      "wasted_appeals": 0,
      "closed_correctly": 98,
      "invented": 0
@@ -1263,9 +1263,9 @@
     "medium": {
      "issues": 352,
      "recoverable": 112,
-     "won": 107,
-     "recovered": 39922.75,
-     "recovery_rate": 0.9946,
+     "won": 103,
+     "recovered": 37452.58,
+     "recovery_rate": 0.9331,
      "wasted_appeals": 0,
      "closed_correctly": 240,
      "invented": 0
@@ -1275,9 +1275,9 @@
     "False": {
      "issues": 333,
      "recoverable": 149,
-     "won": 142,
-     "recovered": 48080.63,
-     "recovery_rate": 0.9951,
+     "won": 133,
+     "recovered": 45467.96,
+     "recovery_rate": 0.941,
      "wasted_appeals": 0,
      "closed_correctly": 184,
      "invented": 0
@@ -1285,9 +1285,9 @@
     "True": {
      "issues": 341,
      "recoverable": 168,
-     "won": 168,
-     "recovered": 67297.42,
-     "recovery_rate": 1.0,
+     "won": 159,
+     "recovered": 62484.36,
+     "recovery_rate": 0.9285,
      "wasted_appeals": 0,
      "closed_correctly": 173,
      "invented": 0
@@ -1301,36 +1301,36 @@
    "split": "test",
    "cases": 470,
    "issues": 717,
-   "seconds": 11.3,
+   "seconds": 8.5,
    "money": {
     "at_stake": 240682.14,
     "recoverable": 90872.84,
-    "recovered": 87720.7,
-    "recovery_rate": 0.9653,
-    "recovered_of_stake": 0.3645
+    "recovered": 82284.27,
+    "recovery_rate": 0.9055,
+    "recovered_of_stake": 0.3419
    },
    "winnable": {
     "issues": 298,
-    "won": 284,
-    "won_share": 0.953,
-    "won_first_round": 217,
-    "mean_rounds_to_win": 1.25,
-    "right_route_first": 0.8658
+    "won": 260,
+    "won_share": 0.8725,
+    "won_first_round": 204,
+    "mean_rounds_to_win": 1.23,
+    "right_route_first": 0.8154
    },
    "effort": {
-    "appeals": 334,
+    "appeals": 307,
     "wasted_appeals": 0,
     "not_recoverable_appealed_share": 0.0,
     "closed_correctly_share": 1.0,
-    "closing_precision": 0.9352,
-    "clinician_tasks_right": 0.984,
-    "packages_sent": 268,
+    "closing_precision": 0.931,
+    "clinician_tasks_right": 0.648,
+    "packages_sent": 245,
     "staff_tasks": {
      "approval_lookup": 43,
      "upload": 2,
-     "document": 113,
-     "found": 32,
-     "skipped": 47
+     "document": 72,
+     "found": 23,
+     "skipped": 35
     },
     "late_submissions": 0
    },
@@ -1339,7 +1339,7 @@
     "unsupported_letter_tokens": 0
    },
    "usage": {
-    "tool_calls": 2892,
+    "tool_calls": 3064,
     "llm_calls": 0,
     "input_tokens": 0,
     "output_tokens": 0
@@ -1398,9 +1398,9 @@
     "false_duplicate": {
      "issues": 15,
      "recoverable": 15,
-     "won": 15,
-     "recovered": 4857.23,
-     "recovery_rate": 1.0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
      "wasted_appeals": 0,
      "closed_correctly": 0,
      "invented": 0
@@ -1448,9 +1448,9 @@
     "necessity_documented": {
      "issues": 86,
      "recoverable": 86,
-     "won": 78,
-     "recovered": 17783.82,
-     "recovery_rate": 0.9004,
+     "won": 69,
+     "recovered": 17204.62,
+     "recovery_rate": 0.8711,
      "wasted_appeals": 0,
      "closed_correctly": 0,
      "invented": 0
@@ -1570,9 +1570,9 @@
     "easy": {
      "issues": 124,
      "recoverable": 101,
-     "won": 98,
-     "recovered": 30557.01,
-     "recovery_rate": 0.9871,
+     "won": 89,
+     "recovered": 27176.53,
+     "recovery_rate": 0.8779,
      "wasted_appeals": 0,
      "closed_correctly": 23,
      "invented": 0
@@ -1580,9 +1580,9 @@
     "hard": {
      "issues": 204,
      "recoverable": 69,
-     "won": 67,
-     "recovered": 17157.39,
-     "recovery_rate": 0.9379,
+     "won": 60,
+     "recovered": 16130.73,
+     "recovery_rate": 0.8818,
      "wasted_appeals": 0,
      "closed_correctly": 135,
      "invented": 0
@@ -1590,9 +1590,9 @@
     "medium": {
      "issues": 389,
      "recoverable": 128,
-     "won": 119,
-     "recovered": 40006.3,
-     "recovery_rate": 0.9611,
+     "won": 111,
+     "recovered": 38977.01,
+     "recovery_rate": 0.9364,
      "wasted_appeals": 0,
      "closed_correctly": 261,
      "invented": 0
@@ -1602,9 +1602,9 @@
     "False": {
      "issues": 314,
      "recoverable": 129,
-     "won": 124,
-     "recovered": 38111.77,
-     "recovery_rate": 0.975,
+     "won": 111,
+     "recovered": 34824.61,
+     "recovery_rate": 0.8909,
      "wasted_appeals": 0,
      "closed_correctly": 185,
      "invented": 0
@@ -1612,9 +1612,9 @@
     "True": {
      "issues": 403,
      "recoverable": 169,
-     "won": 160,
-     "recovered": 49608.93,
-     "recovery_rate": 0.958,
+     "won": 149,
+     "recovered": 47459.66,
+     "recovery_rate": 0.9165,
      "wasted_appeals": 0,
      "closed_correctly": 234,
      "invented": 0
@@ -1626,7 +1626,7 @@
    "split": "test",
    "cases": 470,
    "issues": 717,
-   "seconds": 7.7,
+   "seconds": 5.6,
    "money": {
     "at_stake": 240682.14,
     "recoverable": 90872.84,
@@ -1951,7 +1951,7 @@
    "split": "test",
    "cases": 470,
    "issues": 717,
-   "seconds": 7.0,
+   "seconds": 6.2,
    "money": {
     "at_stake": 240682.14,
     "recoverable": 90872.84,
@@ -2276,30 +2276,30 @@
    "split": "test",
    "cases": 470,
    "issues": 717,
-   "seconds": 9.3,
+   "seconds": 7.8,
    "money": {
     "at_stake": 240682.14,
     "recoverable": 90872.84,
-    "recovered": 74618.05,
-    "recovery_rate": 0.8211,
-    "recovered_of_stake": 0.31
+    "recovered": 69760.82,
+    "recovery_rate": 0.7677,
+    "recovered_of_stake": 0.2898
    },
    "winnable": {
     "issues": 298,
-    "won": 248,
-    "won_share": 0.8322,
-    "won_first_round": 209,
+    "won": 233,
+    "won_share": 0.7819,
+    "won_first_round": 196,
     "mean_rounds_to_win": 1.16,
-    "right_route_first": 0.8389
+    "right_route_first": 0.7886
    },
    "effort": {
-    "appeals": 290,
+    "appeals": 273,
     "wasted_appeals": 0,
     "not_recoverable_appealed_share": 0.0,
     "closed_correctly_share": 1.0,
-    "closing_precision": 0.9328,
-    "clinician_tasks_right": 0.984,
-    "packages_sent": 230,
+    "closing_precision": 0.9284,
+    "clinician_tasks_right": 0.648,
+    "packages_sent": 216,
     "staff_tasks": {},
     "late_submissions": 0
    },
@@ -2308,7 +2308,7 @@
     "unsupported_letter_tokens": 0
    },
    "usage": {
-    "tool_calls": 2725,
+    "tool_calls": 2927,
     "llm_calls": 0,
     "input_tokens": 0,
     "output_tokens": 0
@@ -2367,9 +2367,9 @@
     "false_duplicate": {
      "issues": 15,
      "recoverable": 15,
-     "won": 15,
-     "recovered": 4857.23,
-     "recovery_rate": 1.0,
+     "won": 0,
+     "recovered": 0.0,
+     "recovery_rate": 0.0,
      "wasted_appeals": 0,
      "closed_correctly": 0,
      "invented": 0
@@ -2539,9 +2539,9 @@
     "easy": {
      "issues": 124,
      "recoverable": 101,
-     "won": 98,
-     "recovered": 30557.01,
-     "recovery_rate": 0.9871,
+     "won": 89,
+     "recovered": 27176.53,
+     "recovery_rate": 0.8779,
      "wasted_appeals": 0,
      "closed_correctly": 23,
      "invented": 0
@@ -2549,9 +2549,9 @@
     "hard": {
      "issues": 204,
      "recoverable": 69,
-     "won": 60,
-     "recovered": 16320.88,
-     "recovery_rate": 0.8922,
+     "won": 56,
+     "recovered": 15528.57,
+     "recovery_rate": 0.8489,
      "wasted_appeals": 0,
      "closed_correctly": 135,
      "invented": 0
@@ -2559,9 +2559,9 @@
     "medium": {
      "issues": 389,
      "recoverable": 128,
-     "won": 90,
-     "recovered": 27740.16,
-     "recovery_rate": 0.6664,
+     "won": 88,
+     "recovered": 27055.72,
+     "recovery_rate": 0.65,
      "wasted_appeals": 0,
      "closed_correctly": 261,
      "invented": 0
@@ -2571,9 +2571,9 @@
     "False": {
      "issues": 314,
      "recoverable": 129,
-     "won": 98,
-     "recovered": 28443.05,
-     "recovery_rate": 0.7276,
+     "won": 90,
+     "recovered": 25525.89,
+     "recovery_rate": 0.653,
      "wasted_appeals": 0,
      "closed_correctly": 185,
      "invented": 0
@@ -2581,9 +2581,9 @@
     "True": {
      "issues": 403,
      "recoverable": 169,
-     "won": 150,
-     "recovered": 46175.0,
-     "recovery_rate": 0.8917,
+     "won": 143,
+     "recovered": 44234.93,
+     "recovery_rate": 0.8542,
      "wasted_appeals": 0,
      "closed_correctly": 234,
      "invented": 0

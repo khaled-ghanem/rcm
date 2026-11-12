@@ -40,6 +40,10 @@ ABBREVIATIONS = [
     (r"cva", "stroke cerebral infarction"), (r"bph", "benign prostatic hyperplasia"), (r"lbp", "low back pain"),
     (r"ida", "iron deficiency anaemia"), (r"ra", "rheumatoid arthritis"), (r"oa", "osteoarthritis"),
     (r"age", "acute gastroenteritis"), (r"sob", "dyspnoea"), (r"hld", "hyperlipidaemia"),
+    # a prolapsed, slipped or herniated disc is a disc displacement in the classification's words (M51), not the
+    # traumatic rupture of a disc (S33.0), which is an injury
+    (r"dis[ck] (?:prolapse|herniation)", "intervertebral disc displacement"),
+    (r"(?:prolapsed|slipped|herniated) (\w+ )?dis[ck]", r"\1intervertebral disc displacement"),
 ]
 _ABBREV = [(re.compile(rf"\b(?:{pat})\b", re.IGNORECASE), rep) for pat, rep in ABBREVIATIONS]
 # a whole phrase with no qualifier means the classification's default (the Alphabetic Index "NOS" entry)
@@ -55,7 +59,7 @@ SECONDARY_PENALTY = 0.5
 OTHER = re.compile(r"\bother\b", re.IGNORECASE)
 # a code for a particular setting is for when the phrase names that setting (a newborn, a pregnancy, after a procedure)
 CONTEXTS = {"neonatal", "newborn", "perinatal", "fetus", "fetal", "foetus", "pregnancy", "childbirth", "puerperium",
-            "maternal", "congenital", "postprocedural", "postoperative", "drug", "induced", "gestational"}
+            "maternal", "congenital", "postprocedural", "postoperative", "drug", "induced", "gestational", "traumatic"}
 CONTEXT_PENALTY = 0.6
 
 

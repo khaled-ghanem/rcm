@@ -14,7 +14,21 @@ same claims tables feed Denial Recovery. Profiles `claims` and `suite` (the stor
   from free text. Patient names and phones are dropped. Confirmed layouts are saved per organization in
   `upload_profiles` by header signature; an unresolved mapping answers 422 `mapping_needed`.
 - `src/rcm/claims/ingest.py` loads canonical rows: ISO dates, at most 200,000 rows, each bad row refused with
-  its number (422 `invalid_upload`), nothing half-loaded, `replace=true` to reload.
+  its number as the person's sheet numbers it (422 `invalid_upload`), nothing half-loaded.
+- The sheet is read as an export really is (`ingest.read_table`, `mapping.apply`): .xlsx, .xlsm or .csv (UTF-8,
+  UTF-16 or Windows Arabic; comma, semicolon or tab); of several sheets the one whose header names the most
+  known fields; the header row found under a title; blank rows, total rows, a claim's own heading row and
+  credit lines (a negative amount, "(500)") left out and counted in the answer (`left_out`); a line under
+  merged cells takes its claim number, payer, date and diagnosis from the row above, never across a blank or a
+  total row. Amounts read "1,250.50 SAR", Arabic and Persian digits and "ر.س". A status that is no answer
+  (pending, under process, submitted) leaves the line a draft even when the approved amount is 0.
+- A claim already on file is merged, never doubled (`ingest._merge`): the same sheet twice changes nothing;
+  next month's sheet adds its new claims, the new lines of a claim on file and, for a line whose answer
+  changed and is not older, the next round. Nothing on file (lines, answers, papers) is deleted. The answer
+  counts `claims` and `items` (new), `updated` and `unchanged`. `replace=true` deletes those claims first with
+  their answers and documents, and loads them afresh.
+- A claim whose sheet gave no submission date has `submission_known` false (alembic 0034): its `submitted_on`
+  only stands in, and nothing is said about when it was filed.
 
 | Kind | Required columns |
 |---|---|
@@ -27,6 +41,16 @@ same claims tables feed Denial Recovery. Profiles `claims` and `suite` (the stor
   submitted_on, pa_refs, diagnoses, item_seq, service_name, service_category, invoice_no, sbs_code, mrn and
   visit_ref (encrypted in `Claim.identifiers`), days_supply, tooth, surface, admission and discharge dates;
   and the answer columns outcome, approved_amount, approved_qty, reason_codes, remark, decided_on.
+- The money split (`src/rcm/claims/money.py`): when a sheet carries gross_amount, discount, patient_share,
+  net_amount, payer_share or denied_amount, `amount` becomes what was claimed from the payer, and the item
+  keeps the parts and the basis (`details.amount_basis`). Order of trust: the payer's own approved plus
+  rejected amounts, a payer-share column, a net amount, gross less the discount and the patient's share. The
+  patient's share comes off a net amount only when the row's sums prove the net still holds it; an amount of
+  unknown make-up (`billed`, `gross`, `net_unproven`) is left as it is and named as such in the upload's
+  answer (`amount_basis`). Amounts that cannot all be true refuse the row. A sheet with one amount column
+  loads as before.
+- An empty amount cell is an empty cell: the row is refused ("unit_price or amount is required"), never
+  loaded as a number.
 - `kind=nphies`: ClaimResponse items become claim decisions (a new round only when different, never twice);
   CommunicationRequest text lands on the held items. Patient, Coverage and Organization resources are never
   read (`src/rcm/adapters/nphies.py`; tests use the IG's CC0 examples in `tests/data/nphies`).
@@ -46,7 +70,11 @@ same claims tables feed Denial Recovery. Profiles `claims` and `suite` (the stor
     same-day duplicate (AD-2-4); SBS code retired or malformed (`NPHIES-VALIDATION`).
   - Medium: quantity above the approval (BE-1-5); window closing within 5 days; follow-up inside the free
     period (CV-1-9); required documents missing, named (SE-1-6); high MN rate without a justification
-    (MN-1-1); the name reads as another SBS code (`CODING`).
+    (MN-1-1); the name reads as another SBS code (`CODING`); dental charting (`CODING`,
+    `src/rcm/codes/dental.py`): a tooth that is not an FDI number (permanent 11 to 48, primary 51 to 85), a
+    letter that is no surface, an occlusal surface on a front tooth or an incisal edge on a back tooth, and
+    more "each additional surface" units than the surfaces on record less the first. The check reads `tooth`
+    and `surface` from the sheet or from the JSON item; a line that gives neither raises nothing.
   - Info: billed below the contract; price changed by an amendment.
 
 - Verdict: fix if any high, review if any medium, else ready. A problem whose value is unknown stays unknown,

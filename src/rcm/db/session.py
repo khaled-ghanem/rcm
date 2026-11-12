@@ -83,6 +83,7 @@ ADDED_COLUMNS = (
     ("api_keys", "expires_at", "TIMESTAMP WITH TIME ZONE"),
     ("api_keys", "provider_id", "VARCHAR(100)"),
     ("api_usage_buckets", "overage", "INTEGER NOT NULL DEFAULT 0"),
+    ("claims", "submission_known", "BOOLEAN NOT NULL DEFAULT TRUE"),
 )
 
 

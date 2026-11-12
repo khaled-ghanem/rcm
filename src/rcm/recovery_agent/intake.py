@@ -95,6 +95,8 @@ def denied_items(case: CaseView, decisions: dict[int, dict] | None = None) -> li
         remark = decision.get("remark") or ""
         code, source = (codes[0], "payer") if codes else (read_code(remark), "remark")
         info = decision.get("info_request") or (remark if INFO_REQUEST.search(plain_arabic(remark)) else None)
-        at_stake = round(item.amount - float(decision.get("approved_amount") or 0.0), 2)
+        # never negative: an approved amount on another basis than the claimed one (it may carry the patient's
+        # share or tax) is not money the payer owes back
+        at_stake = round(max(0.0, item.amount - float(decision.get("approved_amount") or 0.0)), 2)
         out.append(DeniedItem(item, code, source if code else "none", at_stake, remark, info))
     return out

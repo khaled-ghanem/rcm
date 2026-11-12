@@ -123,6 +123,10 @@ sections, PA categories), `src/rcm/data/claims_parser.py` (payers, outcomes, rea
 - **Patient accounts**: CV-1-8 (limit exhausted) is billed as the patient's share, not appealed.
 - **Money states**: prepared, submitted, recovered (accepted by the payer, not cash collected), written_off,
   patient_collection, lapsed. They are never added together.
+- **Claimed amount**: what a line asks the payer for: the gross (list) amount less the contractual discount
+  and the patient's share (deductible or co-payment). It is the `amount` of a claim item; the gross amount,
+  the discount, the patient's share and the basis the amount was read on stay on the item. **Denied money**
+  is the claimed amount less the approved amount, never the difference from the list price.
 - **CDI query**: the question to the treating doctor when a paper does not answer the payer. It says what the
   paper records and what it lacks, and asks for an honest dated addendum or "not assessed".
 - **Late entry (addendum)**: written from the doctor's own choices through a link and PIN; it reaches the

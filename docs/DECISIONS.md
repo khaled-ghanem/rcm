@@ -137,6 +137,31 @@ earlier one, only the later one is listed. The target architecture and hosting d
 - 2026-11-05: The 15 days of art. 90-13 (calendar days) are an operational target; the conflict with AR.10.2
   (30 days) is not silently resolved: a deadline is "estimated" unless a payer policy reference is recorded.
 
+- 2026-11-12 (from the audit of that day; confirmed by the owner 2026-11-13): the money denied on a line is
+  measured against what was claimed from the payer, after the contractual discount and the patient's share,
+  read from the strongest figures the sheet gives; a share is never subtracted on a guess, and the basis is
+  kept on the item. Why: the mapper read a "Gross Amount" column as the claimed amount, so a line paid in full
+  looked partly denied and a letter could state the list price as denied.
+- 2026-11-12 (for the first outside trial; confirmed by the owner 2026-11-13): a claim met again in a sheet is
+  merged, not refused and not doubled; a sheet is read with its title rows, merged cells, totals and credit
+  lines; Insights and the Auditor take any claims sheet through the column mapper when it is sure. Why: an
+  RCM company brings its own files, never our template.
+- 2026-11-13: a duplicate denial whose other claim is on another date goes to a person's review, never to an
+  automatic appeal; the agent evaluation's 93.6% (standard world) is the accepted figure. Why: asserting "not a
+  duplicate" from two dates alone is not safe clinically or commercially.
+- 2026-11-13: a line marked approved and paid below the claimed amount, with the gap not in a patient-share
+  column, is a short payment: partly rejected and open to a claim, in Recovery and in Insights alike, with the
+  same figures. A sheet read through the column mapper follows this in both. The prior-authorization export
+  keeps its measured rule (its Grade column carries the co-payment), so its labels and models do not change.
+- 2026-11-12: an outside audit brief written for another layout (five services on five ports, a streaming
+  voice pipeline, a constrained coding tree, six specialty pathways) was checked against this repository.
+  Taken: its money identity (denied = net claimed less approved), FDI tooth numbers and surfaces, and its
+  checklist as an audit list. Not taken: the layout itself (one image and profiles stay, MASTER_PLAN), a model
+  choosing codes level by level (codes come from the catalogues and a doctor ticks them), clinical thresholds
+  per specialty written from memory (cards stay drafts until a named clinician approves, D17), drug and
+  bundling rules without a source. Why: correctness, and the decisions above. The findings and what is left
+  open are in docs/FABLE_5_2_AUDIT_AND_FIX_REPORT.md.
+
 ## Platform and security
 
 - 2026-10-27: Two planes: Teriaq's owner console apart from each organization's admin console; the owner never

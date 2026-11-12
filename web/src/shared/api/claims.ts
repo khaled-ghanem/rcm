@@ -125,7 +125,8 @@ export interface ClaimInput {
   submitted_on?: string;
   pa_refs: string[];
   diagnoses: string[];
-  items: { service_code: string; service_name?: string; quantity: number; unit_price: number }[];
+  /** tooth (FDI number) and surface are for dental lines: the check reads them before the claim goes */
+  items: { service_code: string; service_name?: string; quantity: number; unit_price: number; tooth?: string; surface?: string }[];
   documents: { doc_type: string; text: string; attached: boolean }[];
 }
 
@@ -311,6 +312,26 @@ export function uploadClaimsFile(token: string, kind: UploadKind, file: File, re
   }
   const path = `/v1/claims/upload${qs({ kind, replace: replace ? "true" : undefined })}`;
   return json(kind === "claims" ? withBranch(path, "site_id") : path, { method: "POST", body: form }, token);  // claims are a branch's
+}
+
+/** What a claims upload left out of the sheet, and how many lines took their claim from the row above (merged cells). */
+export interface LeftOut { blank?: number; totals?: number; claim_headers?: number; credits?: number; inherited?: number }
+
+/** The words to show after an upload: what was loaded, what was already on file, what was left out of the sheet. */
+export function uploadDoneKeys(kind: UploadKind, result: Record<string, unknown>):
+  { key: string; values: Record<string, number> }[] {
+  const n = (v: unknown) => (typeof v === "number" ? v : 0);
+  const values = Object.fromEntries(Object.entries(result).filter(([, v]) => typeof v === "number")) as Record<string, number>;
+  const merged = kind === "claims" && (n(result.updated) > 0 || n(result.unchanged) > 0);
+  const out: { key: string; values: Record<string, number> }[] = [{
+    key: merged ? "data.done.claimsMerged" : `data.done.${kind}`,
+    values: { ...values, updated: n(result.updated), unchanged: n(result.unchanged) } }];
+  const left = (result.left_out ?? null) as LeftOut | null;
+  if (left) {
+    out.push({ key: "data.leftOut", values: { blank: n(left.blank), totals: n(left.totals) + n(left.claim_headers),
+      credits: n(left.credits), inherited: n(left.inherited) } });
+  }
+  return out;
 }
 
 /** What the column mapper proposes for a sheet; nothing is stored. */

@@ -49,6 +49,17 @@ questions in [DECISIONS.md](DECISIONS.md). The current refactor steps are in
 - Column mapper: a model proposing headers (C2); remark reading by a model in the triage with a labelled set
   (C3).
 - Calibrate the post-billing world mix on a real rejection sheet with appeal outcomes (C1).
+- Show a line's amount basis and warn when it is unproven (`billed`, `gross`, `net_unproven`): today it is
+  kept on the item and counted in the upload's answer only.
+- Tax: an amount that includes VAT is not separated from the claimed amount.
+- Evaluation: let the simulated staff complete review tasks. Since a false duplicate goes to review the agent
+  recovers none of them there (18 issues, SAR 7,426 on the standard world), and nothing measures the review.
+- NPHIES import reads items and decisions one claim at a time; batch it before a large hospital's files.
+- The triage reads each claim with its own queries (about 2.5 ms a denied line on SQLite): batch the reads
+  before files above 20,000 denied lines.
+- A rejections sheet with one row per claim and no service line is refused (`service_code` missing): decide
+  whether a claim-level line is worth loading.
+- Old Excel files (.xls) are refused with a clear message; reading them needs another library.
 - Simulate partial reversals in the agent evaluation.
 - Regenerate docs/reports/intake_evaluation.md with the bench `--report` (it shows an older case count).
 - Clinical reviewer: choose the model and hosting (D18, C28); measure it on 200 labelled real lines (C38).
@@ -57,6 +68,14 @@ questions in [DECISIONS.md](DECISIONS.md). The current refactor steps are in
   in the owner console (C57).
 
 ## Denial Insights
+
+- Lines from an outside sheet show a running request number when the claim number is not all digits; the
+  outcomes table has no column for the hospital's own claim reference.
+- The answers upload has no screen to confirm columns: an unsure layout is confirmed in Recovery first.
+
+- `amount_denied` of a rejected line is the whole request amount, the patient's co-payment included. The
+  Grade column gives the percentage and a cap per visit: a payer-share figure needs a rule for the cap, and it
+  changes every published total.
 
 - Read answer files in any layout through the column mapper (today the export layout only).
 - Flag "this month against usual" spikes per payer and service for contracting.
@@ -80,12 +99,26 @@ questions in [DECISIONS.md](DECISIONS.md). The current refactor steps are in
 - Import NPHIES Claim and prior-authorization responses.
 - Retrain the risk model on a client's answered claims, with a readiness gate per head, before any number is
   shown.
-- Underpayment detection (needs the patient share).
+- Underpayment detection: the patient share is kept per item when the sheet has it (`details`); compare
+  what the payer paid with the contract price less that share.
+- Unbundling (a component billed beside its comprehensive SBS code on one encounter): needs CHI's bundling
+  rules in a loadable form; no rule is written from memory.
+- ICD-10-AM edits before sending: sex and age conflicts, dagger and asterisk pairs, an external cause with an
+  injury code, an external cause as the principal diagnosis. The catalogue holds code, description and parent
+  only (DATA_REQUESTS item 9 brings the licensed list).
+- Medicines before sending: the indication against the claim's diagnoses, dose x days against the quantity,
+  the same active ingredient twice. They need the SFDA product list (DECISIONS, open questions).
+- Dental: which procedures need an X-ray comes only from the contract's `required_documents`.
 - A whole-item BE-1-5 variant in the synthetic world.
 - SBS age and sex edits (not public) and drug codes (SFDA, GTIN).
 - Review of the SBS labelled sets by a certified coder.
 
 ## Documentation and coding
+
+- One dictation takes 90 to 135 s on a laptop CPU with the local model (measured 2026-11-13): too slow for a
+  live trial; a GPU or a smaller model is needed before a doctor waits for it.
+- The form may add what the dictation did not say (a patient's sex from Arabic grammar) and list a treatment
+  already tried as a procedure to code; the verifier checks numbers and doses, not these.
 
 - A coder and CDI mode on existing notes: gaps, a query to the physician, codes to confirm.
 - A Gulf Arabic and English speech test set before any dictation claim; 50 or more real dictations with

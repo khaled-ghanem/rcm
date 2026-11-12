@@ -108,12 +108,28 @@ def test_upload_is_deleted_and_result_encrypted_with_a_data_key(client, token, s
     assert res.status_code == 503 and res.json()["error"]["code"] == "data_key"
 
 
-def test_failed_upload_is_deleted_too(client, token, tmp_path):
+def test_a_file_that_is_no_spreadsheet_is_refused_at_once_and_nothing_is_kept(client, token, tmp_path):
     client.app.state.settings.data_dir = tmp_path
     r = client.post("/v1/batches", files={"file": ("x.xlsx", b"junk", "application/octet-stream")}, headers=token())
-    status = client.get(f"/v1/batches/{r.json()['batch_id']}", headers=token("viewer")).json()
-    assert status["status"] == "failed" and status["error"]
+    assert r.status_code == 422 and r.json()["error"]["code"] == "layout_not_recognized"
+    assert client.get("/v1/batches", headers=token("viewer")).json()["batches"] == []
     assert not list((tmp_path / "batches").glob("*.input*"))
+
+
+def test_a_hospitals_own_sheet_is_scored_through_the_column_mapper(client, token, tmp_path):
+    """Another layout than the export (other headers, a title row, a total): rewritten in the export layout and
+    scored; a line whose payer or service the model never saw is not assessed, as always."""
+    client.app.state.settings.data_dir = tmp_path
+    text = ("Claims of March\n"
+            "Claim No,Insurance Company,Visit Date,Service Code,Service Description,Qty,Net Amount\n"
+            "C-1,Bupa Arabia,14/03/2025,X1,MRI KNEE,1,1800\nC-1,Bupa Arabia,14/03/2025,X2,CBC,1,80\nTotal,,,,,,1880\n")
+    r = client.post("/v1/batches", files={"file": ("own.csv", text.encode(), "text/csv")}, headers=token())
+    assert r.status_code == 202, r.text
+    status = client.get(f"/v1/batches/{r.json()['batch_id']}", headers=token("viewer")).json()
+    assert status["status"] == "done" and status["rows_total"] == 2
+    unsure = text.replace("Service Code", "Kode")
+    refused = client.post("/v1/batches", files={"file": ("own.csv", unsure.encode(), "text/csv")}, headers=token())
+    assert refused.status_code == 422 and refused.json()["error"]["details"][0]["missing"] == ["service_code"]
 
 
 def test_arabic_file_name_is_kept_in_the_download(client, token, synthetic_csv, tmp_path):
