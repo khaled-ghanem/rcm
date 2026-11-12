@@ -777,6 +777,15 @@ export async function downloadBatchResult(token: string, id: string): Promise<{ 
   return { blob: await res.blob(), filename: m ? decodeURIComponent(m[1]) : `result_${id}.xlsx` };
 }
 
+export async function downloadDemoDictations(token: string, start: string, end: string, key?: string): Promise<{ blob: Blob; filename: string }> {
+  const q = new URLSearchParams({ start, end });
+  if (key) q.set("key", key);
+  const res = await request(`/v1/admin/demo-invites/dictations?${q.toString()}`, undefined, token);
+  const cd = res.headers.get("Content-Disposition") ?? "";
+  const m = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(cd);
+  return { blob: await res.blob(), filename: m ? decodeURIComponent(m[1]) : `teriaq-demo-dictations-${start}-to-${end}.csv` };
+}
+
 export function saveBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

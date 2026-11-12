@@ -57,6 +57,13 @@ Control's runtime overrides (image, limits, proxy, self-report agent) are in
 `docker/products/control-runtime.yml`.
 
 - Demo `api`: profile `suite`, `RCM_DEMO_TENANT=sandbox`, `REQUIRE_MFA=0`, SQLite on a volume, inline batches.
+- Dictation in the demo runs on the server's own models (2026-11-12): `llm` (llama.cpp, Qwen 2.5 7B Q4) writes the
+  form and Whisper turbo in `api` transcribes recordings; `RCM_LLM_PROVIDER=local_qwen` in compose.env. Nothing
+  leaves the server. About a minute or two per dictation on 2 vCPU.
+- Pausing the nightly reset during a prospect's trial: `touch /srv/teriaq/demo/flags/reset-paused` on the server
+  (a deploy never wipes the trial then). Resume: delete the file, then `make demo-reset` runs a reset now.
+- The owner downloads the dictations made with demo keys (CSV, a period of at most 92 days, one key or all) from
+  the demo's Admin, Demo keys page; the download is audited without its content.
   `reset` runs `ml/reset_demo.py` every night (see BACKLOG: its two sample files fail to post). The demo has no
   local model; its provider is set by `make demo-llm-key` (Gemini by default, synthetic data only).
 - The demo's `reporter` sends heartbeats and host, database and backup reports to Control as deployment `Demo`

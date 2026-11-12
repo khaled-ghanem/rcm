@@ -13,15 +13,20 @@ looked up by both, so each kind keeps working until it expires or is revoked.
 
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
+import json
 import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 
 from fastapi import Depends, FastAPI, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from rcm.config.settings import secret_value
+from rcm.db.dictation_models import ClinicalDictationEncounter
 from rcm.db.models import AuditLog, DemoInvite
 from rcm.jsonutil import json_safe
 from rcm.platform.errors import ApiError
@@ -108,3 +113,52 @@ def register_demo_invite_routes(app: FastAPI) -> None:
                 db.add(AuditLog(tenant_id=user.tenant_id, user_id=user.user_id, action="demo_key_revoked",
                                 object_type="demo_invite", object_id=str(invite_id)))
                 db.commit()
+
+    @app.get("/v1/admin/demo-invites/dictations")
+    def export_dictations(request: Request, start: date, end: date, key: str | None = None,
+                          user: User = Depends(require_role("admin"))):
+        """The dictations prospects made in the demo between two dates, as a CSV file (Excel opens it in Arabic).
+
+        Only the demo tenant's dictations made by this organization's demo keys come out, each with the key's name
+        and organization, so the owner can follow up a trial (step: the KLIMA trial, 2026-11-12). The audit records
+        who downloaded which period and how many rows, never their content."""
+        settings = request.app.state.settings
+        if not settings.demo_tenant:
+            raise ApiError(404, "no_demo", "No demo is offered on this server")
+        if end < start or (end - start).days > 92:
+            raise ApiError(422, "bad_period", "Choose a period of at most 92 days, the end not before the start")
+        since = datetime.combine(start, time.min, UTC)
+        until = datetime.combine(end + timedelta(days=1), time.min, UTC)
+        with request.app.state.sessions() as db:
+            keys = {f"demo:{k.prefix}": k for k in db.scalars(
+                select(DemoInvite).where(DemoInvite.tenant_id == user.tenant_id))}
+            if key is not None:
+                keys = {who: k for who, k in keys.items() if k.prefix == key}
+            rows = db.scalars(select(ClinicalDictationEncounter).where(
+                ClinicalDictationEncounter.tenant_id == settings.demo_tenant,
+                ClinicalDictationEncounter.created_by.in_(list(keys) or [""]),
+                ClinicalDictationEncounter.created_at >= since, ClinicalDictationEncounter.created_at < until,
+            ).order_by(ClinicalDictationEncounter.created_at)).all()
+            out = io.StringIO()
+            sheet = csv.writer(out)
+            sheet.writerow(["created_at", "demo_key", "person", "organization", "status", "language", "duration_s",
+                            "payer", "department", "dictation", "clinical_form", "suggested_diagnoses",
+                            "suggested_procedures", "approved_codes", "structured_by"])
+            for e in rows:
+                k = keys[e.created_by]
+                sheet.writerow([
+                    _aware(e.created_at).isoformat(), k.prefix, k.name, k.organization, e.status, e.language or "",
+                    "" if e.duration_s is None else round(e.duration_s, 1), e.payer_id or "", e.department or "",
+                    (e.raw_transcription or {}).get("text", ""),
+                    json.dumps(e.clinical_form_json or {}, ensure_ascii=False),
+                    " ".join(str(c.get("code", "")) for c in (e.suggested_diagnoses_json or []) if isinstance(c, dict)),
+                    " ".join(str(c.get("code", "")) for c in (e.suggested_procedures_json or []) if isinstance(c, dict)),
+                    json.dumps(e.approved_codes_json or {}, ensure_ascii=False), e.structured_by or "",
+                ])
+            db.add(AuditLog(tenant_id=user.tenant_id, user_id=user.user_id, action="demo_dictations_exported",
+                            object_type="demo_invite", object_id=key or "all",
+                            detail={"start": start.isoformat(), "end": end.isoformat(), "rows": len(rows)}))
+            db.commit()
+        name = f"teriaq-demo-dictations-{start.isoformat()}-to-{end.isoformat()}.csv"
+        return Response("﻿" + out.getvalue(), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"', "Cache-Control": "no-store"})

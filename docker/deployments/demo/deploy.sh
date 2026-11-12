@@ -13,5 +13,9 @@ AWS="docker run --rm -q -v $ROOT:/w amazon/aws-cli:2.22.35 --region $REGION"
 $AWS s3 sync "s3://$BUCKET/models/registry/" /w/models/registry/ --only-show-errors
 $AWS s3 sync "s3://$BUCKET/models/tuning/" /w/models/tuning/ --only-show-errors
 $AWS s3 sync "s3://$BUCKET/reference_data/" /w/reference_data/ --only-show-errors
+# the local models for dictation: Qwen (the clinical form) and Whisper (recordings)
+$AWS s3 sync "s3://$BUCKET/models/qwen2.5_7b_instruct_base_gguf/" /w/models/qwen2.5_7b_instruct_base_gguf/ --only-show-errors
+$AWS s3 sync "s3://$BUCKET/models/saudi_rcm_whisper_turbo_ct2/" /w/models/saudi_rcm_whisper_turbo_ct2/ --only-show-errors
+mkdir -p "$ROOT/flags"
 docker compose up -d --build
 docker compose ps --format "{{.Service}}: {{.Status}}"

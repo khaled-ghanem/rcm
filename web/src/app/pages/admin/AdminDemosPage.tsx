@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { createDemoInvite, errorMessage, listDemoInvites, revokeDemoInvite, type DemoInvite } from "../../../shared/api/client";
+import { createDemoInvite, downloadDemoDictations, errorMessage, listDemoInvites, revokeDemoInvite, saveBlob, type DemoInvite } from "../../../shared/api/client";
 import { useAuth } from "../../auth";
 import { ErrorBanner, Ltr, Spinner } from "../../../shared/components/Common";
 import { Icon } from "../../../shared/components/Icon";
@@ -22,6 +22,54 @@ function NewKey({ made }: { made: { key: string; name: string } }) {
         <Icon name={copied ? "check" : "key"} size={16} />{t(copied ? "demos.copied" : "demos.copy")}
       </button>
     </div>
+  );
+}
+
+const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+
+/** The dictations prospects made in the demo, as a CSV file the owner follows a trial with (one key or all). */
+function ExportDictations({ invites, token, onError }: { invites: DemoInvite[]; token: string; onError: (e: unknown) => void }) {
+  const t = useT();
+  const [start, setStart] = useState(() => isoDay(new Date(Date.now() - 7 * 86400000)));
+  const [end, setEnd] = useState(() => isoDay(new Date()));
+  const [key, setKey] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function download(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    onError(null);
+    try {
+      const { blob, filename } = await downloadDemoDictations(token, start, end, key || undefined);
+      saveBlob(blob, filename);
+    } catch (err) {
+      onError(err);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <section className="card" aria-labelledby="demo-export-h" data-testid="demo-export">
+      <h2 id="demo-export-h" className="card-title">{t("demos.export.title")}</h2>
+      <p className="muted">{t("demos.export.lede")}</p>
+      <form className="auth-form" style={{ marginTop: "var(--s-3)" }} onSubmit={(e) => void download(e)}>
+        <div className="field">
+          <label htmlFor="dx-from">{t("demos.export.from")}</label>
+          <input id="dx-from" type="date" dir="ltr" value={start} max={end} onChange={(e) => setStart(e.target.value)} required />
+        </div>
+        <div className="field">
+          <label htmlFor="dx-to">{t("demos.export.to")}</label>
+          <input id="dx-to" type="date" dir="ltr" value={end} min={start} onChange={(e) => setEnd(e.target.value)} required />
+        </div>
+        <div className="field">
+          <label htmlFor="dx-key">{t("demos.export.key")}</label>
+          <select id="dx-key" value={key} onChange={(e) => setKey(e.target.value)}>
+            <option value="">{t("demos.export.allKeys")}</option>
+            {invites.map((d) => <option key={d.id} value={d.prefix}>{[d.name, d.organization].filter(Boolean).join(" · ")}</option>)}
+          </select>
+        </div>
+        <button type="submit" className="btn" disabled={busy || !start || !end}>{t("demos.export.download")}</button>
+      </form>
+    </section>
   );
 }
 
@@ -135,6 +183,7 @@ export function AdminDemosPage() {
             </div>
           )}
         </section>
+        {token && invites && invites.length > 0 && <ExportDictations invites={invites} token={token} onError={setError} />}
       </div>
     </section>
   );
