@@ -14,7 +14,7 @@ from rcm.platform.accounts import create_account
 from rcm.platform.clinical_text import external_allowed
 
 PASSWORD = "correct horse battery"
-CSV = "Claim No,Service Description\nC-1,TEST LINE\n".encode()
+CSV = b"Claim No,Service Description\nC-1,TEST LINE\n"
 
 
 @pytest.fixture()
