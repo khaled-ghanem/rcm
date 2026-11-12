@@ -62,6 +62,11 @@ Control's runtime overrides (image, limits, proxy, self-report agent) are in
   leaves the server. About a minute or two per dictation on 2 vCPU.
 - Pausing the nightly reset during a prospect's trial: `touch /srv/teriaq/demo/flags/reset-paused` on the server
   (a deploy never wipes the trial then). Resume: delete the file, then `make demo-reset` runs a reset now.
+- Trial spaces (2026-11-12): at sign-in a demo key opens the shared sample demo or its own private space (tenant
+  `trial-<key id>`, rcm.api.demo_trials). A trial space accepts uploads in every service; each uploaded original is
+  kept encrypted under `<data_dir>/trial-files/<tenant>/` and listed in `trial_files`. The owner lists and downloads
+  a key's files (one, or all as a zip) on the demo's Admin, Demo keys page. A space is purged
+  `RCM_DEMO_TRIAL_KEEP_DAYS` (30) after its key expires or is revoked; the nightly sample reset never touches it.
 - The owner downloads the dictations made with demo keys (CSV, a period of at most 92 days, one key or all) from
   the demo's Admin, Demo keys page; the download is audited without its content.
   `reset` runs `ml/reset_demo.py` every night (see BACKLOG: its two sample files fail to post). The demo has no

@@ -27,8 +27,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from rcm.admin import managers, mfa, network
-from rcm.api import grants
-from rcm.api.demo_invites import invite_hashes, invite_state
+from rcm.api import demo_spaces, grants
+from rcm.api.demo_spaces import invite_hashes, invite_state
 from rcm.api.mfa_routes import challenge, finish_sign_in, issue_session
 from rcm.config.settings import secret_value
 from rcm.db.models import AuditLog, DemoInvite, Site, SsoConnection, Tenant, UserAccount
@@ -61,6 +61,8 @@ class LoginIn(BaseModel):
 class DemoKeyIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     key: str = Field(min_length=8, max_length=100)
+    # "sample": the shared synthetic demo; "own": the key's private trial space for its own test files (demo_trials)
+    space: Literal["sample", "own"] = "sample"
 
 
 Service = Literal["recovery", "prior_auth", "claims", "documentation", "insights"]
@@ -238,8 +240,10 @@ def register_auth_routes(app: FastAPI) -> None:
                     raise ApiError(401, "demo_key_expired", "This demo key has expired")
                 raise ApiError(401, "invalid_demo_key", "This demo key is not valid")
             row.last_used_at, row.uses = now, row.uses + 1
+            tenant = demo_spaces.ensure_trial(db, row) if body.space == "own" else settings.demo_tenant
             db.add(AuditLog(tenant_id=row.tenant_id, user_id=f"demo:{row.prefix}", action="signed_in_demo",
-                            object_type="demo_invite", object_id=str(row.id), ip=_ip(request)))
+                            object_type="demo_invite", object_id=str(row.id), ip=_ip(request),
+                            detail={"space": body.space}))
             # a demo session is never renewed: a refresh cookie left by someone's earlier sign-in goes
             grants.revoke_token(db, request, request.cookies.get(grants.refresh_cookie(request)), grants.REFRESH)
             db.commit()
@@ -247,7 +251,7 @@ def register_auth_routes(app: FastAPI) -> None:
             grants.attach(request, response)
             expires = row.expires_at if row.expires_at.tzinfo else row.expires_at.replace(tzinfo=UTC)
             left = max(1, int((expires - now) / timedelta(minutes=1)))
-            return issue_session(settings, f"demo:{row.prefix}", settings.demo_tenant, "operator", "app", row.name,
+            return issue_session(settings, f"demo:{row.prefix}", tenant, "operator", "app", row.name,
                                  minutes=min(settings.session_minutes, left))
 
     @app.get("/v1/admin/users")

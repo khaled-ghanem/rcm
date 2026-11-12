@@ -3,6 +3,7 @@ import { Navigate, Route } from "react-router-dom";
 import { SkipLink } from "../../shared/components/PageFrame";
 import { productsOf, type Product } from "../../shared/products";
 import { SERVICE } from "../../shared/target";
+import { useT } from "../../shared/i18n";
 import { useAuth } from "../auth";
 import { AppFooter } from "../components/AppFooter";
 import { AppHeader } from "../components/AppHeader";
@@ -17,6 +18,14 @@ import { AccountPage } from "../pages/AccountPage";
  * frame, the service guard, and the person's own pages.
  */
 
+/** In a demo key's own trial space: what is uploaded is kept and Teriaq sees it, so only test files belong here. */
+function TrialBanner() {
+  const t = useT();
+  const { me } = useAuth();
+  if (!me?.trial_space) return null;
+  return <p className="note-box trial-banner" role="note" data-testid="trial-banner">{t("trial.banner")}</p>;
+}
+
 /** The signed-in frame: the same header, solid, and a slim footer. */
 export function AppFrame({ children }: { children: ReactNode }) {
   return (
@@ -25,6 +34,7 @@ export function AppFrame({ children }: { children: ReactNode }) {
         <SkipLink />
         <AppHeader />
         <SubscriptionBanner />
+        <TrialBanner />
         <main id="main" className="site-main"><BranchKeyed>{children}</BranchKeyed></main>
         <AppFooter />
       </div>
