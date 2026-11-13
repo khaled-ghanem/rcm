@@ -1,12 +1,13 @@
-"""The clinical-text guard: a tenant's text reaches an external model provider only when that is allowed.
+"""The clinical-text guard: a tenant's text never reaches an external model provider.
 
 Dictations, papers, remarks and claim notes are clinical text. The local model (in-process or on the internal network)
-may always read them. An external provider (Anthropic, Gemini) may read text of a tenant only when the tenant is the
-synthetic demo tenant (`RCM_DEMO_TENANT`) or the deployment sets `RCM_ALLOW_EXTERNAL_LLM_CLINICAL`.
+may always read them. Teriaq has no external provider (owner decision 2026-11-13) and no setting that allows one; the
+guard stays as the barrier any such client would have to pass: it lets the synthetic demo tenant only
+(`RCM_DEMO_TENANT`), never a real one.
 
-The external clients (rcm.advice.llm) call `check_external` before every request; the tenant comes from
+An external client calls `check_external` before every request; the tenant comes from
 `tenant_scope`, set by the code that knows whose text it sends, or from a client bound to a tenant (`bind`). With no
-tenant in scope the request is refused unless the setting allows every tenant. A refusal sends nothing: it raises
+tenant in scope the request is refused. A refusal sends nothing: it raises
 `ExternalRefused`, the client turns it into its own error, and the caller falls back to its template or empty
 answer. The log carries the reason code only.
 """
@@ -47,8 +48,6 @@ def current_tenant() -> str | None:
 
 
 def external_allowed(settings, tenant_id: str | None) -> bool:
-    if getattr(settings, "allow_external_llm_clinical", False):
-        return True
     demo = getattr(settings, "demo_tenant", "")
     return bool(tenant_id) and bool(demo) and tenant_id == demo
 

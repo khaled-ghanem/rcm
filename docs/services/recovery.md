@@ -195,9 +195,10 @@ service statistics, documents, resolutions, regulation sections, denial patterns
   approves and activates it. Choice order: the organization's card, the library's, then the generic triangle.
   Payer conditions can be added with their source.
 - Clinical reviewer (`reviewer.py`): rules crosswalk each criterion (met, not met, not found) and the verdict
-  is by rule (appeal ready, ask doctor, valid denial). The model is off by default (`RCM_RECOVERY_REVIEWER`);
-  when on, only a hosted Anthropic or Gemini model runs in the background, in shadow, after the patient-data
-  scrubber (`phi.py`), keeping verbatim quotes only. Organization mode: shadow or supervised with labels.
+  is by rule (appeal ready, ask doctor, valid denial). No model reviews clinical necessity: the design wanted a
+  strong hosted model, and the project runs none (owner decision 2026-11-13); a small local model never reviews.
+  `TriageService.shadow_review` stays for a reviewer model that runs here, given to the service. Organization
+  mode: shadow or supervised with labels.
 - Specialty paths: stay days argued day by day (`days.py`); pharmacy arithmetic (dose times frequency times
   days, `pharmacy.py`; SFDA "not checked"); dental chart (tooth and finding); ICU days.
 
@@ -229,9 +230,8 @@ else `eligible`. This amount is the one the work list orders by and the one a le
 
 ## Language models
 
-- Reader and writer come from `RCM_RECOVERY_LLM` (auto = `RCM_LLM_PROVIDER`, default local Qwen). With
-  Anthropic the reader is `recovery_reader_model` and the writer `recovery_writer_model`; `none` means rules
-  only (`factory.py`).
+- Reader and writer are the one local model (`RCM_RECOVERY_LLM`: auto follows `RCM_LLM_PROVIDER`; `none` means
+  rules only, `factory.py`). There is no external provider.
 - The API prepares with the rules (`PlaybookAgent`) at once. `refine` runs the hybrid agent (`llm_agent.py`:
   verbatim quotes, remark reading, polishing that keeps every token) in the background and replaces only an
   untouched, unreviewed draft.

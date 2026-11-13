@@ -48,10 +48,24 @@ prediction, the check answers `not_assessed`) and `suite`.
 - Speech: faster-whisper with `RCM_WHISPER_MODEL` (default `models/saudi_rcm_whisper_turbo_ct2`,
   whisper-large-v3-turbo in CTranslate2), `RCM_WHISPER_DEVICE` auto, compute type int8. `auto` falls back to
   the CPU once when the CUDA 12 libraries are missing (`engine.CUDA_MISSING`).
+- Mixed Arabic and English speech (2026-11-13): the language is never forced. The recognizer gets a short
+  bilingual style example and a closed list of Latin abbreviations plus the department's investigation words
+  (`src/rcm/dictation/lexicon.py`; no drug names), returns each word's probability, and does not carry one
+  segment into the next (no repeating loop after a pause). It keeps faster-whisper's own silence settings: 1 s
+  of silence split a word on one test recording. Measured on the owner's three test recordings: without the
+  prompt "chest pain" came out "شست بين" and "MRI" "امر اي"; with it both came out right, the prompt holding
+  neither word. Three short recordings of one voice are not a test set (BACKLOG).
+- After the recognizer (`src/rcm/dictation/review.py`): unsure English terms, numbers and doses are returned
+  as `low_confidence` and marked on the page; certain fixes are made and listed in `corrections` (an
+  abbreviation's letter case, a tooth said in Arabic words to its FDI number, a tooth said by its place gets
+  its number after the words); a number that is no FDI tooth and a drug name in Arabic letters before a dose
+  are listed for the doctor. Drug names are never changed. Text the doctor typed is never changed.
+- In the background (`RCM_DICTATION_ASYNC`) the transcript is saved as soon as it is heard (stage
+  `structuring`), so the page shows it while the form is written. `timings` gives the seconds of each step.
 - One local model serves every language task (`src/rcm/services/llm_engine.py`): the base Qwen2.5-7B-Instruct
   Q4_K_M GGUF, in-process through llama.cpp (`RCM_LLM_GGUF_PATH`, context 8192) or an OpenAI-compatible server
   (`RCM_LOCAL_LLM_BASE_URL`). Calls are serialized. `clients(settings)` returns (reader, writer) by
-  `RCM_LLM_PROVIDER` (`local_qwen` default, `anthropic`, `gemini`, `none`). The same reader serves dictation,
+  `RCM_LLM_PROVIDER` (`local_qwen` default, or `none`; no external provider exists). The same reader serves dictation,
   advice, appeal letters and SBS rerank; with no model every task uses rules and templates.
 - The base model is served because a fine-tune scored the same after the verifier but needed many removals
   (docs/reports/dictation_eval_base.md, docs/reports/dictation_eval_finetuned.md). A retrained model returns
@@ -74,7 +88,8 @@ prediction, the check answers `not_assessed`) and `suite`.
 ## Routes and screens
 
 - `POST /v1/dictation/process` (multipart: file and/or text, payer, department, member_id, provider_id,
-  language; operator, 201 or 202; `RCM_DICTATION_PER_MINUTE` 10).
+  language; operator, 201 or 202; `RCM_DICTATION_PER_MINUTE` 10). The encounter carries `stage`, `timings`,
+  `low_confidence` and `corrections` (all in the encrypted transcription column; only the stage is plain).
 - `GET /v1/dictation/encounters[?limit]`, `GET /v1/dictation/encounters/{id}`, `POST
   /v1/dictation/encounters/{id}/approve-and-predict`, `GET .../{id}/claims`, `POST .../{id}/link`.
 - `GET /v1/dictation/samples` (operator), `POST /v1/dictation/samples/upload` (admin, 20 MB).

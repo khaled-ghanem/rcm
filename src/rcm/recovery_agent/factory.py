@@ -21,7 +21,7 @@ from rcm.services.llm_engine import clients
 
 
 def model_clients(settings: Settings) -> tuple[LlmClient | None, LlmClient | None]:
-    """(reader, writer) for the agent: `recovery_llm` when it names a provider, else the suite's `llm_provider`."""
+    """(reader, writer) for the agent: the local model, unless `recovery_llm` (or the suite's `llm_provider`) is none."""
     provider = settings.llm_provider if settings.recovery_llm == "auto" else settings.recovery_llm
     return clients(settings, provider)
 
@@ -38,16 +38,4 @@ def refiner_factory(settings: Settings) -> Callable[[sessionmaker[Session], str]
     reader, writer = model_clients(settings)
     if reader is None:
         return None
-    # bound to the tenant: an external model reads its text only when the clinical-text guard allows it
     return lambda sessions, tenant: HybridAgent(sessions, tenant, reader=bind(reader, tenant), writer=bind(writer, tenant))
-
-
-def reviewer_client(settings: Settings) -> LlmClient | None:
-    """The clinical reviewer's model (C28, C33): only when the owner switched it on, and only a strong hosted model
-    (the writer); a small local model never reviews clinical necessity."""
-    if settings.recovery_reviewer != "on":
-        return None
-    provider = settings.llm_provider if settings.recovery_llm == "auto" else settings.recovery_llm
-    if provider not in ("anthropic", "gemini"):
-        return None
-    return model_clients(settings)[1]

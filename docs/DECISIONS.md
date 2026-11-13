@@ -46,8 +46,10 @@ earlier one, only the later one is listed. The target architecture and hosting d
   0.34, and it mostly re-flags what the model already alerts.
 - 2026-10-23: NCCI is TAWUNIYA in every use and model. Why: its old name.
 - 2026-10-23: ICD-10-AM codes are suggestions a doctor ticks; nothing unapproved is used.
-- 2026-10-23: One local model for every language task; an external API only when named (`RCM_LLM_PROVIDER`).
-  Why: cost and data control.
+- 2026-11-13 (replaces 2026-10-23): one local model for every language task, and no external model API anywhere
+  in the project (no Gemini, no Claude, no other): the clients, the provider keys, the switch that let clinical
+  text out and the hosted clinical reviewer are removed. Why: cost and data control; the owner runs everything
+  locally.
 - 2026-10-24: Serve the base Qwen2.5-7B-Instruct; the fine-tune returns only if it beats the base model on the
   dictation evaluation. Why: same score after the verifier, many more removals.
 - 2026-10-27: Claim Check shows no risk number while its model is trained on synthetic claims; the rule
@@ -223,8 +225,8 @@ earlier one, only the later one is listed. The target architecture and hosting d
 
 - D17: who writes, cites and approves the criteria cards (a named claims physician or medical advisor), and
   the budget.
-- D18: which model the clinical reviewer uses and where it runs (Kingdom-hosted preferred; a legal opinion
-  before sending abroad).
+- D18 (narrowed 2026-11-13: no hosted model): whether a model reviews clinical necessity at all, and which local
+  one.
 - D19: the Kingdom hosting provider and timing; it must be ready, with the DPA, before the validation month.
 - D20: prices and plan shapes.
 - D21: an RCM partner workspace now or after the first hospital (recommended: after).

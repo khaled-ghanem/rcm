@@ -26,7 +26,7 @@ services:
       dockerfile: docker/Dockerfile.api
       args:
         RCM_RELEASE: ${RCM_RELEASE:-unversioned}
-        EXTRAS: aws,claude,dictation,ocr
+        EXTRAS: aws,dictation,ocr
     env_file: /srv/teriaq/demo/compose.env
     environment:
       <<: *env

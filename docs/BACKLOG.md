@@ -115,8 +115,13 @@ questions in [DECISIONS.md](DECISIONS.md). The current refactor steps are in
 
 ## Documentation and coding
 
-- One dictation takes 90 to 135 s on a laptop CPU with the local model (measured 2026-11-13): too slow for a
-  live trial; a GPU or a smaller model is needed before a doctor waits for it.
+- One dictation takes 90 to 135 s on a laptop CPU with the local model (measured 2026-11-13), most of it the
+  language model writing the form; the speech step took 8 to 20 s for a 12 to 15 s recording. A GPU, or a
+  smaller form model that passes `ml/evaluate_dictation.py`, before a doctor waits for it live.
+- Record 20 or more real clinic dictations (several voices, mixed speech, with drugs and doses) and their
+  exact words, to measure the speech step: today's evidence is three short recordings of one voice.
+- Suggest a drug's English name for one said in Arabic letters, from the SFDA list once it is loaded (never a
+  replacement).
 - The form may add what the dictation did not say (a patient's sex from Arabic grammar) and list a treatment
   already tried as a procedure to code; the verifier checks numbers and doses, not these.
 
@@ -124,8 +129,6 @@ questions in [DECISIONS.md](DECISIONS.md). The current refactor steps are in
 - A Gulf Arabic and English speech test set before any dictation claim; 50 or more real dictations with
   coder-written forms (DATA_REQUESTS item 8).
 - Load the licensed ICD-10-AM list (DATA_REQUESTS item 9).
-- A code-level guard so dictation text never goes to an external provider unless the deployment allows it
-  (today the configured provider is used as is).
 
 ## Platform, security and Control
 
@@ -170,8 +173,9 @@ questions in [DECISIONS.md](DECISIONS.md). The current refactor steps are in
 - Reconcile the Makefile's public-link targets (Tailscale Funnel) with the Cloudflare Tunnel hostnames.
 - `make backup REMOTE=` (`scripts/backup_to_github.sh`) adds everything and pushes `main`: remove or fix it.
 - CI runs no mypy and no Compose config check.
-- Fix stale comments: `docker/iam/README.md` (the role is applied), `docker/demo/deploy.sh` header (the
-  default provider line is Gemini).
+- Fix stale comments: `docker/iam/README.md` (the role is applied). Delete `docker/demo/` and `docker/ec2/`
+  (retired stacks) with their volumes after 2026-11-18: `docker/demo/deploy.sh` still writes a Gemini provider
+  line, which the settings now refuse.
 - The product template starts no reminder worker; review the outer proxy's logging of doctor-link URLs.
 - Booking: a live USD 1 PayPal test from outside Egypt; Paymob live is untested.
 - Kingdom hosting and a DPA before the first validation month (D19); trademark check at SAIP before launch.

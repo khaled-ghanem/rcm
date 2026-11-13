@@ -59,6 +59,21 @@ export interface Encounter {
   created_at: string;
   /** The claim this dictation's note joined (rcm.dictation.link), if any. */
   claim_ref?: string | null;
+  /** While processing: "transcribing", then "structuring" once the transcript is saved (rcm.dictation.service). */
+  stage?: "transcribing" | "structuring" | null;
+  /** Seconds the speech step and the form step took. */
+  timings?: { stt_s?: number; structure_s?: number } | null;
+  /** English terms, numbers and doses the recognizer was unsure of (rcm.dictation.review). */
+  low_confidence?: UnsureSpan[];
+  /** What was corrected after the recognizer, or listed for the doctor to check. */
+  corrections?: Correction[];
+}
+
+export interface UnsureSpan { text: string; start: number | null; end: number | null; probability: number }
+export interface Correction {
+  kind: "abbreviation_case" | "tooth_number" | "tooth_from_position" | "tooth_not_fdi" | "drug_in_arabic_script";
+  from: string;
+  to?: string;
 }
 
 /** A claim of the same patient the approved note could join. */

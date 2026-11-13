@@ -1,7 +1,11 @@
 """From a doctor's voice to a faithful English clinical form with suggested ICD-10-AM and SBS codes.
 
 1. `Transcriber`: faster-whisper (`RCM_WHISPER_MODEL`, a CTranslate2 folder) loaded once per process; Arabic, English
-   and code-switched speech, the language detected (`language=None`).
+   and code-switched speech, the language detected (`language=None`, never forced to Arabic). It is told the style of a
+   clinic note (`rcm.dictation.lexicon`: English terms stay in Latin letters) and returns each word with its
+   probability, so the unsure ones can be shown (`rcm.dictation.review`). Measured 2026-11-13 on three test recordings:
+   without the prompt "chest pain" came out as "شست بين" and "MRI" as "امر اي"; with it both came out right. The voice
+   detector keeps faster-whisper's own silence settings: a 1 s silence split a word on one of the three.
 2. `structure`: the local model (or the configured provider) fills the form under `STRUCTURE_SCHEMA` (a grammar, so the
    answer always parses) with `STRUCTURE_SYSTEM`: only what was said, "Not documented" otherwise, English only, the
    diagnoses and services the doctor named. Without a model nothing is written into the form: the English terms the
@@ -83,24 +87,35 @@ class Transcriber:
                 log.info("speech model loaded in %.1f s", time.perf_counter() - started)
             return self._shared[self.key]
 
-    def transcribe(self, path: str | Path, language: str | None = None) -> dict:
+    def transcribe(self, path: str | Path, language: str | None = None, *, prompt: str = "",
+                   hotwords: str = "") -> dict:
+        """{text, language, duration_s} and, when the model gave them, `words`: [{text, start, end, probability}]."""
         try:
-            return self._run(path, language)
+            return self._run(path, language, prompt, hotwords)
         except RuntimeError as exc:
             if self.key[1] != "auto" or not CUDA_MISSING.search(str(exc)):
                 raise
             log.warning("speech model: the GPU cannot run here (CUDA libraries missing); using the CPU")
             self._on_cpu.add(self.key)
             self.key = (self.key[0], "cpu", self.key[2])
-            return self._run(path, language)
+            return self._run(path, language, prompt, hotwords)
 
-    def _run(self, path: str | Path, language: str | None) -> dict:
+    def _run(self, path: str | Path, language: str | None, prompt: str = "", hotwords: str = "") -> dict:
         model = self._model()
         with self._guard:
+            # condition_on_previous_text off: a segment never feeds the next, so a pause cannot start a repeating loop
             segments, info = model.transcribe(str(path), language=language, task="transcribe", vad_filter=True,
-                                              beam_size=5)
-            text = " ".join(s.text.strip() for s in segments).strip()  # the segments run lazily: inside the guard
-        return {"text": text, "language": info.language, "duration_s": round(float(info.duration), 1)}
+                                              beam_size=5, condition_on_previous_text=False, word_timestamps=True,
+                                              initial_prompt=prompt or None, hotwords=hotwords or None)
+            parts = list(segments)  # the segments run lazily: inside the guard
+        out = {"text": " ".join(s.text.strip() for s in parts).strip(), "language": info.language,
+               "duration_s": round(float(info.duration), 1)}
+        words = [{"text": w.word.strip(), "start": round(float(w.start), 2), "end": round(float(w.end), 2),
+                  "probability": round(float(w.probability), 3)}
+                 for s in parts for w in (getattr(s, "words", None) or []) if w.word.strip()]
+        if words:
+            out["words"] = words
+        return out
 
 
 def structure(transcript: str, client: LlmClient | None) -> dict:

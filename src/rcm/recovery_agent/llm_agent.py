@@ -11,7 +11,7 @@ from dataclasses import replace
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from rcm.advice.llm import LlmClient, cost_usd
+from rcm.advice.llm import LlmClient
 from rcm.recovery_agent.agent import AgentConfig, PlaybookAgent
 from rcm.recovery_agent.intake import DeniedItem, denied_items
 from rcm.recovery_agent.llm_assist import LlmReader, LlmRemarkReader, polish
@@ -46,7 +46,6 @@ class HybridAgent(PlaybookAgent):
             package.letter_en = polish(self.writer, package.letter_en)
             package.letter_ar = polish(self.writer, package.letter_ar)
         calls = tokens_in = tokens_out = 0
-        cost = 0.0
         for client in {id(c): c for c in (self.reader, self.writer) if c is not None}.values():
             usage = getattr(client, "usage", None)
             if not usage:
@@ -54,7 +53,6 @@ class HybridAgent(PlaybookAgent):
             calls += usage["calls"]
             tokens_in += usage["input_tokens"]
             tokens_out += usage["output_tokens"]
-            cost += cost_usd(client.model, usage) or 0.0
             usage.update({"calls": 0, "input_tokens": 0, "output_tokens": 0})  # per package from here on
-        package.usage.update(llm_calls=calls, input_tokens=tokens_in, output_tokens=tokens_out, llm_cost_usd=round(cost, 6))
+        package.usage.update(llm_calls=calls, input_tokens=tokens_in, output_tokens=tokens_out)
         return package

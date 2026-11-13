@@ -1,7 +1,7 @@
 """The appeal letter for one case: a draft a person reviews, never sent by the system.
 
-Evidence in (a closed set of facts from the case, no patient data), letter out. The wording comes from Gemini when it is
-configured, is checked by the same deterministic verifier as the advice (language, numbers and codes only from the
+Evidence in (a closed set of facts from the case, no patient data), letter out. The wording comes from the local model
+when one runs here (rcm.services.llm_engine), is checked by the same deterministic verifier as the advice (language, numbers and codes only from the
 evidence, no promises, no links), and falls back to a fixed template whenever the model is off, fails or is rejected.
 The template is also what the person sees without a key, so the section works from day one.
 """

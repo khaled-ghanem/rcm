@@ -1,7 +1,7 @@
 """Measure the SBS matcher on the labelled service names and write docs/reports/sbs_mapping.md.
 
     python ml/evaluate_sbs_matcher.py               # ranked candidates only
-    python ml/evaluate_sbs_matcher.py --rerank      # plus the language-model rerank (needs RCM_ANTHROPIC_API_KEY or Gemini)
+    python ml/evaluate_sbs_matcher.py --rerank      # plus the local model's rerank (needs the local model)
 
 The four sets are frequent SGH service names labelled from the official SBS texts (tests/data/sbs_*.csv). The matcher
 was tuned on `gold` and `holdout`, one round of general fixes came from `test`, and `final` was evaluated once, so
@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     configure_logging(s.log_level)
     client = model_clients(s)[0] if args.rerank else None
     if args.rerank and client is None:
-        raise SystemExit("--rerank needs RCM_ANTHROPIC_API_KEY or RCM_GEMINI_API_KEY")
+        raise SystemExit("--rerank needs the local model (RCM_LLM_GGUF_PATH or RCM_LOCAL_LLM_BASE_URL)")
     matcher = SbsMatcher()
     results = {}
     for name, _role in SETS:

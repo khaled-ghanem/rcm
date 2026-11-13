@@ -2,8 +2,7 @@
 # Where they run: this laptop (local-*), the dev server with the subscribers' platform at /app/ (server-*), the demo
 # server, the public face with the landing page, its booking and the synthetic demo at /app/ (demo-*), or both
 # servers at once (cloud-*). Stop the servers you are not using (make cloud-stop); keep the demo server on.
-# Model keys never go in chat, Git or a command line: the *-llm-key targets ask for them hidden. Gemini's free tier
-# is for the demo's synthetic data only, never for real patients.
+# Teriaq runs one local language model only: no external model provider, no model key (owner decision 2026-11-13).
 SHELL := /bin/bash
 .DEFAULT_GOAL := help
 PY ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,python)
@@ -109,9 +108,6 @@ local-demo-data:  ## replace the local sandbox tenant with the demo's synthetic 
 local-booking-google:  ## connect your Google Calendar to the site's booking once (Google's consent page)
 	$(PY) -m rcm.booking.google_auth --env .env
 
-local-llm-key:  ## the external model (Gemini free tier or Claude) for this laptop; the key hidden
-	@{ $(ASK_LLM); } | $(PY) docker/set_llm_key.py .env
-
 ##@ Data and models
 
 clean-data:  ## clean the raw export (data/raw) into data/processed
@@ -171,9 +167,6 @@ TUNNEL_PORT ?= 9090
 # the ml scripts the API image carries (docker/Dockerfile.api copies the same list)
 IMAGE_ML = ml/__init__.py ml/build_icd10am.py ml/build_world.py ml/make_demo_export.py ml/reset_demo.py ml/train_tenant.py \
            ml/configs/costs.yaml
-# asks for the model provider and its key (the key is not shown) and prints both for set_llm_key.py on stdin
-ASK_LLM = read -p "Provider: gemini (free tier) or anthropic [gemini]: " p; p=$${p:-gemini}; \
-          read -s -p "API key (not shown): " k; echo >&2; printf '%s\n%s\n' "$$p" "$$k"
 
 server-status:  ## state, type and start time
 	@$(AWS_EC2) describe-instances --instance-ids $(INSTANCE) \
@@ -219,7 +212,7 @@ demo-deploy:  ## build the demo platform, copy it with the code to the server, b
 	rsync -az --delete -e "$(SSH)" --exclude __pycache__ --exclude '*.pyc' pyproject.toml alembic.ini src rules alembic \
 	  scripts $(SERVER):$(DEMO_DIR)/app/
 	rsync -azR -e "$(SSH)" $(IMAGE_ML) .dockerignore docker/Dockerfile.api docker/entrypoint.sh docker/backup_db.sh \
-	  docker/set_llm_key.py docker/deployments/demo/ $(SERVER):$(DEMO_DIR)/app/
+	  docker/deployments/demo/ $(SERVER):$(DEMO_DIR)/app/
 	rsync -az --delete -e "$(SSH)" web/dist/demo-root/ $(SERVER):$(DEMO_DIR)/web-dist/
 	$(SSH) $(SERVER) '$(DEMO_COMPOSE) ../../backup_db.sh && RCM_RELEASE=$(RCM_RELEASE) ./deploy.sh'
 
@@ -235,12 +228,8 @@ demo-restart:  ## restart the demo's services (SVC=api for one)
 demo-reset:  ## put the demo back to its first state now (fresh world; also runs nightly)
 	@$(SSH) $(SERVER) '$(DEMO_COMPOSE) docker compose restart reset && echo "reset started: about two minutes"'
 
-demo-llm-key:  ## the demo's external model (Gemini free tier or Claude): asks here, the key hidden
-	@{ $(ASK_LLM); } | $(SSH) $(SERVER) \
-	  'python3 $(DEMO_DIR)/app/docker/set_llm_key.py $(DEMO_DIR)/compose.env && $(DEMO_COMPOSE) docker compose up -d --force-recreate api >/dev/null && echo "the demo API restarted with it"'
-
 .PHONY: help setup hooks test test-fast test-api lint imports typecheck backup local local-api local-app \
         local-site local-stop api worker web local-docker local-docker-stop local-demo-data local-booking-google \
-        local-llm-key clean-data train evaluate tune world mine-rules demo coverage-doc tradeoff text-experiment \
+        clean-data train evaluate tune world mine-rules demo coverage-doc tradeoff text-experiment \
         text-supervised pseudo-member reason-weights server-status server-start server-stop server-ssh server-ps \
-        server-tunnel server server-install demo-deploy demo-backup demo-logs demo-restart demo-reset demo-llm-key
+        server-tunnel server server-install demo-deploy demo-backup demo-logs demo-restart demo-reset

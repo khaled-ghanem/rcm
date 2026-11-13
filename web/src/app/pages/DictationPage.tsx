@@ -119,9 +119,9 @@ function ReviewAndCheck({ encounter, onChecked, onFresh }: { encounter: Encounte
         <p className="muted small">
           {encounter.structured_by === "none" ? t("dict.noModel") : t("dict.byModel", { model: encounter.structured_by ?? "-" })}
         </p>
-        <details className="disclosure">
+        <details className="disclosure" open={(encounter.low_confidence?.length ?? 0) + (encounter.corrections?.length ?? 0) > 0}>
           <summary><span className="disclosure-title">{t("dict.transcription")}</span></summary>
-          <p className="disclosure-body" dir="auto">{encounter.transcription}</p>
+          <div className="disclosure-body"><Heard encounter={encounter} /></div>
         </details>
         <div className="clinical-form">
           {FORM_SECTIONS.map((s) => {
@@ -290,6 +290,42 @@ const FAILURES: Record<string, MsgKey> = {
   "processing was interrupted; send it again": "dict.err.interrupted",
 };
 
+/** The transcript with the words the recognizer was unsure of marked, then what was corrected or is to check. */
+export function Heard({ encounter }: { encounter: Encounter }) {
+  const t = useT();
+  const text = encounter.transcription;
+  const parts: { text: string; unsure: boolean }[] = [];
+  let at = 0;
+  const lower = text.toLowerCase();
+  for (const span of encounter.low_confidence ?? []) {
+    const found = lower.indexOf(span.text.toLowerCase(), at);
+    if (found < 0) continue;
+    if (found > at) parts.push({ text: text.slice(at, found), unsure: false });
+    parts.push({ text: text.slice(found, found + span.text.length), unsure: true });
+    at = found + span.text.length;
+  }
+  parts.push({ text: text.slice(at), unsure: false });
+  const fixes = encounter.corrections ?? [];
+  const unsure = parts.some((p) => p.unsure);
+  return (
+    <div className="heard" data-testid="dict-heard">
+      <p dir="auto">
+        {parts.map((p, i) => (p.unsure
+          ? <mark key={i} className="stt-unsure" title={t("dict.heard.unsureTip")}>{p.text}</mark>
+          : <span key={i}>{p.text}</span>))}
+      </p>
+      {unsure && <p className="small muted">{t("dict.heard.unsure")}</p>}
+      {fixes.length > 0 && (
+        <ul className="small heard-fixes" aria-label={t("dict.heard.fixes")}>
+          {fixes.map((f, i) => (
+            <li key={i}>{t(`dict.fix.${f.kind}` as MsgKey, { from: f.from, to: f.to ?? "" })}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 /** Asks for the encounter again every few seconds while `waiting`, and hands the fresh copy on. */
 function usePoll(id: string, waiting: boolean, onFresh: (e: Encounter) => void) {
   const { token } = useAuth();
@@ -324,10 +360,12 @@ function Working({ encounter, onFresh, onRetry }: { encounter: Encounter; onFres
       </section>
     );
   }
+  const heard = encounter.stage === "structuring" && encounter.transcription;
   return (
     <section className="card" aria-labelledby="dict-working-h" aria-live="polite" data-testid="dict-working">
       <h2 id="dict-working-h" className="card-title"><span className="spinner" aria-hidden="true" /> {t("dict.working.title")}</h2>
-      <p className="muted">{t("dict.working.body")}</p>
+      <p className="muted">{t(heard ? "dict.working.heard" : "dict.working.body")}</p>
+      {heard && <Heard encounter={encounter} />}
       <p className="small muted"><Ltr>{t("dict.working.elapsed", { s: seconds })}</Ltr></p>
     </section>
   );
@@ -359,7 +397,8 @@ export function DictationPage() {
   // a background result replaces the open encounter only when it moved on (status, or the note written)
   const refresh = useCallback((e: Encounter) => {
     const cur = current.current;
-    if (cur && cur.encounter_id === e.encounter_id && (cur.status !== e.status || cur.necessity_note?.source !== e.necessity_note?.source)) {
+    if (cur && cur.encounter_id === e.encounter_id && (cur.status !== e.status || cur.stage !== e.stage
+        || cur.necessity_note?.source !== e.necessity_note?.source)) {
       setEncounter(e);
       loadList();
     }

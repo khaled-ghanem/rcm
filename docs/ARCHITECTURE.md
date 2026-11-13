@@ -241,11 +241,10 @@ organization setting (`PUT /v1/admin/settings/recovery`): the package's creator 
   else AES256; `RCM_S3_PREFIX`), otherwise a local store under the data directory.
 - Batch files go through `src/rcm/batch/storage.py`, encrypted with `RCM_DATA_KEY` when set and mirrored to
   S3; uploads are deleted when their batch ends.
-- `src/rcm/services/llm_engine.py`: `clients(settings)` picks by `RCM_LLM_PROVIDER` (`local_qwen` default,
-  `anthropic`, `gemini`, `none`), in-process llama.cpp (`RCM_LLM_GGUF_PATH`) or an OpenAI-compatible server
-  (`RCM_LOCAL_LLM_BASE_URL`). Without a model every task takes its rule or template path. The product template
-  turns every model off. External providers pass the clinical-text guard
-  (`src/rcm/platform/clinical_text.py`).
+- `src/rcm/services/llm_engine.py`: one local model, `clients(settings)` by `RCM_LLM_PROVIDER` (`local_qwen`
+  default, or `none`), in-process llama.cpp (`RCM_LLM_GGUF_PATH`) or an OpenAI-compatible server on the internal
+  network (`RCM_LOCAL_LLM_BASE_URL`). Without a model every task takes its rule or template path. The product
+  template turns the recovery agent's model off (`RCM_RECOVERY_LLM=none`). There is no external provider.
 
 ## Web app
 

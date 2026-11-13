@@ -1,13 +1,11 @@
 import json
-from types import SimpleNamespace
 
-import httpx
 import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
 from rcm.advice.evidence import build_evidence, signature
-from rcm.advice.llm import GeminiClient, LlmError
+from rcm.advice.llm import LlmError
 from rcm.advice.service import SOURCE_LLM, SOURCE_TEMPLATE, AdviceService
 from rcm.advice.verifier import Rejected, parse_advice, verify
 from rcm.db.models import AdviceCache, Base
@@ -113,57 +111,6 @@ class TestVerifier:
     def test_arabic_evidence_requires_arabic_text(self):
         with pytest.raises(Rejected):
             verify({"headline": "Fix it.", "steps": ["Add a diagnosis."], "why": []}, evidence("ar"))
-
-
-class TestGeminiClient:
-    def client(self, handler, **kw):
-        # the clinical-text guard is passed every time; here the deployment allows external models
-        guard = SimpleNamespace(allow_external_llm_clinical=True, demo_tenant="")
-        return GeminiClient("key", transport=httpx.MockTransport(handler), sleep=lambda s: None, guard=guard, **kw)
-
-    def answer(self, text):
-        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": text}]}}]})
-
-    def test_sends_key_in_header_not_url_and_returns_text(self):
-        seen = {}
-
-        def handler(request):
-            seen.update(url=str(request.url), key=request.headers["x-goog-api-key"], body=json.loads(request.content))
-            return self.answer('{"ok": 1}')
-
-        assert self.client(handler).generate_json("sys", "hello") == '{"ok": 1}'
-        assert "key" not in seen["url"].replace("x-goog", "") and seen["key"] == "key"
-        assert seen["body"]["generationConfig"]["responseMimeType"] == "application/json"
-
-    def test_retries_a_rate_limit_then_succeeds(self):
-        codes = iter([429, 503, 200])
-        calls = []
-
-        def handler(request):
-            calls.append(1)
-            code = next(codes)
-            return self.answer("{}") if code == 200 else httpx.Response(code)
-
-        assert self.client(handler).generate_json("s", "p") == "{}" and len(calls) == 3
-
-    def test_gives_up_with_a_message_that_has_no_content(self):
-        with pytest.raises(LlmError, match="http 429"):
-            self.client(lambda r: httpx.Response(429)).generate_json("secret system", "secret prompt")
-        with pytest.raises(LlmError, match="http 400"):
-            self.client(lambda r: httpx.Response(400)).generate_json("s", "p")
-
-    def test_network_error_and_bad_shape(self):
-        def boom(request):
-            raise httpx.ConnectError("no route")
-
-        with pytest.raises(LlmError, match="network error"):
-            self.client(boom).generate_json("s", "p")
-        with pytest.raises(LlmError, match="unexpected"):
-            self.client(lambda r: httpx.Response(200, json={"candidates": []})).generate_json("s", "p")
-
-    def test_empty_key_is_refused(self):
-        with pytest.raises(ValueError):
-            GeminiClient("")
 
 
 class TestAdviceService:

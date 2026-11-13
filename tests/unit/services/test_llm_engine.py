@@ -3,7 +3,7 @@ import json
 import httpx
 import pytest
 
-from rcm.advice.llm import ClaudeClient, GeminiClient, LlmError
+from rcm.advice.llm import LlmError
 from rcm.config.settings import Settings
 from rcm.recovery_agent.agent import PlaybookAgent
 from rcm.recovery_agent.factory import agent_factory, model_clients
@@ -80,18 +80,19 @@ def test_one_engine_per_process_and_a_server_url_needs_no_weights():
     assert UnifiedRCMModelEngine.from_settings(settings) is first.engine
 
 
-def test_external_providers_only_when_named_and_keyed():
-    keyed = dict(_env_file=None, gemini_api_key="g", anthropic_api_key="")
-    assert isinstance(clients(Settings(**keyed, llm_provider="gemini"))[0], GeminiClient)
-    assert clients(Settings(**keyed, llm_provider="anthropic")) == (None, None)  # named but no key
-    assert clients(Settings(**keyed, llm_provider="none")) == (None, None)
-    local = Settings(**keyed, llm_provider="local_qwen", local_llm_base_url="http://llm:8080")
-    assert isinstance(model_clients(local)[0], LocalLlmClient)  # a Gemini key alone never makes the agent external
-    agent_only = Settings(**keyed, llm_provider="local_qwen", recovery_llm="gemini")
-    assert isinstance(model_clients(agent_only)[0], GeminiClient)
+def test_only_the_local_model_exists_and_an_external_provider_is_refused_by_name():
+    """Owner decision 2026-11-13: no external model provider in the project, and no setting that brings one back."""
+    import rcm.advice.llm as llm
 
-
-def test_claude_is_built_only_with_its_package(monkeypatch):
-    pytest.importorskip("anthropic")
-    reader, writer = clients(Settings(_env_file=None, llm_provider="anthropic", anthropic_api_key="k"))
-    assert isinstance(reader, ClaudeClient) and reader.model != writer.model
+    assert not hasattr(llm, "GeminiClient") and not hasattr(llm, "ClaudeClient")
+    for name in ("gemini", "anthropic", "claude", "openai"):
+        with pytest.raises(ValueError, match="external model providers were removed"):
+            Settings(_env_file=None, llm_provider=name)
+        with pytest.raises(ValueError, match="external model providers were removed"):
+            Settings(_env_file=None, recovery_llm=name)
+    assert clients(Settings(_env_file=None, llm_provider="none")) == (None, None)
+    local = Settings(_env_file=None, llm_provider="local_qwen", local_llm_base_url="http://llm:8080")
+    assert isinstance(model_clients(local)[0], LocalLlmClient)
+    rules_only = Settings(_env_file=None, llm_provider="local_qwen", recovery_llm="none",
+                          local_llm_base_url="http://llm:8080")
+    assert model_clients(rules_only) == (None, None)  # the product deployments' baseline: the agent keeps to its rules
