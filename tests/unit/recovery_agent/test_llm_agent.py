@@ -3,7 +3,7 @@ import re
 
 import pytest
 
-from rcm.advice.llm import cost_usd, new_usage
+from rcm.advice.llm import new_usage
 from rcm.recovery_agent.agent import PlaybookAgent
 from rcm.recovery_agent.evaluation.harness import EvalConfig, run_evaluation
 from rcm.recovery_agent.evaluation.metrics import summarize
@@ -17,7 +17,7 @@ from rcm.world.synthetic import WorldConfig, generate_world
 class FakeLlm:
     """Reads shorthand the way a good model would; `lies=True` makes it quote things that are not in the record."""
 
-    model = "claude-haiku-5-5"
+    model = "local-test"
 
     def __init__(self, lies: bool = False, polish_with: str = "") -> None:
         self.lies, self.polish_with, self.usage = lies, polish_with, new_usage()
@@ -84,9 +84,3 @@ def test_polish_keeps_facts_or_falls_back():
     assert polish(FakeLlm(), letter).startswith("Dear claims team")
     assert polish(FakeLlm(polish_with=" Pay SAR 5000."), letter) == letter  # a new number: rejected
     assert polish(FakeLlm(polish_with=" See [2]."), letter) == letter  # a new marker: rejected
-
-
-def test_cost_is_reported():
-    usage = {"calls": 1, "input_tokens": 2_000_000, "output_tokens": 1_000_000}
-    assert cost_usd("claude-haiku-5-5", usage) == pytest.approx(0.7)
-    assert cost_usd("unknown-model", usage) is None

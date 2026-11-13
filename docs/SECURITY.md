@@ -135,11 +135,10 @@ route as an outsider and fails on any 500 or an error outside the standard shape
 - Prediction stores hashes, flags and probabilities, never raw clinical inputs; batch outputs omit raw patient
   fields; the member history keeps only (HMAC member, service, date, HMAC request) for
   `RCM_MEMBER_HISTORY_DAYS` (120).
-- Clinical text (dictations, papers, remarks, claim notes) reaches an external model provider (`anthropic`,
-  `gemini`) only for the synthetic demo tenant (`RCM_DEMO_TENANT`) or when `RCM_ALLOW_EXTERNAL_LLM_CLINICAL`
-  is set (off by default). Every external client asks `src/rcm/platform/clinical_text.py` before each request,
-  with the tenant set by the caller; a refusal sends nothing, the caller takes its template, and the log
-  carries the reason code only. The local model is always allowed.
+- No text of any tenant reaches an external model provider: the code has no client for one, the settings refuse
+  `anthropic`, `gemini`, `claude` and `openai` by name, and there is no switch to allow it (owner decision
+  2026-11-13). `src/rcm/platform/clinical_text.py` stays as the barrier any external client would have to pass
+  (the synthetic demo tenant only). The one local model reads text on the machine itself.
 
 ## HTTP headers and limits
 
@@ -235,6 +234,6 @@ drill, monitoring, a release security review) are outstanding. The full list is 
 A demo key may open a private trial space for the prospect's own test files (owner decision, 2026-11-12). Its
 uploads are kept, encrypted, for the owner to download; every other tenant's uploads are still deleted after
 processing. The space is its own tenant: other keys and the shared demo never see it, and no external model
-provider reads it. The page tells the prospect to use test files only, never patient data; the owner relies on
+provider reads it (the project has none). The page tells the prospect to use test files only, never patient data; the owner relies on
 that promise, since the demo server is outside the Kingdom. Downloads are audited without content, and the space
 is purged 30 days after its key ends.

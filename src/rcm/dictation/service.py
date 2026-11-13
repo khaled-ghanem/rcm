@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+import time
 import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -33,6 +34,7 @@ from rcm.codes.sbs import ACTIVE, catalog
 from rcm.config.settings import secret_value
 from rcm.db.dictation_models import APPROVED, CHECKED, DRAFT, FAILED, PROCESSING, ClinicalDictationEncounter
 from rcm.db.models import AuditLog
+from rcm.dictation import review
 from rcm.dictation.engine import Transcriber, structure, suggest_codes
 from rcm.dictation.form import (
     BOILERPLATE,
@@ -44,6 +46,7 @@ from rcm.dictation.form import (
     numbers_in,
     verify_form,
 )
+from rcm.dictation.lexicon import speech_prompt
 from rcm.logging import get_logger
 from rcm.models.service import ScoringService
 from rcm.platform.clinical_text import tenant_scope
@@ -93,10 +96,11 @@ class DictationService:
     def process(self, tenant_id: str, user: str, *, text: str | None = None, audio: bytes | None = None,
                 filename: str | None = None, payer: str | None = None, department: str | None = None,
                 member_id: str | None = None, provider_id: str | None = None, language: str | None = None) -> dict:
-        """The whole pipeline now: `start` then `complete` (the synchronous path)."""
+        """The whole pipeline now: `start` then `complete` (the synchronous path: nobody polls, so no early save)."""
         started = self.start(tenant_id, user, text=text, audio=audio, filename=filename, payer=payer,
                              department=department, member_id=member_id, provider_id=provider_id)
-        return self.complete(started["encounter_id"], audio=audio, language=language, raise_errors=True)
+        return self.complete(started["encounter_id"], audio=audio, language=language, raise_errors=True,
+                             show_transcript=False)
 
     def start(self, tenant_id: str, user: str, *, text: str | None = None, audio: bytes | None = None,
               filename: str | None = None, payer: str | None = None, department: str | None = None,
@@ -121,6 +125,7 @@ class DictationService:
                 department=(department or None) and department[:200], audio_s3_key=key,
                 raw_transcription={"text": (text or "").strip()[:MAX_TEXT], "audio_suffix": Path(filename or "").suffix.lower()
                                    if audio else None},
+                verification_json={"stage": "transcribing" if audio else "structuring"},
                 status=PROCESSING, created_by=user)
             db.add(row)
             db.add(AuditLog(tenant_id=tenant_id, user_id=user, action="dictation_started", object_type="dictation",
@@ -129,9 +134,10 @@ class DictationService:
             return self.payload(row)
 
     def complete(self, encounter_id: str, audio: bytes | None = None, language: str | None = None,
-                 raise_errors: bool = False) -> dict:
+                 raise_errors: bool = False, show_transcript: bool = True) -> dict:
         """Transcribe (when there is audio), structure, verify and code a started encounter; `failed` with a reason
-        when it cannot (or the error is raised, on the synchronous path)."""
+        when it cannot (or the error is raised, on the synchronous path). `show_transcript`: save the transcript as
+        soon as it is heard (stage "structuring"), so the page shows it while the form is being written."""
         with self.sessions() as db:
             row = db.get(ClinicalDictationEncounter, encounter_id)
             if row is None:
@@ -139,21 +145,33 @@ class DictationService:
             typed = (row.raw_transcription or {}).get("text", "")
             suffix = (row.raw_transcription or {}).get("audio_suffix")
             key = row.audio_s3_key
-            tenant_id = row.tenant_id
+            tenant_id, department = row.tenant_id, row.department
+        heard: dict = {"low_confidence": [], "corrections": []}  # what the recognizer was unsure of, what was fixed
+        timings: dict = {}
         try:
             transcription = {"text": typed, "language": None, "duration_s": None}
             if suffix:
                 if audio is None and key is not None and self.store is not None:
                     audio = unseal(self.store.get_bytes(key))
                 if audio is not None:
-                    transcription = self._transcribe(audio, suffix, language)
-                    if typed:  # the doctor's typed text wins over the recognizer
+                    began = time.perf_counter()
+                    transcription = self._transcribe(audio, suffix, language, department)
+                    timings["stt_s"] = round(time.perf_counter() - began, 1)
+                    if typed:  # the doctor's typed text wins over the recognizer, and is never changed
                         transcription["text"] = typed
+                    else:
+                        transcription["text"], heard["corrections"] = review.normalize(transcription["text"])
+                        heard["low_confidence"] = review.low_confidence(transcription.get("words"))
             transcript = transcription["text"]
             if not transcript:
                 raise DictationError("nothing could be heard in the recording")
-            with tenant_scope(tenant_id):  # an external model only for the tenants the clinical-text guard allows
+            if show_transcript:
+                self._heard(encounter_id, transcription, heard, timings)
+            began = time.perf_counter()
+            with tenant_scope(tenant_id):
                 structured = structure(transcript, self.client)
+            timings["structure_s"] = round(time.perf_counter() - began, 1)
+            log.info("dictation timings: speech %s s, form %s s", timings.get("stt_s"), timings["structure_s"])
             verified = verify_form(structured["clinical_form"], transcript)
             codes = suggest_codes(structured, self.settings.icd_catalog_path)
         except DictationError as exc:
@@ -173,7 +191,7 @@ class DictationService:
             row = db.get(ClinicalDictationEncounter, encounter_id)
             assert row is not None
             row.language, row.duration_s = transcription.get("language"), transcription.get("duration_s")
-            row.raw_transcription = {"text": transcript}
+            row.raw_transcription = {"text": transcript, "timings": timings, **heard}
             row.clinical_form_json = verified.form
             row.verification_json = {"flags": [f.as_dict() for f in verified.flags],
                                      "gaps": documentation_gaps(verified.form, first), "needs_review": verified.needs_review}
@@ -190,14 +208,26 @@ class DictationService:
             db.commit()
             return self.payload(row)
 
-    def _transcribe(self, audio: bytes, suffix: str, language: str | None) -> dict:
+    def _heard(self, encounter_id: str, transcription: dict, heard: dict, timings: dict) -> None:
+        """The transcript saved before the form is written: the encounter stays `processing`, at stage
+        "structuring"."""
+        with self.sessions() as db:
+            row = db.get(ClinicalDictationEncounter, encounter_id)
+            assert row is not None
+            row.language, row.duration_s = transcription.get("language"), transcription.get("duration_s")
+            row.raw_transcription = {"text": transcription["text"], "timings": dict(timings), **heard}
+            row.verification_json = {"stage": "structuring"}
+            db.commit()
+
+    def _transcribe(self, audio: bytes, suffix: str, language: str | None, department: str | None = None) -> dict:
         tmp_root = Path(self.settings.data_dir) / "tmp"
         tmp_root.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(suffix=suffix, dir=tmp_root) as f:  # deleted as soon as it is read
             f.write(unseal(seal(audio)))
             f.flush()
+            prompt, hotwords = speech_prompt(department)  # English terms stay in Latin letters
             try:
-                return self.transcriber.transcribe(f.name, language)
+                return self.transcriber.transcribe(f.name, language, prompt=prompt, hotwords=hotwords)
             except ImportError as exc:
                 raise DictationError("speech recognition is not installed on this server; send the text") from exc
             except Exception as exc:
@@ -412,6 +442,10 @@ class DictationService:
             "provider_id": row.provider_id, "has_member": bool(row.member_id), "audio_stored": bool(row.audio_s3_key),
             "language": row.language, "duration_s": row.duration_s,
             "transcription": (row.raw_transcription or {}).get("text", ""), "clinical_form": row.clinical_form_json,
+            "stage": (row.verification_json or {}).get("stage") if row.status == PROCESSING else None,
+            "timings": (row.raw_transcription or {}).get("timings"),
+            "low_confidence": (row.raw_transcription or {}).get("low_confidence") or [],
+            "corrections": (row.raw_transcription or {}).get("corrections") or [],
             "verification": row.verification_json or {}, "suggested_diagnoses": row.suggested_diagnoses_json or [],
             "suggested_procedures": row.suggested_procedures_json or [], "approved": row.approved_codes_json,
             "check": row.check_json, "denial_risk_score": row.denial_risk_score, "necessity_note": row.recovery_appeal_text,

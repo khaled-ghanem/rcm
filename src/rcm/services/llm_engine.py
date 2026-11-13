@@ -1,8 +1,8 @@
 """The unified local language model: one Qwen2.5-7B GGUF loaded once, used by every language task of the suite.
 
 The recovery agent (reading records, polishing letters), the advice wording and the dictation structurer all go through
-`LocalLlmClient`, which implements the same `LlmClient.generate_json` as the paid clients (`rcm.advice.llm`), so a task
-never knows which model answers and the verifiers after it stay the same. Two ways to run the model:
+`LocalLlmClient` (`LlmClient.generate_json`, `rcm.advice.llm`); the verifiers after it check every answer. It is the
+only model Teriaq runs: no external provider (owner decision 2026-11-13). Two ways to run it:
 
 * in this process with `llama-cpp-python` (`RCM_LLM_GGUF_PATH`), loaded on first use and shared, calls serialized by a
   lock (a llama.cpp context is not thread-safe);
@@ -24,8 +24,7 @@ from typing import Any
 
 import httpx
 
-from rcm.advice.llm import ClaudeClient, GeminiClient, LlmClient, LlmError, json_text, new_usage
-from rcm.config.settings import secret_value
+from rcm.advice.llm import LlmClient, LlmError, json_text, new_usage
 from rcm.logging import get_logger
 
 log = get_logger(__name__)
@@ -168,24 +167,10 @@ def local_client(settings, max_tokens: int = DEFAULT_MAX_TOKENS) -> LocalLlmClie
 
 
 def clients(settings, provider: str | None = None) -> tuple[LlmClient | None, LlmClient | None]:
-    """(reader, writer) of a provider: the reader for many short reads (records, remarks, advice), the writer for letters.
-
-    `local_qwen` (the default) is one local model for both. An external provider is used only when it is named and its
-    key is set, and then only for the tenants the clinical-text guard allows (rcm.platform.clinical_text); with none
-    usable both are None and every task keeps to its rules and templates.
-    """
+    """(reader, writer): the one local model for both with `local_qwen` (the default) when it can run here; (None,
+    None) with `none` or no model, and every task keeps to its rules and templates."""
     provider = provider or settings.llm_provider
     if provider in ("local_qwen", "local"):
         client = local_client(settings)
         return client, client
-    if provider == "anthropic" and secret_value(settings.anthropic_api_key):
-        try:
-            key = secret_value(settings.anthropic_api_key)
-            return (ClaudeClient(key, settings.recovery_reader_model, effort="low", guard=settings),
-                    ClaudeClient(key, settings.recovery_writer_model, effort="medium", guard=settings))
-        except ImportError:
-            log.error("the anthropic package is not installed (pip install '.[claude]')")
-    if provider == "gemini" and secret_value(settings.gemini_api_key):
-        gemini = GeminiClient(secret_value(settings.gemini_api_key), settings.llm_model, guard=settings)
-        return gemini, gemini
     return None, None

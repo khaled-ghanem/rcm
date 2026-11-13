@@ -84,7 +84,7 @@ from rcm.products.recovery.desk_api import register_desk_routes
 from rcm.recovery_agent import ocr
 from rcm.recovery_agent.agent import PlaybookAgent
 from rcm.recovery_agent.cards import seed_library
-from rcm.recovery_agent.factory import refiner_factory, reviewer_client
+from rcm.recovery_agent.factory import refiner_factory
 from rcm.recovery_agent.service import RecoveryService
 from rcm.recovery_agent.triage import TriageService
 from rcm.rules.measure import RuleMeasurer
@@ -187,10 +187,9 @@ def create_app(
     # the package comes from the rules while the person waits; a language model only refines it afterwards
     if "recovery" in products:
         app.state.recovery = RecoveryService(app.state.sessions, PlaybookAgent, refiner_factory(settings))
-    # papers are read by rules here (the API waits for no model); their files are kept under the app's data_dir; the
-    # clinical reviewer's model, when the owner switched it on, reads kept clinical papers afterwards, in shadow
+    # papers are read by rules here (the API waits for no model); their files are kept under the app's data_dir
         app.state.triage = TriageService(app.state.sessions, data_dir=settings.data_dir,
-                                         reviewer_client=reviewer_client(settings), secret=secret_value(settings.hash_secret))
+                                         secret=secret_value(settings.hash_secret))
     app.state.claims = ClaimsService(app.state.sessions,
                                     settings.registry_dir if "claims" in products else None, secret_value(settings.hash_secret))
     # Insights without the model still cleans answer files with the served model's names (rcm.outcomes.ingest)

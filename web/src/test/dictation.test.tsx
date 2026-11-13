@@ -117,6 +117,38 @@ describe("DictationPage", () => {
     }
   });
 
+  it("shows what was heard while the form is written, with unsure words marked and every change listed", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const heard = { ...ENCOUNTER, status: "processing" as const, stage: "structuring" as const, clinical_form: null as unknown as Encounter["clinical_form"],
+      transcription: "مريض بـ chest pain، 500 mg PO BID، سن 16",
+      low_confidence: [{ text: "chest pain", start: 0.4, end: 1, probability: 0.03 }],
+      corrections: [{ kind: "abbreviation_case" as const, from: "bid", to: "BID" },
+        { kind: "drug_in_arabic_script" as const, from: "أوجمنتين" }] };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/v1/dictation/process") return json({ ...ENCOUNTER, status: "processing", stage: "transcribing", structured_by: null }, 202);
+      if (url === "/v1/dictation/encounters/ENC-1") return json(heard);
+      if (url.startsWith("/v1/dictation/encounters")) return json({ encounters: [] });
+      return json({ options: [] });
+    }));
+    try {
+      mount();
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      await user.type(screen.getByLabelText("Or type / paste the dictation"), "chest pain");
+      await user.click(screen.getByRole("button", { name: "Write the form" }));
+      expect(await screen.findByTestId("dict-working")).toHaveTextContent("Writing the form");
+      await vi.advanceTimersByTimeAsync(4000);
+      const shown = await screen.findByTestId("dict-heard");
+      expect(within(shown).getByText("chest pain").tagName).toBe("MARK");
+      expect(shown).toHaveTextContent("500 mg PO BID");
+      const fixes = within(shown).getByRole("list", { name: "Changed or to check" });
+      expect(fixes).toHaveTextContent("\u201cbid\u201d written as \u201cBID\u201d.");
+      expect(fixes).toHaveTextContent("a drug name in Arabic letters");
+      expect(screen.getByTestId("dict-working")).toHaveTextContent("The form is being written");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("says plainly why a recording was not processed and starts over", async () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {
       if (url === "/v1/dictation/process") {

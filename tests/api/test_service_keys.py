@@ -217,7 +217,7 @@ def test_the_suite_owner_console_is_unchanged_and_the_emergency_revoke_stays(dep
 def test_settings_never_print_a_secret(settings):
     secrets = {"control_agent_key": "tq_agent_SYNTHETIC_AGENT", "jwt_secret": "J" * 40, "hash_secret": "H" * 40,
                "data_key": "SYNTHETIC_DATA_KEY", "database_url": "postgresql://teriaq:SYNTHETIC_PASSWORD@db/rcm",
-               "anthropic_api_key": "SYNTHETIC_ANTHROPIC", "paymob_hmac_secret": "SYNTHETIC_HMAC"}
+               "paymob_hmac_secret": "SYNTHETIC_HMAC"}
     loaded = Settings(_env_file=None, **secrets)
     for text in (repr(loaded), str(loaded), str(loaded.model_dump())):
         for value in secrets.values():

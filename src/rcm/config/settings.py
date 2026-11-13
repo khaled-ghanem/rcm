@@ -35,6 +35,7 @@ PROFILE_SERVICES: dict[str, frozenset[str]] = {
 }
 LEGACY_KEY_PREFIX = "tq_live_"  # issued by an organization's admin before Control; read until the cut-over
 RETIRED_PROFILES = {"prediction": "The prediction profile was split: set RCM_PRODUCT_PROFILE to prior_auth or claims"}
+EXTERNAL_PROVIDERS = frozenset({"anthropic", "claude", "gemini", "openai"})  # refused by name, with the reason
 
 
 class Settings(BaseSettings):
@@ -173,16 +174,15 @@ class Settings(BaseSettings):
 
     llm_enabled: bool = False
     llm_base_url: str | None = None
-    gemini_api_key: SecretStr = SecretStr("")  # RCM_GEMINI_API_KEY; empty means advice uses the standard wording only
-    llm_model: str = "gemini-2.5-flash"
     llm_judge: bool = True  # a second model call checks the advice against the evidence before it is shown
     translate_names: bool = True  # machine-translate payer, department and service names for the Arabic interface
     translate_budget_seconds: float = Field(default=90.0, gt=0)
     advice_per_minute: int = Field(default=30, ge=1)
     api_key_per_minute: int = Field(default=60, ge=1)  # metered calls per minute for each hospital-system key
     member_history_days: int = Field(default=120, ge=0)  # cross-request member history kept (0 = not kept at all)
-    # the language model of every task (rcm/services/llm_engine.py): the local Qwen unless an external one is named
-    llm_provider: Literal["local_qwen", "anthropic", "gemini", "none"] = Field(
+    # the language model of every task (rcm/services/llm_engine.py): the local Qwen, or none (rules and templates).
+    # No external provider exists (owner decision 2026-11-13): nothing of a tenant's is sent to one.
+    llm_provider: Literal["local_qwen", "none"] = Field(
         default="local_qwen", validation_alias=AliasChoices("RCM_LLM_PROVIDER", "LLM_PROVIDER"))
     llm_gguf_path: str = "models/qwen2.5_7b_instruct_base_gguf/Qwen2.5-7B-Instruct-Q4_K_M.gguf"
     local_llm_base_url: str = Field(default="", validation_alias=AliasChoices("RCM_LOCAL_LLM_BASE_URL", "LOCAL_LLM_BASE_URL"))
@@ -201,21 +201,20 @@ class Settings(BaseSettings):
     dictation_per_minute: int = Field(default=10, ge=1)
     # process dictations in the background (202, the page polls): for CPU servers where a dictation takes minutes
     dictation_async: bool = False
-    # recovery agent models: "auto" follows llm_provider; a name picks that provider for the agent only
-    recovery_llm: str = "auto"  # auto | local_qwen | anthropic | gemini | none
-    anthropic_api_key: SecretStr = SecretStr("")  # RCM_ANTHROPIC_API_KEY
-    recovery_reader_model: str = "claude-haiku-5-5"  # reads records and remarks the rules cannot (many cheap calls)
-    recovery_writer_model: str = "claude-opus-5-5"  # polishes appeal letters (few calls, quality matters)
-    # the clinical reviewer's model (docs/services/recovery.md, C28, C33): off until the owner chooses the model and
-    # where it runs (a legal opinion before clinical text leaves the Kingdom); "on" uses the writer model of a hosted
-    # provider, never a small local one, and only ever in shadow (C38)
-    recovery_reviewer: str = "off"  # off | on
-    # dictations, papers, remarks and claim notes may reach an external model provider (anthropic, gemini) only for the
-    # synthetic demo tenant, unless this is set (rcm.platform.clinical_text); the local model is always allowed
-    allow_external_llm_clinical: bool = False
+    # the recovery agent's model: "auto" follows llm_provider; "none" keeps the agent to its rules (the product
+    # deployments' baseline, docker/deployments/service)
+    recovery_llm: Literal["auto", "local_qwen", "none"] = "auto"
     ocr: str = "auto"  # auto (read scanned papers when tesseract with ara + eng is installed) | off
     advise_timeout_ms: int = 1500
     alert_webhook_url: SecretStr | None = None
+
+    @field_validator("llm_provider", "recovery_llm", mode="before")
+    @classmethod
+    def _no_external_provider(cls, value):
+        if isinstance(value, str) and value.strip().lower() in EXTERNAL_PROVIDERS:
+            raise ValueError(f"{value!r}: external model providers were removed (owner decision 2026-11-13); "
+                             "use local_qwen or none")
+        return value
 
     @field_validator("product_profile", mode="before")
     @classmethod

@@ -40,7 +40,6 @@ dependencies = [
 
 [project.optional-dependencies]
 postgres = ["psycopg[binary]>=3.1"]
-claude = ["anthropic>=2.0"]  # the recovery agent's optional Claude models (rcm.advice.llm.ClaudeClient)
 aws = ["boto3>=1.34"]  # S3 storage and scripts/aws_sync.py
 # the unified local model (rcm/services/llm_engine.py); CPU wheels: --extra-index-url https://abetlen.github.io/llama-cpp-python/whl/cpu
 local-llm = ["llama-cpp-python>=0.3.16"]

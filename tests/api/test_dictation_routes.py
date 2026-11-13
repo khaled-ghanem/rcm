@@ -27,7 +27,7 @@ class FakeTranscriber:
     def __init__(self):
         self.paths = []
 
-    def transcribe(self, path, language=None):
+    def transcribe(self, path, language=None, **_):
         self.paths.append(path)
         return {"text": TEXT, "language": "ar", "duration_s": 12.5}
 
@@ -161,7 +161,7 @@ def test_on_a_cpu_server_dictations_and_notes_run_in_the_background(client, toke
 
 def test_a_recording_that_cannot_be_read_fails_with_a_reason(client, token, dictation, monkeypatch):
     class Deaf:
-        def transcribe(self, path, language=None):
+        def transcribe(self, path, language=None, **_):
             return {"text": "", "language": None, "duration_s": 1.0}
 
     dictation.transcriber = Deaf()
@@ -170,3 +170,62 @@ def test_a_recording_that_cannot_be_read_fails_with_a_reason(client, token, dict
     assert res.status_code == 202
     failed = client.get(f"/v1/dictation/encounters/{res.json()['encounter_id']}", headers=token("viewer")).json()
     assert failed["status"] == "failed" and failed["verification"]["error"] == "nothing could be heard in the recording"
+
+
+class MixedTranscriber:
+    """A code-switched recording: lowercase "bid", a tooth said in words, an unsure English term."""
+
+    said = "المريض عنده chest pain، هنديله 500 mg po bid، وسن ستة عشر فيه تسوس"
+    calls: list = []
+
+    def transcribe(self, path, language=None, **options):
+        MixedTranscriber.calls.append(options)
+        return {"text": self.said, "language": "ar", "duration_s": 6.0,
+                "words": [{"text": "chest", "start": 0.8, "end": 1.1, "probability": 0.04},
+                          {"text": "pain", "start": 1.1, "end": 1.4, "probability": 0.9}]}
+
+
+def test_a_recording_is_reviewed_timed_and_told_the_department_and_typed_text_is_never_changed(client, token, dictation):
+    dictation.transcriber = MixedTranscriber()
+    MixedTranscriber.calls = []
+    files = {"file": ("visit.webm", b"\x1aE\xdf\xa3audio", "audio/webm")}
+    res = client.post("/v1/dictation/process", files=files, data={"department": "Dental clinic"}, headers=token())
+    assert res.status_code == 201, res.text
+    body = res.json()
+    assert "500 mg PO BID" in body["transcription"] and "سن 16" in body["transcription"]
+    assert {c["kind"] for c in body["corrections"]} == {"abbreviation_case", "tooth_number"}
+    assert body["low_confidence"] == [{"text": "chest", "start": 0.8, "end": 1.1, "probability": 0.04}]
+    assert set(body["timings"]) == {"stt_s", "structure_s"} and body["stage"] is None
+    assert "caries" in MixedTranscriber.calls[0]["hotwords"] and MixedTranscriber.calls[0]["prompt"]
+    with client.app.state.sessions() as db:  # the review is clinical text: in the encrypted column, never the plain one
+        row = db.get(ClinicalDictationEncounter, body["encounter_id"])
+        assert "corrections" not in (row.verification_json or {}) and "low_confidence" not in (row.verification_json or {})
+        plain = str(db.execute(text("SELECT verification_json FROM clinical_dictation_encounters")).fetchall())
+        assert "chest" not in plain and "سن" not in plain
+    typed = client.post("/v1/dictation/process", data={"text": "500 mg po bid"}, headers=token()).json()
+    assert typed["transcription"] == "500 mg po bid" and typed["corrections"] == [] and typed["timings"] == {
+        "structure_s": typed["timings"]["structure_s"]}
+    assert client.get(f"/v1/dictation/encounters/{body['encounter_id']}", headers=token("viewer", tenant="other")).status_code == 404
+
+
+def test_in_the_background_the_transcript_is_readable_while_the_form_is_being_written(client, token, dictation, monkeypatch):
+    dictation.transcriber = MixedTranscriber()
+    monkeypatch.setattr(client.app.state.settings, "dictation_async", True)
+    seen: dict = {}
+    real = dictation.client.generate_json
+
+    def look_then_answer(system, prompt, schema=None):  # the form step: what does the page see at this moment?
+        if "necessity" not in system and not seen:
+            listed = dictation.list(token_tenant, 5)
+            seen.update(dictation.get(token_tenant, listed[0]["encounter_id"]))
+        return real(system, prompt, schema)
+
+    token_tenant = "demo"
+    monkeypatch.setattr(dictation.client, "generate_json", look_then_answer)
+    files = {"file": ("visit.webm", b"\x1aE\xdf\xa3audio", "audio/webm")}
+    res = client.post("/v1/dictation/process", files=files, headers=token())
+    assert res.status_code == 202 and res.json()["stage"] == "transcribing"
+    assert seen["status"] == "processing" and seen["stage"] == "structuring" and seen["clinical_form"] is None
+    assert "500 mg PO BID" in seen["transcription"] and seen["timings"]["stt_s"] >= 0
+    done = client.get(f"/v1/dictation/encounters/{res.json()['encounter_id']}", headers=token("viewer")).json()
+    assert done["status"] == "draft" and done["stage"] is None and done["clinical_form"]

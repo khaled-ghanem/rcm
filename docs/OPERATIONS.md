@@ -69,8 +69,8 @@ Control's runtime overrides (image, limits, proxy, self-report agent) are in
   `RCM_DEMO_TRIAL_KEEP_DAYS` (30) after its key expires or is revoked; the nightly sample reset never touches it.
 - The owner downloads the dictations made with demo keys (CSV, a period of at most 92 days, one key or all) from
   the demo's Admin, Demo keys page; the download is audited without its content.
-  `reset` runs `ml/reset_demo.py` every night (see BACKLOG: its two sample files fail to post). The demo has no
-  local model; its provider is set by `make demo-llm-key` (Gemini by default, synthetic data only).
+  `reset` runs `ml/reset_demo.py` every night (see BACKLOG: its two sample files fail to post). The demo's only
+  language model is its local `llm` container; there is no external provider and no model key.
 - The demo's `reporter` sends heartbeats and host, database and backup reports to Control as deployment `Demo`
   (agent identity in `/srv/teriaq/demo/reporter.env`, made by `rcm.control.provision`).
 - Product template: LLM off, reviewer off, `REQUIRE_MFA=1`, no demo tenant, SQLite, models mounted read-only.
@@ -236,8 +236,6 @@ but is not routed there: Control API paths answer 404 on the customer app.
 
 - `docker/set_env.py` accepts only booking and site keys on stdin (`RCM_GOOGLE_*`, `RCM_PAYPAL_*`,
   `RCM_PAYMOB_*`, `RCM_BOOKING_*`, contact and site settings) and refuses any other key.
-- `docker/set_llm_key.py` reads a provider and key on stdin (`make demo-llm-key`,
-  `local-llm-key`), hides the key at the prompt and recreates the API.
 - `RCM_SCHEMA_SCOPE` (`all` default; `profile` from step 3.5): a single-service database holds only the kernel
   and its own tables.
 - Keep a separately protected copy of the data key and the hash secret. Losing the hash secret breaks patient
@@ -384,8 +382,10 @@ Volumes: subscriber `runtime-data`, `appdata`, `batches` (+ read-only models and
 - In-process mode: `RCM_LLM_GGUF_PATH`, `llm_n_ctx` 8192, `llm_threads` 0 (llama.cpp chooses). Without weights
   or a server, every task falls back to rules and templates.
 - Model choice and the verifier are in [services/documentation.md](services/documentation.md).
-- `RCM_ALLOW_EXTERNAL_LLM_CLINICAL` (default off): only when set may an external provider read real tenants'
-  clinical text; without it `anthropic` and `gemini` serve the synthetic demo tenant alone.
+- No external model provider (owner decision 2026-11-13): `RCM_LLM_PROVIDER` takes `local_qwen` or `none`, and
+  a deployment whose env names `gemini` or `anthropic` refuses to start with that reason. Old keys
+  (`RCM_GEMINI_API_KEY`, `RCM_ANTHROPIC_API_KEY`, `RCM_ALLOW_EXTERNAL_LLM_CLINICAL`) are ignored; delete them
+  from env files.
 
 ## Storage, S3 and IAM
 
