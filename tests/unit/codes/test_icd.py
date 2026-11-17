@@ -78,7 +78,7 @@ def test_labelled_phrases_on_the_built_catalogue():
     rows = list(csv.DictReader(open(Path(__file__).parents[2] / "data" / "icd_gold.csv", encoding="utf-8")))
     top1 = sum(m.search(r["phrase"], 1)[0].code == r["code"] for r in rows) / len(rows)
     top3 = sum(r["code"] in [c.code for c in m.search(r["phrase"], 3)] for r in rows) / len(rows)
-    assert top1 >= 0.9 and top3 >= 0.95, (top1, top3)
+    assert top1 >= 0.95 and top3 >= 0.95, (top1, top3)
 
 
 def test_a_prolapsed_disc_is_a_disc_displacement_not_an_injury():
@@ -91,3 +91,51 @@ def test_a_prolapsed_disc_is_a_disc_displacement_not_an_injury():
     for phrase in ("Lumbar disc prolapse", "herniated lumbar disc", "slipped disc"):
         assert matcher.search(phrase)[0].code == "M51.2", phrase
     assert matcher.search("traumatic rupture of lumbar disc")[0].code == "S33.0"  # an injury said as one stays one
+
+
+EAR = [
+    {"code": "H65", "description": "Nonsuppurative otitis media", "parent": None, "assignable": False},
+    {"code": "H65.0", "description": "Acute serous otitis media", "parent": "H65", "assignable": True},
+    {"code": "H66", "description": "Suppurative and unspecified otitis media", "parent": None, "assignable": False},
+    {"code": "H66.0", "description": "Acute suppurative otitis media", "parent": "H66", "assignable": True},
+    {"code": "H66.8", "description": "Other otitis media", "parent": "H66", "assignable": True},
+    {"code": "H66.9", "description": "Otitis media, unspecified", "parent": "H66", "assignable": True},
+    {"code": "R10.0", "description": "Acute abdomen", "parent": "R10", "assignable": True},
+    {"code": "A09.0", "description": "Other gastroenteritis and colitis of infectious origin", "parent": "A09", "assignable": True},
+    {"code": "A09.9", "description": "Gastroenteritis and colitis of unspecified origin A15-A19 Tuberculosis", "parent": "A09",
+     "assignable": True},
+    {"code": "K52.9", "description": "Noninfective gastroenteritis and colitis, unspecified", "parent": "K52", "assignable": True},
+    {"code": "G55.3", "description": "Nerve root and plexus compressions in other dorsopathies (M45-M46, M48.-, M53-M54)",
+     "parent": "G55", "assignable": True},
+]
+
+
+def test_a_detail_the_doctor_did_not_say_is_never_coded():
+    m = IcdMatcher(IcdCatalog(EAR, {"origin": "test"}))
+    assert m.search("acute otitis media")[0].code == "H66.9"  # not H66.0: "suppurative" was not said
+    assert m.search("acute suppurative otitis media")[0].code == "H66.0"  # said, so coded
+    assert m.search("acute gastroenteritis")[0].code == "A09.9"  # no cause said: unspecified origin, not noninfective
+
+
+def test_an_unspecified_code_offers_the_specific_ones_and_a_specific_code_offers_none():
+    m = IcdMatcher(IcdCatalog(EAR, {"origin": "test"}))
+    options = [c.code for c in m.specify("H66.9", "acute otitis media")]
+    assert "H66.0" in options and "H65.0" in options
+    assert "R10.0" not in options and "H66.8" not in options  # another condition, and "other" is never an option
+    assert m.specify("H66.0", "acute suppurative otitis media") == [] and m.specify("Z99.9", "x") == []
+
+
+def test_a_block_title_glued_to_a_description_is_removed(tmp_path):
+    icd = IcdCatalog(EAR, {"origin": "test"})
+    assert icd.codes["A09.9"]["description"] == "Gastroenteritis and colitis of unspecified origin"
+    assert icd.codes["G55.3"]["description"].endswith("(M45-M46, M48.-, M53-M54)")  # a range in brackets belongs
+
+
+def test_the_search_answer_carries_the_options_to_specify(tmp_path):
+    path = tmp_path / "ear.json.gz"
+    with gzip.open(path, "wt", encoding="utf-8") as f:
+        json.dump({"meta": {"origin": "test"}, "codes": EAR}, f)
+    out = search.suggest("acute otitis media", "icd10am", path, k=3)
+    assert out["suggestions"][0]["code"] == "H66.9"
+    assert {s["code"] for s in out["specify"]} >= {"H66.0"} and all(not s["doctor_approved"] for s in out["specify"])
+    assert search.suggest("acute suppurative otitis media", "icd10am", path)["specify"] == []

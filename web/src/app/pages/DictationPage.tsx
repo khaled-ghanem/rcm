@@ -95,6 +95,9 @@ function ReviewAndCheck({ encounter, onChecked, onFresh }: { encounter: Encounte
   const canSign = canApprove(me, "documentation");
   const toggle = (list: Picked[], set: (p: Picked[]) => void) => (s: CodeSuggestion) =>
     set(list.some((p) => p.code === s.code) ? list.filter((p) => p.code !== s.code) : [...list, { ...s, doctor_approved: true, quantity: 1, amount: 0 }]);
+  // the doctor said more than the unspecified code: it gives way to the specific one (picked, approved by this click)
+  const replaceDx = (from: string, to: CodeSuggestion) =>
+    setDx((list) => [...list.filter((p) => p.code !== from && p.code !== to.code), { ...to, doctor_approved: true, quantity: 1, amount: 0 }]);
   const run = async () => {
     if (!token) return;
     setBusy(true);
@@ -147,7 +150,7 @@ function ReviewAndCheck({ encounter, onChecked, onFresh }: { encounter: Encounte
         )}
       </section>
       <div className="dict-codes">
-        <CodePicker title={t("dict.diagnoses")} system="icd10am" groups={encounter.suggested_diagnoses} picked={dx} onToggle={toggle(dx, setDx)} />
+        <CodePicker title={t("dict.diagnoses")} system="icd10am" groups={encounter.suggested_diagnoses} picked={dx} onToggle={toggle(dx, setDx)} onReplace={replaceDx} />
         <CodePicker title={t("dict.procedures")} system="sbs" groups={encounter.suggested_procedures} picked={px} onToggle={toggle(px, setPx)}
           withAmounts onAmount={(code, field, value) => setPx((list) => list.map((p) => (p.code === code ? { ...p, [field]: value } : p)))} />
       </div>

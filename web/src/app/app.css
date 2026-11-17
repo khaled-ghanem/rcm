@@ -623,6 +623,11 @@ pre.fhir { margin: 0 0 var(--s-3); padding: var(--s-3); max-height: 22rem; overf
 .code-option { display: flex; align-items: center; gap: var(--s-3); padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: 12px; cursor: pointer; color: var(--ink); font-weight: 400; }
 .code-option input { width: auto; min-height: 0; }
 .code-option.is-picked { border-color: var(--accent); background: var(--accent-soft); }
+.code-specify { margin-top: var(--s-2); padding: var(--s-2) var(--s-3); border-radius: 12px; background: var(--surface-2); }
+.code-specify > p { margin: 0 0 var(--s-2); }
+.code-specify-options { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.code-specify .chip { cursor: pointer; padding-block: var(--s-1); }
+.code-specify .chip.is-picked { background: var(--accent); color: var(--accent-ink); }
 .code-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .code-desc { font-weight: 600; }
 .conf-high { background: var(--green-bg); color: var(--green); }

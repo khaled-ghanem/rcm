@@ -94,6 +94,35 @@ describe("DictationPage", () => {
     expect(within(px).getByTestId("codes-low")).toHaveTextContent("Low confidence");
   });
 
+  it("offers the more specific codes under an unspecified one and swaps it in one click", async () => {
+    const opt = (code: string, d: string) => ({ code, code_type: "ICD-10-AM" as const, official_english_description: d, confidence: "low" as const, score: 0, doctor_approved: false });
+    const enc: Encounter = {
+      ...ENCOUNTER,
+      suggested_diagnoses: [{ phrase: "acute otitis media", confidence: "high", source: "dictation",
+        suggestions: [opt("H66.9", "Otitis media, unspecified"), opt("H66.0", "Acute suppurative otitis media")],
+        specify: [opt("H66.0", "Acute suppurative otitis media"), opt("H65.0", "Acute serous otitis media")] }],
+    };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url === "/v1/dictation/process") return json(enc, 201);
+      if (url === "/v1/dictation/encounters/ENC-1") return json(enc);
+      if (url.startsWith("/v1/dictation/encounters")) return json({ encounters: [] });
+      return json({ options: [] });
+    }));
+    mount();
+    await userEvent.type(screen.getByLabelText("Or type / paste the dictation"), "otitis");
+    await userEvent.click(screen.getByRole("button", { name: "Write the form" }));
+    const dx = await screen.findByRole("region", { name: "Diagnoses (ICD-10-AM)" });
+    const specify = within(dx).getByTestId("code-specify");
+    expect(specify).toHaveTextContent("More specific?");
+    expect(within(dx).getAllByText("Acute suppurative otitis media")).toHaveLength(1); // offered once, as an option
+    await userEvent.click(within(dx).getByRole("checkbox")); // the doctor first ticks the unspecified code
+    await userEvent.click(within(specify).getByRole("button", { name: /Acute suppurative otitis media/ }));
+    expect(within(specify).getByRole("button", { name: /Acute suppurative otitis media/ })).toHaveAttribute("aria-pressed", "true");
+    const picked = within(dx).getByText("Approved (1)").closest(".picked") as HTMLElement;
+    expect(within(picked).getByText("H66.0")).toBeInTheDocument();
+    expect(within(picked).queryByText("H66.9")).toBeNull(); // the unspecified code gave way
+  });
+
   it("on a CPU server the form is written in the background and the page waits for it", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let polls = 0;

@@ -11,12 +11,14 @@ export interface Picked extends CodeSuggestion {
 }
 
 /** The codes a phrase may mean, each with its official English description; the doctor ticks the right ones. */
-export function CodePicker({ title, system, groups, picked, onToggle, withAmounts, onAmount }: {
+export function CodePicker({ title, system, groups, picked, onToggle, onReplace, withAmounts, onAmount }: {
   title: string;
   system: "icd10am" | "sbs";
   groups: PhraseCodes[];
   picked: Picked[];
   onToggle: (s: CodeSuggestion) => void;
+  /** A more specific code chosen for an unspecified one: the unspecified code leaves the picked list, this one joins. */
+  onReplace?: (from: string, to: CodeSuggestion) => void;
   withAmounts?: boolean;
   onAmount?: (code: string, field: "quantity" | "amount", value: number) => void;
 }) {
@@ -56,7 +58,21 @@ export function CodePicker({ title, system, groups, picked, onToggle, withAmount
         <div key={g.phrase} className="code-group">
           <p className="small"><span className="muted">{t(g.source === "history" ? "dict.codes.history" : "dict.codes.said")}</span> <bdi lang="en">{g.phrase}</bdi></p>
           {g.confidence === "low" && g.suggestions.length > 0 && <p className="muted small" data-testid="codes-low">{t("dict.codes.lowNote")}</p>}
-          <ul className="code-list">{g.suggestions.map((s) => row(s, `${g.phrase}|${s.code}`))}</ul>
+          <ul className="code-list">{g.suggestions.filter((s, i) => i === 0 || !g.specify?.some((o) => o.code === s.code))
+            .map((s) => row(s, `${g.phrase}|${s.code}`))}</ul>
+          {g.specify && g.specify.length > 0 && g.suggestions[0] && onReplace && (
+            <div className="code-specify" data-testid="code-specify">
+              <p className="small">{t("dict.codes.specify")}</p>
+              <div className="code-specify-options">
+                {g.specify.map((o) => (
+                  <button key={o.code} type="button" className={`chip${isPicked(o.code) ? " is-picked" : ""}`}
+                    aria-pressed={isPicked(o.code)} onClick={() => onReplace(g.suggestions[0].code, o)}>
+                    <span lang="en" dir="ltr">{o.official_english_description}</span> <Ltr>{o.code}</Ltr>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       ))}
       <form className="code-search" onSubmit={(e) => void search(e)}>

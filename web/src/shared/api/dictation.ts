@@ -18,7 +18,8 @@ export interface CodeSuggestion {
 }
 
 /** source "history": a known condition read from the history (coded, but not the working diagnosis) */
-export interface PhraseCodes { phrase: string; confidence: string; suggestions: CodeSuggestion[]; source?: "dictation" | "history" }
+/** `specify`: for an unspecified first diagnosis code, the more specific codes the doctor can pick in one click. */
+export interface PhraseCodes { phrase: string; confidence: string; suggestions: CodeSuggestion[]; specify?: CodeSuggestion[]; source?: "dictation" | "history" }
 export interface Flag { section: Section; kind: "boilerplate_removed" | "unsupported_number" | "unsupported_dose" | "not_english"; text: string }
 export interface Gap { key: string; text_en: string; text_ar: string }
 

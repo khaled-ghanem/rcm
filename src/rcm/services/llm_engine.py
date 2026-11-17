@@ -40,8 +40,10 @@ class UnifiedRCMModelEngine:
     _guard = threading.Lock()
 
     def __init__(self, gguf_path: str = "", base_url: str = "", n_ctx: int = 8192, n_gpu_layers: int = 0,
-                 n_threads: int = 0, timeout: float = 300.0, llama=None, transport: httpx.BaseTransport | None = None) -> None:
+                 n_threads: int = 0, timeout: float = 300.0, llama=None, transport: httpx.BaseTransport | None = None,
+                 model_name: str = LOCAL_MODEL_NAME) -> None:
         self.gguf_path = gguf_path
+        self.model_name = model_name
         self.base_url = base_url.rstrip("/")
         self.n_ctx, self.n_gpu_layers, self.n_threads = n_ctx, n_gpu_layers, n_threads
         self._llama = llama  # a loaded llama_cpp.Llama (or a stand-in in tests)
@@ -57,14 +59,14 @@ class UnifiedRCMModelEngine:
     def from_settings(cls, settings) -> UnifiedRCMModelEngine | None:
         """The shared engine for these settings, or None when the local model cannot run here."""
         key = (settings.llm_gguf_path, settings.local_llm_base_url, settings.llm_n_ctx, settings.llm_n_gpu_layers,
-               settings.llm_threads)
+               settings.llm_threads, settings.llm_model_name)
         with cls._guard:
             if cls._instance is not None and cls._instance_key == key:
                 return cls._instance
             if not settings.local_llm_base_url and not _can_load(settings.llm_gguf_path):
                 return None
             cls._instance = cls(settings.llm_gguf_path, settings.local_llm_base_url, settings.llm_n_ctx,
-                                settings.llm_n_gpu_layers, settings.llm_threads)
+                                settings.llm_n_gpu_layers, settings.llm_threads, model_name=settings.llm_model_name)
             cls._instance_key = key
             return cls._instance
 
@@ -102,8 +104,10 @@ class UnifiedRCMModelEngine:
 
     def _chat_server(self, messages: list[dict], schema: dict | None, max_tokens: int, temperature: float) -> str:
         assert self._http is not None
-        body: dict[str, Any] = {"model": LOCAL_MODEL_NAME, "messages": messages, "max_tokens": max_tokens,
-                                "temperature": temperature}
+        # thinking off: every task wants a short constrained answer, and Qwen3.5 would otherwise reason at length
+        # first (a template without the switch ignores it)
+        body: dict[str, Any] = {"model": self.model_name, "messages": messages, "max_tokens": max_tokens,
+                                "temperature": temperature, "chat_template_kwargs": {"enable_thinking": False}}
         if schema is not None:
             body["response_format"] = {"type": "json_schema", "json_schema": {"name": "answer", "schema": schema, "strict": True}}
         try:
@@ -144,7 +148,7 @@ class LocalLlmClient:
 
     def __init__(self, engine: UnifiedRCMModelEngine, max_tokens: int = DEFAULT_MAX_TOKENS, temperature: float = 0.1) -> None:
         self.engine = engine
-        self.model = LOCAL_MODEL_NAME
+        self.model = engine.model_name
         self.max_tokens, self.temperature = max_tokens, temperature
         self.usage = engine.usage
 

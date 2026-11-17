@@ -1223,6 +1223,7 @@ export const ar: Messages = {
   "dict.codes.none": "لم يُعثر على شيء في الإملاء. ابحث للإضافة.",
   "dict.codes.said": "قيل:",
   "dict.codes.history": "من التاريخ المرضي:",
+  "dict.codes.specify": "هل يمكن التحديد أكثر؟ اختر رمزًا أدق فقط إن كان هو المقصود:",
   "dict.codes.lowNote": "ثقة منخفضة: قارن كل وصف بما تم فعلًا أو ابحث، ولا تختر ما لا يطابق.",
   "dict.codes.search": "ابحث في الأكواد بالإنجليزية",
   "dict.codes.find": "بحث",

@@ -186,6 +186,7 @@ class Settings(BaseSettings):
         default="local_qwen", validation_alias=AliasChoices("RCM_LLM_PROVIDER", "LLM_PROVIDER"))
     llm_gguf_path: str = "models/qwen2.5_7b_instruct_base_gguf/Qwen2.5-7B-Instruct-Q4_K_M.gguf"
     local_llm_base_url: str = Field(default="", validation_alias=AliasChoices("RCM_LOCAL_LLM_BASE_URL", "LOCAL_LLM_BASE_URL"))
+    llm_model_name: str = "local-qwen2.5-7b"  # recorded with every form and letter the model wrote ("structured_by")
     llm_n_ctx: int = Field(default=8192, ge=1024)
     llm_n_gpu_layers: int = Field(default=0, ge=-1)  # -1 = every layer on the GPU (a 7B Q4 needs about 6 GB)
     llm_threads: int = Field(default=0, ge=0)  # 0 = llama.cpp's choice
