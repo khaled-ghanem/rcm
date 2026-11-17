@@ -82,3 +82,21 @@ def test_conditions_are_coded_but_are_not_the_working_diagnosis(tmp_path):
     assert by_phrase["Hypertension"]["source"] == "history" and by_phrase["Hypertension"]["suggestions"][0]["code"] == "I10"
     assert by_phrase["Type 2 diabetes mellitus"]["suggestions"][0]["code"] == "E11.9"
     assert all(not s["doctor_approved"] for d in codes["diagnoses"] for s in d["suggestions"])
+
+
+def test_the_diagnosis_as_said_reaches_the_code_search_once(tmp_path):
+    from rcm.dictation.engine import said_diagnoses
+
+    assert said_diagnoses(REVIEW) == ["unstable angina"]
+    assert said_diagnoses("الـ impression: acute otitis media، والتشخيص المبدئي هو GERD") == ["acute otitis media", "GERD"]
+    assert said_diagnoses("صرفنا Amoxicillin 500mg") == []  # no marker, and a dose is a drug
+    icd = tmp_path / "icd.json.gz"
+    with gzip.open(icd, "wt", encoding="utf-8") as f:
+        json.dump({"meta": {"origin": "test"}, "codes": [
+            {"code": "H66.0", "description": "Acute suppurative otitis media", "parent": "H66", "assignable": True},
+            {"code": "H66.9", "description": "Otitis media, unspecified", "parent": "H66", "assignable": True}]}, f)
+    # the model wrote it its own way; the doctor's words find the same code, so it is listed once, in those words
+    codes = suggest_codes({"diagnoses": ["Ear infection, possibly otitis media"], "said": ["acute otitis media"],
+                           "conditions": [], "procedures": []}, icd)
+    assert [(d["phrase"], d["suggestions"][0]["code"]) for d in codes["diagnoses"]] == [("acute otitis media", "H66.9")]
+    assert [s["code"] for s in codes["diagnoses"][0]["specify"]] == ["H66.0"]

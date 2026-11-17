@@ -53,6 +53,10 @@ STRUCTURE_SCHEMA = {
 }
 LATIN_RUN = re.compile(r"[A-Za-z][A-Za-z0-9\-/]*(?:[ \t]+[A-Za-z0-9][A-Za-z0-9\-/]*)*")
 FALLBACK_MIN_SCORE = 0.85  # without a model, a term becomes a code only when the code explains all of it
+# the diagnosis as the doctor said it, after a marker ("التشخيص unstable angina", "impression: acute otitis media"): it
+# goes to the code search beside the model's wording, so a paraphrase never loses the code the doctor's words find
+SAID_DIAGNOSIS = re.compile(r"(?:التشخيص(?:\s+المبدئي)?|تشخيص|الانطباع|\bimpression\b|\bdiagnosis\b|\bdx\b|\bassessment\b)"
+                            r"\s*(?:هو\s*|:\s*|-\s*)?(?:الـ\s*|ال)?\s*(" + LATIN_RUN.pattern + ")", re.IGNORECASE)
 HISTORY_PREFIX = re.compile(r"^(?:(?:past |known )?history of|h/o|k/c/o|known case of|known)\s+", re.IGNORECASE)
 NOT_A_DIAGNOSIS = re.compile(r"^Z")  # factors influencing health status: never a dictated diagnosis without a model
 
@@ -136,9 +140,20 @@ def structure(transcript: str, client: LlmClient | None) -> dict:
     form = out["clinical_form"]
     form["physical_examination"] = with_vitals(form["physical_examination"], transcript)
     out["conditions"] = known_conditions(transcript, out["diagnoses"])
+    out["said"] = said_diagnoses(transcript)
     if "terms" in out:  # a term a condition already names ("type 2 diabetes") is coded once, as that condition
         words = [w for c in out["conditions"] for w in CONCEPT[c]]
         out["terms"] = [t for t in out["terms"] if not any(w in t.lower() for w in words)]
+    return out
+
+
+def said_diagnoses(transcript: str) -> list[str]:
+    """The English diagnosis terms the doctor named after a diagnosis marker, as said (no dose, no duplicate)."""
+    out: list[str] = []
+    for m in SAID_DIAGNOSIS.finditer(transcript or ""):
+        term = re.sub(r"\s+", " ", m.group(1)).strip()
+        if len(term) >= 3 and not DOSE.search(term) and term.lower() not in (t.lower() for t in out):
+            out.append(term[:200])
     return out
 
 
@@ -167,12 +182,21 @@ def suggest_codes(structured: dict, icd_path: str | Path, k: int = 3) -> dict:
     condition read from the history comes with `source: "history"`: coded, but not the working diagnosis."""
     out: dict[str, list] = {"diagnoses": [], "procedures": []}
     have_icd = Path(icd_path).is_file()
-    stated = [(p, "dictation") for p in structured.get("diagnoses", [])]
-    for phrase, source in stated + [(p, "history") for p in structured.get("conditions", [])]:
+    stated = [(p, "dictation", False) for p in structured.get("diagnoses", [])]
+    named = {p.lower() for p, _, _ in stated}
+    stated += [(p, "dictation", True) for p in structured.get("said", []) if p.lower() not in named]
+    for phrase, source, verbatim in stated + [(p, "history", False) for p in structured.get("conditions", [])]:
         if have_icd:
             found = code_search.suggest(phrase, "icd10am", icd_path, k)
-            out["diagnoses"].append({"phrase": phrase, "confidence": found["confidence"], "suggestions": found["suggestions"],
-                                     "source": source})
+            entry = {"phrase": phrase, "confidence": found["confidence"], "suggestions": found["suggestions"],
+                     "specify": found.get("specify", []), "source": source}
+            top = entry["suggestions"][0] if entry["suggestions"] else None
+            twin = next((d for d in out["diagnoses"] if top and d["suggestions"]
+                         and d["suggestions"][0]["code"] == top["code"]), None)
+            if twin is None:
+                out["diagnoses"].append(entry)
+            elif verbatim:  # the same code twice: it is listed once, in the doctor's own words
+                out["diagnoses"][out["diagnoses"].index(twin)] = {**entry, "source": twin["source"]}
     for phrase in structured.get("procedures", []):
         found = code_search.suggest(phrase, "sbs", icd_path, k)
         out["procedures"].append({"phrase": phrase, "confidence": found["confidence"], "suggestions": found["suggestions"]})
@@ -186,6 +210,7 @@ def suggest_codes(structured: dict, icd_path: str | Path, k: int = 3) -> dict:
                 found_codes["suggestions"] = [x for x in found_codes["suggestions"] if not NOT_A_DIAGNOSIS.match(x["code"])]
         kind, found = max(best, key=lambda kv: kv[1]["suggestions"][0]["score"] if kv[1]["suggestions"] else 0.0)
         top = found["suggestions"][0] if found["suggestions"] else None
-        if top and top["score"] >= FALLBACK_MIN_SCORE and found["confidence"] in ("high", "medium"):
+        already = any(d["suggestions"] and top and d["suggestions"][0]["code"] == top["code"] for d in out[kind])
+        if top and not already and top["score"] >= FALLBACK_MIN_SCORE and found["confidence"] in ("high", "medium"):
             out[kind].append({"phrase": term, "confidence": found["confidence"], "suggestions": found["suggestions"]})
     return out

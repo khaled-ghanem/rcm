@@ -30,7 +30,8 @@ def _suggestion(c: Candidate, code_type: str, confidence: str) -> dict:
 
 
 def suggest(phrase: str, system: str, icd_path: str | Path, k: int = 5, category: str | None = None) -> dict:
-    """{system, code_type, confidence, catalog, suggestions} for a phrase. `confidence` is the first suggestion's."""
+    """{system, code_type, confidence, catalog, suggestions, specify} for a phrase. `confidence` is the first
+    suggestion's; `specify` holds, for an unspecified first ICD-10-AM code, the more specific codes to offer."""
     phrase = str(phrase or "")[:300]
     if system == "icd10am":
         matcher = icd_matcher(icd_path)
@@ -40,11 +41,14 @@ def suggest(phrase: str, system: str, icd_path: str | Path, k: int = 5, category
         level = matcher.confidence(cands)
         meta = matcher.icd.meta
         catalog_info = {"origin": meta.get("origin"), "edition": meta.get("edition"), "source": meta.get("source")}
+        # an unspecified first code comes with the codes that would say more, for the doctor to pick in one click
+        specify = [_suggestion(c, ICD_TYPE, "low") for c in matcher.specify(cands[0].code, phrase)] if cands else []
     elif system == "sbs":
         sbs = default_matcher()
         cands = sbs.search(phrase, category, k)
         level = sbs.confidence(cands)
         catalog_info = {"origin": "official", "edition": "SBS V3", "source": "Council of Health Insurance"}
+        specify = []
     else:
         raise ValueError(f"unknown code system {system!r}")
     # the first suggestion carries the matcher's confidence; the others are alternatives (never "high"), shown when they
@@ -55,7 +59,7 @@ def suggest(phrase: str, system: str, icd_path: str | Path, k: int = 5, category
            for i, c in enumerate(cands)
            if i == 0 or c.code[:family] == cands[0].code[:family] or c.coverage >= MIN_ALTERNATIVE]
     return {"system": system, "code_type": SYSTEMS[system], "confidence": level, "catalog": catalog_info,
-            "suggestions": out}
+            "suggestions": out, "specify": specify}
 
 
 def validate_icd(code: str, icd_path: str | Path) -> dict:

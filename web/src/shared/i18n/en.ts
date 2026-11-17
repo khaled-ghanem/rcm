@@ -1222,6 +1222,7 @@ export const en = {
   "dict.codes.none": "None found in the dictation. Search to add.",
   "dict.codes.said": "Said:",
   "dict.codes.history": "From the history:",
+  "dict.codes.specify": "More specific? Pick a code only if it is what you meant:",
   "dict.codes.lowNote": "Low confidence: compare each description with what was done, or search; tick nothing that does not fit.",
   "dict.codes.search": "Search codes in English",
   "dict.codes.find": "Search",

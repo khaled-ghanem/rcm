@@ -47,7 +47,15 @@ ABBREVIATIONS = [
 ]
 _ABBREV = [(re.compile(rf"\b(?:{pat})\b", re.IGNORECASE), rep) for pat, rep in ABBREVIATIONS]
 # a whole phrase with no qualifier means the classification's default (the Alphabetic Index "NOS" entry)
-DEFAULTS = [(re.compile(r"^\s*(?:hypertension|hypertensive)\s*$", re.IGNORECASE), "essential hypertension")]
+DEFAULTS = [(re.compile(rf"^\s*(?:{pat})\s*$", re.IGNORECASE), rep) for pat, rep in [
+    (r"hypertension|hypertensive", "essential hypertension"),
+    # gastroenteritis said without a cause is of unspecified origin (A09.9), not a noninfective one (K52)
+    (r"(?:acute )?gastro\s*-?\s*enteritis", "gastroenteritis colitis unspecified origin"),
+    (r"(?:acute )?upper respiratory (?:tract )?infection", "acute upper respiratory infection unspecified"),
+    (r"fever(?: without (?:a )?(?:focus|source))?|pyrexia(?: of unknown origin)?", "fever unspecified"),
+    (r"(?:acute )?exacerbation of (?:bronchial )?asthma|(?:bronchial )?asthma,? (?:acute )?exacerbation",
+     "asthma unspecified"),
+]]
 # words that say "nothing more is known": a code made of them adds no information the phrase did not give
 NEUTRAL = {"unspecified", "without", "complication", "not", "specified", "site", "elsewhere", "classified", "nos", "type"}
 EXTRA_WEIGHT = 0.5  # a code that adds what the phrase never said (another organ, a cause, a setting) ranks lower
@@ -61,6 +69,8 @@ OTHER = re.compile(r"\bother\b", re.IGNORECASE)
 CONTEXTS = {"neonatal", "newborn", "perinatal", "fetus", "fetal", "foetus", "pregnancy", "childbirth", "puerperium",
             "maternal", "congenital", "postprocedural", "postoperative", "drug", "induced", "gestational", "traumatic"}
 CONTEXT_PENALTY = 0.6
+# words that grade a condition rather than name it: an option need not repeat them ("acute tonsillitis" may be chronic)
+QUALIFIERS = {"acute", "chronic", "subacute", "recurrent"}
 
 
 def normalize(code: str) -> str | None:
@@ -72,9 +82,19 @@ def normalize(code: str) -> str | None:
     return f"{letter}{digits}.{rest}" if rest else f"{letter}{digits}"
 
 
+# the public seed glues the next block's title to the last code before it ("... of unspecified origin A15-A19
+# Tuberculosis"): a trailing bare block range and its title are not part of the description (a range in brackets is)
+LEAKED_BLOCK = re.compile(r"\s+[A-Z]\d{2}-[A-Z]\d{2}(?:\s+[^()]*)?$")
+
+
+def clean_description(text: str) -> str:
+    return LEAKED_BLOCK.sub("", str(text or "")).strip()
+
+
 class IcdCatalog:
     def __init__(self, codes: list[dict], meta: dict) -> None:
         self.meta = meta
+        codes = [{**c, "description": clean_description(c["description"])} for c in codes]
         self.codes = {c["code"]: c for c in codes}
         self.children: dict[str, list[str]] = {}
         for c in codes:
@@ -145,6 +165,10 @@ class IcdMatcher:
         for i, tf in enumerate(self.tf):
             for t in tf:
                 self.postings.setdefault(t, []).append(i)
+        self.index = {d["code"]: i for i, d in enumerate(self.docs)}
+        self.by_parent: dict[str, list[int]] = {}
+        for i, d in enumerate(self.docs):
+            self.by_parent.setdefault(d.get("parent") or "", []).append(i)
 
     def search(self, phrase: str, k: int = 5) -> list[Candidate]:
         text = str(phrase or "")
@@ -173,9 +197,58 @@ class IcdMatcher:
                 scores[i] *= CONTEXT_PENALTY
             if "unspecified" in self.described[i]:
                 scores[i] *= UNSPECIFIED_BONUS
-        best = sorted(scores, key=lambda i: (-scores[i], self.docs[i]["code"]))[:k]
-        return [Candidate(self.docs[i]["code"], self.docs[i]["description"], self.docs[i].get("block_title") or "",
-                          None, scores[i], self._coverage(query, self.tf[i])) for i in best]
+        order = sorted(scores, key=lambda i: (-scores[i], self.docs[i]["code"]))
+        if order:
+            default = self._unspecified_default(order[0], asked)
+            if default is not None:
+                scores[default] = scores[order[0]] * 1.001
+                order = [default] + [i for i in order if i != default]
+        return [self._candidate(i, scores[i], query) for i in order[:k]]
+
+    def specify(self, code: str, phrase: str, k: int = 4) -> list[Candidate]:
+        """For an unspecified code: the more specific codes a doctor may mean, for a one-click choice (never applied
+        alone). An option names the condition (every word the phrase and the code share), adds a detail the code does
+        not have, and comes from the same chapter letter, so "acute tonsillitis" never offers "acute abdomen". Codes the
+        phrase itself pulled up rank first, then the code's own category."""
+        base = self.index.get(code)
+        if base is None or "unspecified" not in self.described[base]:
+            return []
+        query = list(dict.fromkeys(tokens(phrase)))
+        head = {t for t in query if t in self.described[base]} - NEUTRAL - QUALIFIERS
+        if not head:  # the phrase was rewritten to its default ("fever without focus"): the code's rarest own word
+            own = self.described[base] - NEUTRAL - QUALIFIERS
+            head = {max(own, key=lambda t: self.idf.get(t, 0.0))} if own else set()
+        parent = self.docs[base].get("parent") or ""
+        found = [self.index[c.code] for c in self.search(phrase, 10)]
+        pool = list(dict.fromkeys(found + self.by_parent.get(parent, [])))
+        rank = {i: (i in found) * 2 + (self.docs[i].get("parent") == parent) for i in pool}
+
+        def fits(i: int) -> bool:
+            c = self.docs[i]["code"]
+            return (i != base and not self.other[i] and c[0] == code[0] and not SECONDARY.match(c)
+                    and head <= self.described[i] and bool(self.described[i] - self.described[base] - NEUTRAL))
+
+        options = sorted((i for i in pool if fits(i)), key=lambda i: -rank[i])[:k]
+        return [self._candidate(i, 0.0, query) for i in options]
+
+    def _unspecified_default(self, top: int, asked: set[str]) -> int | None:
+        """The category's "unspecified" code when the best match adds a detail the doctor did not say ("acute otitis
+        media" is H66.9, not H66.0 suppurative) and the unspecified code adds none: coding stays at what was said."""
+        # "Other and unspecified X of infectious origin" is no default either: it still names a cause
+        if ("unspecified" in self.described[top] and not self.other[top]) or not self._unsaid(top, asked):
+            return None
+        for i in self.by_parent.get(self.docs[top].get("parent") or "", []):
+            if "unspecified" in self.described[i] and not self.other[i] and not self._unsaid(i, asked):
+                return i
+        return None
+
+    def _unsaid(self, i: int, asked: set[str]) -> set[str]:
+        return {t for t in self.described[i] if t not in asked and t not in NEUTRAL}
+
+    def _candidate(self, i: int, score: float, query: list[str]) -> Candidate:
+        d = self.docs[i]
+        return Candidate(d["code"], d["description"], d.get("block_title") or "", None, score,
+                         self._coverage(query, self.tf[i]))
 
     def _coverage(self, query: list[str], doc: Counter) -> float:
         total = sum(self.idf.get(t, 0.0) for t in query) or 1.0

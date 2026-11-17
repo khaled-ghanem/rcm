@@ -35,6 +35,18 @@ prediction, the check answers `not_assessed`) and `suite`.
 
 - One suggestion shape (`src/rcm/codes/search.py`): code, code_type, official_english_description,
   block_title, confidence high, medium or low, score, `doctor_approved` false.
+- Coding stays at what was said (`src/rcm/codes/icd.py`). A diagnosis said without a detail gets the category's
+  "unspecified" code: "acute otitis media" is H66.9, not H66.0 suppurative. A best match that adds a detail the
+  doctor did not say gives way to that code. Common phrases have the Alphabetic Index default, for example
+  "gastroenteritis" is A09.9 and "upper respiratory tract infection" is J06.9.
+- An unspecified first code comes with `specify`: the more specific codes of the same condition. Each one names
+  it, adds a detail and is never "Other". The page asks "More specific?" and one click swaps the unspecified code
+  for the chosen one. The approved code's official description is the note's diagnosis line, so code and note
+  agree. Nothing is picked for the doctor.
+- The diagnosis as the doctor said it, after a marker such as "التشخيص" or "impression", is searched beside the
+  model's wording (`said_diagnoses`). A code both find is listed once, in the doctor's words.
+- The public seed glues the next block's title to some descriptions ("... A15-A19 Tuberculosis", 73 codes). The
+  catalogue drops it at load. Measured on 71 phrases: first suggestion right 58 → 69, in the top 3 66 → 71.
 - ICD-10-AM: `ml/build_icd10am.py --from-file <licensed list> [--edition 10th]` or `--from-package` writes
   `data/reference/icd10am.json.gz` (git-ignored; pushed with `scripts/aws_sync.py push-s3`). The licence
   belongs to IHACPA and the hospital supplies the licensed list; the file in use is an unofficial development
@@ -70,6 +82,9 @@ prediction, the check answers `not_assessed`) and `suite`.
 - The base model is served because a fine-tune scored the same after the verifier but needed many removals
   (docs/reports/dictation_eval_base.md, docs/reports/dictation_eval_finetuned.md). A retrained model returns
   only if it beats the base model on this evaluation.
+- Newer candidates were measured on 2026-11-17 (docs/reports/llm_candidates_2026-11.md): on CPU Qwen3.5-4B and
+  9B kept fewer facts, returned empty forms and were 2 to 3 times slower, so Qwen2.5-7B stays. The server path
+  sends `enable_thinking: false` and `RCM_LLM_MODEL_NAME` names the served model; a GPU re-measures Qwen3.5.
 - Measure: `python ml/evaluate_dictation.py [--gguf <model>] [--tenant <id>] [--every-scenario N]`. Release
   order: no fabrication, completeness, facts kept, coding.
 - Runtime on the servers and its speed: [OPERATIONS.md](../OPERATIONS.md), "Language model runtime". On CPU
