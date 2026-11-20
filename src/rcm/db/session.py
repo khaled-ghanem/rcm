@@ -114,8 +114,8 @@ KERNEL_TABLES = frozenset({
     "workspace_owners", "batches", "kb_payers", "kb_contracts", "kb_contract_prices", "kb_contract_clauses",
     "kb_regulation_sections",
 })
-CLAIMS_TABLES = frozenset({"claims", "claim_items", "claim_decisions", "claim_documents", "members", "pa_records",
-                           "approval_links", "upload_profiles"})
+CLAIMS_TABLES = frozenset({"claims", "claim_items", "claim_decisions", "claim_documents", "claim_payments", "members",
+                           "pa_records", "approval_links", "upload_profiles"})
 PROFILE_TABLES: dict[str, frozenset[str]] = {
     "recovery": CLAIMS_TABLES | {"recovery_packages", "recovery_resolutions", "recovery_line_states",
                                  "recovery_chats", "clinicians", "clinician_links", "criteria_cards",

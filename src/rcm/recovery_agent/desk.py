@@ -40,6 +40,7 @@ from rcm.db.world_models import (
     ClaimDecision,
     ClaimDocument,
     ClaimItem,
+    ClaimPayment,
     Clinician,
     ClinicianLink,
     Member,
@@ -683,9 +684,9 @@ def purge(sessions: sessionmaker[Session], tenant: str, data_dir: str | Path, us
         for part in (ClaimDecision, ClaimItem):
             gone = db.execute(delete(part).where(part.claim_id.in_(claim_ids)))
             counts[part.__tablename__] = int(getattr(gone, "rowcount", 0) or 0)
-        for owned in (ClaimDocument, Claim, PriorAuthorization, Member, RecoveryResolution, RecoveryLineState,
-                      ApprovalLink, RecoveryPackage, ClinicianLink, Clinician, UploadProfile, PayerCriterion,
-                      ReviewerLabel):
+        for owned in (ClaimDocument, ClaimPayment, Claim, PriorAuthorization, Member, RecoveryResolution,
+                      RecoveryLineState, ApprovalLink, RecoveryPackage, ClinicianLink, Clinician, UploadProfile,
+                      PayerCriterion, ReviewerLabel):
             gone = db.execute(delete(owned).where(owned.tenant_id == tenant))
             counts[owned.__tablename__] = int(getattr(gone, "rowcount", 0) or 0)
         end_pilot(db, tenant)

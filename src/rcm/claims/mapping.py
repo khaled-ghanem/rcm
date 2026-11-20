@@ -371,6 +371,25 @@ def outcome(status: Any, billed: float | None, approved: float | None) -> str | 
     return "approved"
 
 
+APPROVAL_USABLE = ("approved", "partial")  # an approval in either state can cover a service; rejected or pending never
+
+
+def approval_status(status: Any, requested: float | None, approved: float | None) -> str:
+    """approved | partial | rejected | pending for one prior-authorization row, from its status word (any language
+    `outcome` reads) and its quantities. An empty status is an approval, as an approvals sheet without that column
+    means; nothing approved (quantity 0) is a rejection whatever the word says; a word saying "not answered yet" is
+    pending."""
+    text = str(status or "").strip()
+    word = outcome(text, requested, approved) if text else None
+    if text and word is None:
+        return "pending"
+    if word == "denied" or (approved is not None and approved <= 0.005):
+        return "rejected"
+    if word == "partial" or (requested and approved is not None and approved < requested - 0.005):
+        return "partial"
+    return "approved"
+
+
 def encounter(value: Any) -> str:
     text = str(value or "")
     for pattern, word in ENCOUNTERS:

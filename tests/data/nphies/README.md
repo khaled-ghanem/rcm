@@ -13,6 +13,8 @@ names. They are what `rcm.adapters.nphies` is tested against.
 | claim-response.json | example/Bundle-c2c63768-a65b-5784-ab91-6c09012c3cbc.json | claim-response: ClaimResponse 48100 for claim `req_3085`, two items approved |
 | poll-response.json | example/Bundle-c2c63768-a65b-4784-ab91-6c09012c3ab1.json | poll-response holding a priorauth-response message Bundle |
 | priorauth-response.json | example/Bundle-c2c63768-a65b-4784-ab91-6c09012c3cbc.json | priorauth-response |
+| priorauth-request.json | example/Bundle-a84aabfa-1163-407d-aa38-f8119a0b7383.json | priorauth-request: Claim `req_1124856069` (use preauthorization), one service, the request the two prior-auth responses answer |
+| payment-reconciliation.json | example/Bundle-96b80922-b538-4ab3-0176-a80b51242161.json | payment-reconciliation: PaymentReconciliation 90581, one line paying claim `req_29309905401` |
 | communication-request.json | example/Bundle-16b80922-b538-4ab3-0176-a80b33242163.json | communication-request about claim `req_1188070` |
 | CodeSystem-adjudication-reason.json | CodeSystem-adjudication-reason.json | the 71 official denial reason codes |
 

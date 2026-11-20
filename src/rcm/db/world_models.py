@@ -225,6 +225,31 @@ class ClaimDecision(Base):
     received_on: Mapped[date | None] = mapped_column(Date, nullable=True)
 
 
+class ClaimPayment(Base):
+    """Money a payer actually transferred for a claim: one line (`detail`) of an NPHIES PaymentReconciliation.
+
+    Cash is not adjudication: a ClaimDecision says what the payer accepted, this row says what it paid, so the two
+    money states never mix. NPHIES pays per claim, not per item, so the row belongs to the claim. It is keyed by
+    `claim_ref` (not the claim's id) so a claims sheet uploaded again keeps its payments; it holds no patient data.
+    """
+
+    __tablename__ = "claim_payments"
+    __table_args__ = (UniqueConstraint("tenant_id", "reconciliation_ref", "line", name="uq_claim_payment"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    claim_ref: Mapped[str] = mapped_column(String(64), index=True)
+    reconciliation_ref: Mapped[str] = mapped_column(String(64))  # the PaymentReconciliation's identifier
+    line: Mapped[str] = mapped_column(String(64))  # the detail's own identifier, else its position in the message
+    kind: Mapped[str] = mapped_column(String(32))  # payment | adjustment | advance (FHIR payment-type)
+    amount: Mapped[float] = mapped_column(Float)  # what reached the provider for this claim, after NPHIES's fees
+    components: Mapped[dict] = mapped_column(JSON, default=dict)  # NPHIES's split: payment, early_fee, nphies_fee ...
+    paid_on: Mapped[date] = mapped_column(Date)
+    response_ref: Mapped[str | None] = mapped_column(String(64), nullable=True)  # the ClaimResponse it pays
+    payment_ref: Mapped[str | None] = mapped_column(String(100), nullable=True)  # the transfer's reference
+    origin: Mapped[str] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+
+
 class ClaimDocument(Base):
     """A clinical or administrative document the provider holds for a claim, split into citable sections."""
 

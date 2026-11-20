@@ -895,7 +895,7 @@ export const en = {
   "data.leftOut": "Left out of the sheet: {blank} blank row(s), {totals} total or heading row(s), {credits} credit line(s). {inherited} line(s) under merged cells took their claim from the row above.",
   "data.done.approvals": "{approvals} approval line(s) loaded.",
   "data.done.coverage": "{members} member(s) loaded.",
-  "data.done.nphies": "{answers} answer(s) stored ({already_stored} already there), {information_requests} information request(s); {claims_not_on_file} claim(s) not on file.",
+  "data.done.nphies": "Stored {answers} answer(s), {approvals} approval(s) and {payments} payment(s) worth {paid_amount} SAR ({already_stored} already there), {information_requests} information request(s); {claims_not_on_file} claim(s) not on file.",
   // service codes (components/claims/CodesPanel.tsx)
   "claims.tab.codes": "Service codes",
   "codes.title": "Map hospital codes to SBS V3",

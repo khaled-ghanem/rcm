@@ -291,3 +291,37 @@ def test_many_claims_in_one_sheet_load_and_merge_without_a_long_query(real_sessi
     assert ingest.ingest_claims(real_sessions, "h1", "u1", table(text), SECRET)["claims"] == 1200
     assert ingest.ingest_claims(real_sessions, "h1", "u1", table(text), SECRET)["unchanged"] == 1200
     assert ingest.ingest_claims(real_sessions, "h1", "u1", table(text), SECRET, replace=True)["replaced"] == 1200
+
+
+def test_an_approval_status_is_read_from_its_word_and_its_quantities():
+    from rcm.claims.mapping import approval_status
+
+    assert [approval_status(s, 2, q) for s, q in (
+        (None, 2), ("Approved", 2), ("Approved", 1), ("Partially approved", 1), ("Rejected", 0), ("مرفوض", 0),
+        ("Rejected", 2), ("approved", 0), ("Pending", 2), ("قيد الدراسة", 2))] == [
+        "approved", "approved", "partial", "partial", "rejected", "rejected", "rejected", "rejected", "pending",
+        "pending"]
+
+
+def test_a_rejected_or_pending_approval_never_covers_a_service(real_sessions):
+    """Before, an approval was judged by its dates alone: a rejected request whose dates covered the service read
+    as a valid approval, and the agent could have argued from it."""
+    from rcm.recovery_agent.tools import Toolbox
+
+    sheet = ("pa_ref,member_id,payer,service_code,requested_qty,approved_qty,status,decided_on,valid_until\n"
+             "PA-OK,M-1,Bupa,MRI,1,1,Approved,2025-03-01,2025-03-31\n"
+             "PA-NO,M-1,Bupa,CT,1,0,Rejected,2025-03-01,2025-03-31\n"
+             "PA-WAIT,M-1,Bupa,US,1,1,Pending,2025-03-01,2025-03-31\n")
+    ingest.ingest_approvals(real_sessions, "h1", "u1", table(sheet, "approvals.csv"), SECRET)
+    with real_sessions() as db:
+        stored = {p.pa_ref: p.status for p in db.scalars(select(PriorAuthorization))}
+        assert stored == {"PA-OK": "approved", "PA-NO": "rejected", "PA-WAIT": "pending"}  # kept, as the sheet said
+        # a row loaded before statuses were read keeps the sheet's raw word: it is judged the same way
+        db.add(PriorAuthorization(tenant_id="h1", pa_ref="PA-OLD", member_key=ingest.member_key("M-1", "h1", SECRET),
+                                  payer="BUPA", service_code="CT", requested_qty=1, approved_qty=1, status="denied",
+                                  decided_on=date(2025, 3, 1), valid_until=date(2025, 3, 31), origin="uploaded"))
+        db.commit()
+    tools, key, on = Toolbox(real_sessions, "h1"), ingest.member_key("M-1", "h1", SECRET), date(2025, 3, 10)
+    assert [e.data["pa_ref"] for e in tools.find_approvals(key, "BUPA", "MRI", on)] == ["PA-OK"]
+    assert tools.find_approvals(key, "BUPA", "CT", on) == [] and tools.find_approvals(key, "BUPA", "US", on) == []
+    assert tools.member_approvals(key, "BUPA", on) == ["MRI"]

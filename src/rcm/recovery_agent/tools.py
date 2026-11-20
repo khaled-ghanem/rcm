@@ -20,6 +20,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from rcm.admin import branches
+from rcm.claims import mapping
 from rcm.db.models import Tenant
 from rcm.db.world_models import (
     ApprovalLink,
@@ -42,6 +43,12 @@ from rcm.world.kb import plain_arabic
 
 WORD = re.compile(r"[A-Za-z؀-ۿ0-9]{3,}")
 NEAR_DAYS = 2  # an approval issued this many days after the service may still be that visit's (a person confirms it)
+
+
+def _usable(row: PriorAuthorization) -> bool:
+    """Whether an approval row can cover a service: approved or partial with a quantity. The status is read again,
+    not trusted as stored, so a row loaded before statuses were normalized ("Rejected", "مرفوض") is judged the same."""
+    return mapping.approval_status(row.status, row.requested_qty, row.approved_qty) in mapping.APPROVAL_USABLE
 
 
 @dataclass
@@ -177,12 +184,13 @@ class Toolbox:
         """Approvals of this member and service, newest first, each saying whether it covers the date. `near_date`:
         issued within NEAR_DAYS after the service (an emergency visit approved after midnight, an admission approved
         the next morning): a candidate a person confirms for the line (`line` = claim and item), never linked by the
-        agent alone; once confirmed it counts as valid on the date (`confirmed`)."""
+        agent alone; once confirmed it counts as valid on the date (`confirmed`). A rejected or pending request is no
+        approval and is not returned: it covers nothing, on any date."""
         with self.sessions() as db:
-            rows = db.scalars(select(PriorAuthorization).where(
+            rows = [r for r in db.scalars(select(PriorAuthorization).where(
                 PriorAuthorization.tenant_id == self.tenant, PriorAuthorization.member_key == member_key,
                 PriorAuthorization.payer == payer, PriorAuthorization.service_code == service_code)
-                .order_by(PriorAuthorization.decided_on.desc())).all()
+                .order_by(PriorAuthorization.decided_on.desc())) if _usable(r)]
             confirmed = set() if line is None else set(db.scalars(select(ApprovalLink.pa_ref).where(
                 ApprovalLink.tenant_id == self.tenant, ApprovalLink.claim_ref == line[0], ApprovalLink.item_seq == line[1])))
             out = []
@@ -212,10 +220,10 @@ class Toolbox:
         """The services this member's approvals with this payer cover on the date (any service): to say that an
         approval exists but for another service (BE-1-5, claim information inconsistent with the approval)."""
         with self.sessions() as db:
-            codes = db.scalars(select(PriorAuthorization.service_code).where(
+            rows = db.scalars(select(PriorAuthorization).where(
                 PriorAuthorization.tenant_id == self.tenant, PriorAuthorization.member_key == member_key,
                 PriorAuthorization.payer == payer, PriorAuthorization.decided_on <= on, PriorAuthorization.valid_until >= on))
-            out = sorted(set(codes))
+            out = sorted({r.service_code for r in rows if _usable(r)})
         self._log("member_approvals", [])
         return out
 

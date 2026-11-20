@@ -48,10 +48,26 @@ def test_the_official_claim_response_gives_one_answer_per_item():
     assert m.requests == []
 
 
-def test_prior_authorization_answers_are_left_for_the_approvals_upload_even_inside_a_poll_response():
+def test_a_prior_authorization_is_read_with_the_service_its_request_names_even_inside_a_poll_response():
+    request = read_messages(raw("priorauth-request.json")).approval_requests["req_1124856069"]
+    assert request.services == {1: ("30571-00-00", 1.0)}  # the service is only in the hospital's own request
+    assert (request.member_id, request.insurer) == ("0000000002", "Saudi National Insurance")
     for name in ("priorauth-response.json", "poll-response.json"):
         m = read_messages(raw(name))
-        assert m.answers == [] and m.skipped == {"preauthorization_response": 1}, name
+        assert m.answers == [] and m.skipped == {}, name  # an approval is not a claim answer
+        assert [(a.request_ref, a.item_seq, a.pa_ref, a.outcome, a.approved_qty, a.decided_on, a.valid_until)
+                for a in m.approvals] == [("req_1124856069", 1, "Auth_455433", "approved", 1.0, date(2023, 12, 5),
+                                           date(2023, 12, 20))], name
+
+
+def test_a_payment_line_is_money_for_one_claim_net_of_the_nphies_fee():
+    m = read_messages(raw("payment-reconciliation.json"))
+    assert m.answers == [] and m.approvals == [] and m.skipped == {}
+    [p] = m.payments
+    assert (p.reconciliation_ref, p.line, p.claim_ref, p.kind, p.amount, p.paid_on) == (
+        "90581", "1", "req_29309905401", "payment", 239.55, date(2023, 12, 6))
+    assert p.components == {"payment": 241.5, "early_fee": 0.0, "nphies_fee": -1.95}
+    assert (p.response_ref, p.payment_ref) == ("res_10411448401", "URN-987590432322")
 
 
 def test_the_official_information_request_is_read_with_its_claim_and_text():
