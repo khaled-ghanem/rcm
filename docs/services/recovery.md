@@ -27,8 +27,9 @@ world and knowledge base), `web/src/app/components/claims/` (screens). Words are
 - `POST /v1/claims/upload?kind=claims|approvals|coverage|nphies|responses` with a mapping preview
   (`/v1/claims/upload/preview`) and saved layouts per organization (`upload_profiles`). See
   [claims.md](claims.md) for columns.
-- NPHIES ClaimResponse and CommunicationRequest JSON (single, Bundle or NDJSON) are read without Patient,
-  Coverage or Organization resources; OperationOutcome is skipped (`src/rcm/adapters/nphies.py`).
+- NPHIES JSON (single, Bundle or NDJSON): claim responses, information requests, prior-auth responses with their
+  requests, and payment reconciliations; Patient resources are never read, OperationOutcome is skipped
+  (`src/rcm/adapters/nphies.py`; [claims.md](claims.md)).
 - A late-submission denial (AD-2-5) on a claim with no submission date in the sheet, or with one before the
   service date, goes to a person: the agent never states when a claim was filed from a stand-in date.
 - The work list of a large file is kept for 20 times what it took to build (at most 10 minutes) while nothing

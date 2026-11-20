@@ -255,7 +255,7 @@ describe("TriagePanel", () => {
     vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
       calls.push(`${init?.method ?? "GET"} ${url}`);
       if (url.startsWith("/v1/claims/upload/preview")) return json({ ready: true, kind: "claims" });  // our template: no question
-      if (url.startsWith("/v1/claims/upload")) return json({ kind: "nphies", answers: 2, already_stored: 0, information_requests: 0, claims_not_on_file: 0 }, 201);
+      if (url.startsWith("/v1/claims/upload")) return json({ kind: "nphies", answers: 2, approvals: 0, payments: 0, paid_amount: 0, already_stored: 0, information_requests: 0, claims_not_on_file: 0 }, 201);
       return json({ ...PAGE, lines: [], total: 0, summary: { ...PAGE.summary, items: 0, claims: 0, at_stake: 0, close_owners: {} } });
     }));
     mount();

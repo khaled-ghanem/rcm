@@ -18,6 +18,7 @@ from rcm.db.world_models import (
     ClaimDecision,
     ClaimDocument,
     ClaimItem,
+    ClaimPayment,
     ClinicianLink,
     Member,
     PriorAuthorization,
@@ -32,7 +33,7 @@ from rcm.jsonutil import json_safe
 from rcm.platform.hashing import hash_identifier
 from rcm.platform.metering.models import UsageOperation, UsageSubject
 
-BY_CLAIM = (RecoveryResolution, RecoveryLineState, ApprovalLink, ClinicianLink, ReviewerLabel, WorkEvent)
+BY_CLAIM = (RecoveryResolution, RecoveryLineState, ApprovalLink, ClinicianLink, ReviewerLabel, WorkEvent, ClaimPayment)
 HIDDEN = {"token_hash", "pin_hash"}
 
 

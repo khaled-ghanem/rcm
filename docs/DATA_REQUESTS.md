@@ -19,6 +19,7 @@ upload in the app (or a build command for reference lists); synthetic and real d
 | 11 | A patient id (MRN) column in uploads and API calls | Cross-request rules (repeats) with a real key | the same uploads (`PatientID`/`MRN` column) and `patient_id` on API lines | stored as a per-tenant HMAC only | missing |
 | 12 | PA request timestamps (sent / answered) | Deemed approval (CHI art. 90-6) | answered files (1) with the two times | | missing |
 | 13 | Meaning of `SubRequestFollowupFrequency` | May be a resubmission counter (a direct recovery label) | a question to the hospital | | open |
+| 14 | **The NPHIES messages the hospital sends and receives, as JSON** (claim responses, information requests, prior-auth requests with their responses, payment reconciliations) | The same feed from any HIS: answers, approvals and the money actually paid, with no sheet to fill | Claims → Load data, NPHIES messages (`POST /v1/claims/upload?kind=nphies`) | FHIR JSON as exchanged (Bundle, poll-response or NDJSON); a day's export holds a prior-auth request and its answer | asked: can the HIS export them? |
 
 After the free Denial X-ray, a prospect who does not subscribe has its data purged from the deployment from
 Control (Main server, Purge an organization); the receipt keeps counts only, and older backups still hold it

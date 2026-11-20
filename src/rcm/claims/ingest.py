@@ -461,12 +461,15 @@ def ingest_approvals(sessions: sessionmaker[Session], tenant_id: str, user: str,
     rows = []
     for n, r in mapping.rows_of(frame):
         approved = _number(r.get("approved_qty"), n, "approved_qty")
+        requested = _number(r.get("requested_qty"), n, "requested_qty", required=False) or approved
         rows.append(PriorAuthorization(
             tenant_id=tenant_id, pa_ref=_text(r["pa_ref"], n, "pa_ref"),
             member_key=member_key(_text(r["member_id"], n, "member_id"), tenant_id, secret),
             payer=_payer(r["payer"], n), service_code=_text(r["service_code"], n, "service_code"),
-            requested_qty=_number(r.get("requested_qty"), n, "requested_qty", required=False) or approved, approved_qty=approved,
-            status=str(r.get("status") or "approved").strip().lower(), decided_on=_day(r["decided_on"], n, "decided_on"),
+            requested_qty=requested, approved_qty=approved,
+            # the sheet's own word, read once: a rejected or pending row is kept but never covers a service
+            status=mapping.approval_status(r.get("status"), requested, approved),
+            decided_on=_day(r["decided_on"], n, "decided_on"),
             valid_until=_day(r["valid_until"], n, "valid_until"), origin=ORIGIN_UPLOADED))
     with sessions() as db:
         _guard(db, tenant_id)

@@ -896,7 +896,7 @@ export const ar: Messages = {
   "data.leftOut": "استُبعد من الملف: {blank} صف فارغ، و{totals} صف إجمالي أو عنوان، و{credits} بند دائن. وأخذ {inherited} بند تحت خلايا مدمجة رقم مطالبته من الصف الذي فوقه.",
   "data.done.approvals": "حُمّل {approvals} سطر موافقات.",
   "data.done.coverage": "حُمّل {members} مستفيد.",
-  "data.done.nphies": "خُزّن {answers} رد (و{already_stored} موجود من قبل)، و{information_requests} طلب معلومات؛ و{claims_not_on_file} مطالبة غير موجودة في النظام.",
+  "data.done.nphies": "خُزّن {answers} رد، و{approvals} موافقة، و{payments} دفعة بقيمة {paid_amount} ريال (و{already_stored} موجود من قبل)، و{information_requests} طلب معلومات؛ و{claims_not_on_file} مطالبة غير موجودة في النظام.",
   // service codes (components/claims/CodesPanel.tsx)
   "claims.tab.codes": "رموز الخدمات",
   "codes.title": "ربط رموز المستشفى بنظام SBS الإصدار الثالث",

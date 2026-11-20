@@ -37,6 +37,10 @@ same claims tables feed Denial Recovery. Profiles `claims` and `suite` (the stor
 | coverage | member_id, payer, policy_start, policy_end |
 | responses | claim_ref, item_seq, outcome, decided_on |
 
+- An approval's optional `status` and `requested_qty` are read into approved, partial, rejected or pending
+  (`mapping.approval_status`, the same words as a claim's status). Only an approved or partial row with a
+  quantity covers a service; a rejected or pending one is kept and never read as an approval, whatever its
+  dates (`tools.find_approvals`). Rows loaded before are judged the same way when read.
 - Optional claim columns: member_id, encounter_type (outpatient, emergency, inpatient), department,
   submitted_on, pa_refs, diagnoses, item_seq, service_name, service_category, invoice_no, sbs_code, mrn and
   visit_ref (encrypted in `Claim.identifiers`), days_supply, tooth, surface, admission and discharge dates;
@@ -52,8 +56,13 @@ same claims tables feed Denial Recovery. Profiles `claims` and `suite` (the stor
 - An empty amount cell is an empty cell: the row is refused ("unit_price or amount is required"), never
   loaded as a number.
 - `kind=nphies`: ClaimResponse items become claim decisions (a new round only when different, never twice);
-  CommunicationRequest text lands on the held items. Patient, Coverage and Organization resources are never
-  read (`src/rcm/adapters/nphies.py`; tests use the IG's CC0 examples in `tests/data/nphies`).
+  CommunicationRequest text lands on the held items. A prior-auth response with its request (the Claim with use
+  `preauthorization`, which names the services) in the same file becomes `pa_records` rows; a rejected item, or a
+  response without its request, is counted and not stored. A PaymentReconciliation line for a claim on file
+  becomes a `claim_payments` row: cash, kept apart from the adjudication, per claim. An approval takes the
+  patient and payer of a claim that cites it; only when none does is the Coverage's member number read and hashed
+  at once. The Patient resource is never read; of an Organization only the insurer's name
+  (`src/rcm/adapters/nphies.py`; tests use the IG's CC0 examples in `tests/data/nphies`).
 - `kind=responses`: payers' answers in bulk for Denial Recovery.
 - Privacy: member ids become HMAC(secret:tenant); diagnoses and document sections are encrypted; prod refuses
   uploads without `RCM_DATA_KEY`; a sandbox tenant refuses uploads (409 `sandbox_tenant`).

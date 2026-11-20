@@ -257,7 +257,7 @@ def register_claims_routes(app: FastAPI) -> None:
 
         def run() -> dict:
             if kind == "nphies":
-                return nphies.import_messages(sessions, user.tenant_id, user.user_id, content, scope)
+                return nphies.import_messages(sessions, user.tenant_id, user.user_id, content, scope, secret)
             try:
                 frame, how = canonical()
             except mapping.MappingError as exc:
